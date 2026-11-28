@@ -5,6 +5,8 @@
 	import { toast } from 'svelte-sonner';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
+	import ResourceNameLink from '#lib/components/arcane-table/resource-name-link.svelte';
+	import TableIdentityCell from '#lib/components/arcane-table/table-identity-cell.svelte';
 	import { PortBadge } from '#lib/components/badges/index.js';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import SearchableSelect from '#lib/components/form/searchable-select.svelte';
@@ -173,25 +175,26 @@
 					{#each Object.entries(container.networkSettings.networks) as [networkName, rawNetworkConfig] (networkName)}
 						<section class="py-5 first:pt-0 last:pb-0">
 							<div class="flex items-center gap-3 pb-1">
-								<NetworksIcon class="size-4 shrink-0 text-info" />
-								<div class="min-w-0 flex-1">
-									<div class="text-sm font-semibold break-all text-foreground">
-										{#if rawNetworkConfig.networkId && canReadNetwork}
-											<a
-												class="text-primary hover:underline"
-												href={resourceDetailHref(
-													environmentHref(
-														resolve('/(app)/networks/[networkId]', { networkId: rawNetworkConfig.networkId }),
-														envId
-													)
-												)}>{networkName}</a
-											>
-										{:else}
-											{networkName}
-										{/if}
+								<TableIdentityCell icon={NetworksIcon} kind="network" iconClass="text-info" class="flex-1">
+									<div class="min-w-0 flex-1">
+										<div class="text-sm font-semibold break-all text-foreground">
+											{#if rawNetworkConfig.networkId && canReadNetwork}
+												<ResourceNameLink
+													hitArea="line"
+													href={resourceDetailHref(
+														environmentHref(
+															resolve('/(app)/networks/[networkId]', { networkId: rawNetworkConfig.networkId }),
+															envId
+														)
+													)}>{networkName}</ResourceNameLink
+												>
+											{:else}
+												{networkName}
+											{/if}
+										</div>
+										<div class="text-xs text-muted-foreground">{m.network_interface()}</div>
 									</div>
-									<div class="text-xs text-muted-foreground">{m.network_interface()}</div>
-								</div>
+								</TableIdentityCell>
 								{#if canDisconnect}
 									<ArcaneButton
 										action="base"

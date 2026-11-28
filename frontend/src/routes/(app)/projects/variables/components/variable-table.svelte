@@ -5,6 +5,7 @@
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
 	import type { ColumnSpec, MobileFieldVisibility } from '#lib/components/arcane-table/index.js';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
+	import TableIdentityCell from '#lib/components/arcane-table/table-identity-cell.svelte';
 	import IfPermitted from '#lib/components/if-permitted.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { CopyButton } from '#lib/components/ui/copy-button/index.js';
@@ -108,6 +109,7 @@
 	</div>
 {:else}
 	<ArcaneTable
+		contract="project-variables"
 		persistKey="arcane-variables-table"
 		items={tableData}
 		bind:requestOptions
@@ -122,21 +124,23 @@
 {/if}
 
 {#snippet KeyCell({ item }: { item: GlobalVariable })}
-	<div class="flex items-center gap-2">
-		<span class="font-mono text-sm font-medium">{item.key}</span>
-		{#if item.isSecret}
-			<Badge variant="amber" size="sm">
-				<LockIcon class="size-3" />
-				{m.secret()}
-			</Badge>
-		{/if}
-		{#if item.injectIntoContainers}
-			<Badge variant="blue" size="sm" title={m.inject_into_all_containers()}>
-				<ContainersIcon class="size-3" />
-				{m.injected()}
-			</Badge>
-		{/if}
-	</div>
+	<TableIdentityCell icon={VariableIcon}>
+		<div class="flex items-center gap-2">
+			<span class="font-mono text-sm font-medium">{item.key}</span>
+			{#if item.isSecret}
+				<Badge variant="amber" size="sm">
+					<LockIcon class="size-3" />
+					{m.secret()}
+				</Badge>
+			{/if}
+			{#if item.injectIntoContainers}
+				<Badge variant="blue" size="sm" title={m.inject_into_all_containers()}>
+					<ContainersIcon class="size-3" />
+					{m.injected()}
+				</Badge>
+			{/if}
+		</div>
+	</TableIdentityCell>
 {/snippet}
 
 {#snippet ValueCell({ item }: { item: GlobalVariable })}

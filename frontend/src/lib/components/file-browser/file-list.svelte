@@ -3,6 +3,8 @@
 
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
 	import { UniversalMobileCard, type ColumnSpec, type MobileFieldVisibility } from '#lib/components/arcane-table/index.js';
+	import ResourceNameLink from '#lib/components/arcane-table/resource-name-link.svelte';
+	import TableIdentityCell from '#lib/components/arcane-table/table-identity-cell.svelte';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
@@ -162,42 +164,43 @@
 	];
 </script>
 
-{#snippet NameCell({ item }: { item: WorkspaceFileEntry })}
-	<div class="flex items-center gap-2">
-		{#if item.isDirectory}
-			<FolderOpenIcon class={minimal ? 'size-4 text-muted-foreground' : 'size-4 text-info'} />
-			<button type="button" class="text-left font-medium hover:underline" onclick={() => onNavigate(item.path)}>
-				{item.name}
-			</button>
-		{:else}
-			<FileTextIcon class="size-4 text-muted-foreground" />
-			<span class="font-medium">{item.name}</span>
-		{/if}
-		{#if item.isSymlink}
-			<Tooltip.Provider>
-				<Tooltip.Root>
-					<Tooltip.Trigger>
-						<span class="inline-flex items-center gap-1 text-xs">
-							<ExternalLinkIcon class="size-3 text-primary" />
+{#snippet NameCell({ item }: { item: WorkspaceFileEntry })}<TableIdentityCell
+		icon={item.isDirectory ? FolderOpenIcon : FileTextIcon}
+		iconClass={item.isDirectory && !minimal ? 'text-info' : 'text-muted-foreground'}
+	>
+		<div class="flex items-center gap-2">
+			{#if item.isDirectory}
+				<ResourceNameLink hitArea="cell" onclick={() => onNavigate(item.path)}>
+					{item.name}
+				</ResourceNameLink>
+			{:else}
+				<span class="font-medium">{item.name}</span>
+			{/if}
+			{#if item.isSymlink}
+				<Tooltip.Provider>
+					<Tooltip.Root>
+						<Tooltip.Trigger>
+							<span class="inline-flex items-center gap-1 text-xs">
+								<ExternalLinkIcon class="size-3 text-primary" />
+								{#if item.linkTarget === '(external)'}
+									<span class="text-warning">(external)</span>
+								{/if}
+							</span>
+						</Tooltip.Trigger>
+						<Tooltip.Content>
 							{#if item.linkTarget === '(external)'}
-								<span class="text-warning">(external)</span>
+								<p>{m.volumes_symlink_external_tooltip()}</p>
+							{:else if item.linkTarget}
+								<p>{m.volumes_symlink_target_tooltip({ target: item.linkTarget })}</p>
+							{:else}
+								<p>{m.volumes_symlink_tooltip()}</p>
 							{/if}
-						</span>
-					</Tooltip.Trigger>
-					<Tooltip.Content>
-						{#if item.linkTarget === '(external)'}
-							<p>{m.volumes_symlink_external_tooltip()}</p>
-						{:else if item.linkTarget}
-							<p>{m.volumes_symlink_target_tooltip({ target: item.linkTarget })}</p>
-						{:else}
-							<p>{m.volumes_symlink_tooltip()}</p>
-						{/if}
-					</Tooltip.Content>
-				</Tooltip.Root>
-			</Tooltip.Provider>
-		{/if}
-	</div>
-{/snippet}
+						</Tooltip.Content>
+					</Tooltip.Root>
+				</Tooltip.Provider>
+			{/if}
+		</div>
+	</TableIdentityCell>{/snippet}
 
 {#snippet SizeCell({ item, value }: { item: WorkspaceFileEntry; value: unknown })}
 	<span class="text-sm text-muted-foreground">
@@ -275,6 +278,7 @@
 	}`}
 >
 	<ArcaneTable
+		contract="files"
 		{persistKey}
 		items={itemsPaginated}
 		bind:requestOptions

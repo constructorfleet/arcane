@@ -54,7 +54,7 @@
 		<EmptyState icon={StatsIcon} title={m.common_unavailable()} description={m.podman_pod_not_running()} />
 	{:else}
 		<div class="overflow-x-auto rounded-b-lg">
-			<Table.Root aria-label={m.containers_resource_metrics()}>
+			<Table.Root contract="pod-metrics" aria-label={m.containers_resource_metrics()}>
 				<Table.Header>
 					<Table.Row>
 						<Table.Head scope="col">{m.common_name()}</Table.Head>

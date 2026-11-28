@@ -6,6 +6,8 @@ import tailwindcss from '@tailwindcss/vite';
 import Icons from 'unplugin-icons/vite';
 import { defineConfig } from 'vite-plus';
 
+import nerdFonts from '../src/lib/icons/nerd-fonts.json';
+
 export default defineConfig({
 	root: fileURLToPath(new URL('.', import.meta.url)),
 	publicDir: '../static',
@@ -17,7 +19,18 @@ export default defineConfig({
 		}),
 		svelte({ configFile: false, preprocess: vitePreprocess() }),
 		tailwindcss(),
-		Icons({ compiler: 'svelte', autoInstall: false })
+		Icons({
+			compiler: 'svelte',
+			autoInstall: false,
+			customCollections: {
+				nerd: Object.fromEntries(
+					Object.entries(nerdFonts.icons).map(([name, icon]) => [
+						name,
+						`<svg viewBox="0 0 ${icon.width} ${icon.height}">${icon.body}</svg>`
+					])
+				)
+			}
+		})
 	],
 	resolve: {
 		alias: {

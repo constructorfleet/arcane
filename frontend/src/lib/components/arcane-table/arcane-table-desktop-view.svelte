@@ -20,9 +20,11 @@
 		type SelectionModifiers
 	} from './arcane-table.types.svelte';
 	import { getTableDisplayEntries } from './arcane-table.utils';
+	import type { TableContractId } from './table-contracts.js';
 	import type { ArcaneCell, ArcaneFeatures, ArcaneRow, ArcaneSvelteTable } from './table-features';
 
 	let {
+		contract,
 		table,
 		rowIndex,
 		selectedIdSet,
@@ -45,6 +47,7 @@
 		empty,
 		wrapText = false
 	}: {
+		contract: TableContractId;
 		table: ArcaneSvelteTable<TData>;
 		rowIndex: ReadonlyMap<string, { row: ArcaneRow<TData>; index: number }>;
 		selectedIdSet: ReadonlySet<string>;
@@ -297,7 +300,6 @@
 		data-expanded={isExpanded ? true : undefined}
 		onclick={(event) => handleRowClick(event, rowId)}
 		onmousedown={handleRowMouseDown}
-		class={hasExpand || !selectionDisabled ? 'cursor-pointer' : undefined}
 	>
 		{#each row.getVisibleCells() as cell, i (cell.id)}
 			{@const props = cellPropsByColumn.get(cell.column.id)}
@@ -322,6 +324,7 @@
 				</Table.Cell>
 			{/if}
 			<Table.Cell
+				data-column-id={cell.column.id}
 				pinned={props?.pinned}
 				data-selection={cell.column.id === 'select' || undefined}
 				indent={isGroupedRow && !!props?.firstData}
@@ -505,6 +508,7 @@
 
 <div class={cn('h-full w-full', unstyled && '[&_td]:bg-transparent!')}>
 	<Table.Root
+		{contract}
 		bind:ref={tableElement}
 		class={cn(columnWidths && 'table-fixed', lockedTableWidth && 'min-w-(--table-width)')}
 		style={lockedTableWidth ? `--table-width: ${lockedTableWidth}px` : undefined}

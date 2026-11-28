@@ -8,6 +8,7 @@
 	import type { ColumnSpec, MobileFieldVisibility } from '#lib/components/arcane-table/index.js';
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
+	import TableIdentityCell from '#lib/components/arcane-table/table-identity-cell.svelte';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import EventDetailPanel from '#lib/components/events/event-detail-panel.svelte';
 	import {
@@ -22,7 +23,7 @@
 	import { EmptyState } from '#lib/components/states/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
-	import { TrashIcon, NotificationsIcon, TagIcon, EnvironmentsIcon, UserIcon, EventsIcon } from '#lib/icons/index.js';
+	import { TrashIcon, TagIcon, EnvironmentsIcon, UserIcon, EventsIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { eventService } from '#lib/services/event-service.js';
@@ -142,9 +143,11 @@
 </script>
 
 {#snippet SummaryCell({ item }: { item: Event })}
-	<p class="line-clamp-1 max-w-event-summary min-w-48 text-sm font-medium break-words whitespace-normal" title={item.title}>
-		{item.title}
-	</p>
+	<TableIdentityCell icon={EventsIcon}>
+		<p class="line-clamp-1 max-w-event-summary min-w-48 text-sm font-medium break-words whitespace-normal" title={item.title}>
+			{item.title}
+		</p>
+	</TableIdentityCell>
 {/snippet}
 
 {#snippet SeverityCell({ value }: { value: unknown })}
@@ -207,7 +210,7 @@
 		{item}
 		{expander}
 		icon={(item: Event) => ({
-			component: NotificationsIcon,
+			component: EventsIcon,
 			variant: eventSeverityIconVariant(item.severity)
 		})}
 		title={(item: Event) => item.title}
@@ -237,7 +240,7 @@
 					if (item.resourceType) parts.push(item.resourceType);
 					return parts.join(' · ');
 				},
-				icon: EnvironmentsIcon,
+				icon: eventTypeIcon(item.resourceType || item.type),
 				iconVariant: 'gray' as const,
 				show: (mobileFieldVisibility['resource'] ?? true) && (!!item.resourceType || !!item.resourceName)
 			},
@@ -276,6 +279,7 @@
 {/snippet}
 
 <ArcaneTable
+	contract="events"
 	persistKey={scoped ? undefined : 'arcane-events-table'}
 	items={events}
 	bind:requestOptions

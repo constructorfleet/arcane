@@ -1,9 +1,12 @@
 <script lang="ts">
 	import { createQuery } from '@tanstack/svelte-query';
 
+	import TableIdentityCell from '#lib/components/arcane-table/table-identity-cell.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import { Spinner } from '#lib/components/ui/spinner/index.js';
+	import * as Table from '#lib/components/ui/table/index.js';
+	import { LayersIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { imageService } from '#lib/services/image-service.js';
@@ -49,19 +52,23 @@
 		{:else if history.length === 0}
 			<p class="py-8 text-sm text-muted-foreground">{m.images_history_empty()}</p>
 		{:else}
-			<table class="w-full table-fixed text-sm">
-				<thead class="border-b text-left text-xs text-muted-foreground uppercase">
-					<tr>
-						<th scope="col" class="py-2 pr-2 font-medium">{m.common_command()}</th>
-						<th scope="col" class="w-19 py-2 pr-2 font-medium wrap-anywhere">{m.common_created()}</th>
-						<th scope="col" class="w-18 py-2 text-right font-medium wrap-anywhere">{m.common_size()}</th>
-					</tr>
-				</thead>
-				<tbody>
+			<Table.Root contract="image-history" class="w-full table-fixed">
+				<Table.Header class="text-left">
+					<Table.Row>
+						<Table.Head scope="col">{m.common_command()}</Table.Head>
+						<Table.Head scope="col" class="w-19 wrap-anywhere">{m.common_created()}</Table.Head>
+						<Table.Head scope="col" class="w-18 text-right wrap-anywhere">{m.common_size()}</Table.Head>
+					</Table.Row>
+				</Table.Header>
+				<Table.Body>
 					{#each history as item, index (`${item.id}-${index}`)}
-						<tr class="border-b align-top last:border-0">
-							<td class="py-3 pr-3">
-								<div class="font-mono text-xs wrap-anywhere whitespace-pre-wrap">{item.createdBy || m.common_na()}</div>
+						<Table.Row class="align-top">
+							<Table.Cell data-column-id="command">
+								<TableIdentityCell icon={LayersIcon} kind="layer" class="items-start"
+									><div class="font-mono text-xs wrap-anywhere whitespace-pre-wrap">
+										{item.createdBy || m.common_na()}
+									</div></TableIdentityCell
+								>
 								{#if item.tags?.length}
 									<div class="mt-1.5 flex min-w-0 flex-wrap gap-1" role="group" aria-label={m.common_tags()}>
 										{#each item.tags as tag (tag)}
@@ -69,8 +76,8 @@
 										{/each}
 									</div>
 								{/if}
-							</td>
-							<td class="py-3 pr-2 text-xs wrap-anywhere tabular-nums">
+							</Table.Cell>
+							<Table.Cell class="wrap-anywhere">
 								{#if item.created}
 									{@const instant = Temporal.Instant.fromEpochMilliseconds(item.created * 1000)}
 									<time datetime={instant.toString()} title={formatDateTime(instant)}
@@ -79,12 +86,12 @@
 								{:else}
 									{m.common_na()}
 								{/if}
-							</td>
-							<td class="py-3 text-right text-xs wrap-anywhere tabular-nums">{bytes.format(item.size)}</td>
-						</tr>
+							</Table.Cell>
+							<Table.Cell class="text-right wrap-anywhere">{bytes.format(item.size)}</Table.Cell>
+						</Table.Row>
 					{/each}
-				</tbody>
-			</table>
+				</Table.Body>
+			</Table.Root>
 		{/if}
 	</Card.Content>
 </Card.Root>

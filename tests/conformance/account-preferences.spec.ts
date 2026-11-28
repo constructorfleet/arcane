@@ -24,6 +24,8 @@ test('log playback preference is discoverable, enabled by default, and rolls bac
 		})
 	);
 	await page.goto('/account?tab=preferences');
+	await expect(page.locator('#account-icon-catalog')).toHaveCount(0);
+	await expect(page.getByLabel('Icon Catalog', { exact: true })).toHaveCount(0);
 	const autoplay = page.getByRole('switch', {
 		name: 'Automatically start log playback',
 		exact: true

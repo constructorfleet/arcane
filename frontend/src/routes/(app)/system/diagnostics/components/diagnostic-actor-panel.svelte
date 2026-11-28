@@ -3,10 +3,12 @@
 	import { SvelteSet } from 'svelte/reactivity';
 	import { slide } from 'svelte/transition';
 
+	import TableIdentityCell from '#lib/components/arcane-table/table-identity-cell.svelte';
 	import { jobStatusLabel } from '#lib/components/job-card/job-status.js';
 	import * as Alert from '#lib/components/ui/alert/index.js';
+	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
-	import { ArrowRightIcon } from '#lib/icons/index.js';
+	import { ArrowRightIcon, JobsIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { ActorDiagnostics, ActorTypeInfo } from '#lib/types/system.js';
 	import { cn } from '#lib/utils.js';
@@ -21,6 +23,7 @@
 		if (!paused) environments = latestEnvironments;
 	});
 	const expanded = new SvelteSet<string>();
+	const panelId = $props.id();
 	let ws: ReconnectingWebSocket<ActorDiagnostics[]> | null = null;
 
 	function toggle(key: string) {
@@ -73,7 +76,7 @@
 
 				{#if env.actorTypes?.length}
 					<div class="overflow-x-auto">
-						<Table.Root>
+						<Table.Root contract="diagnostic-actors">
 							<Table.Header>
 								<Table.Row variant="static">
 									<Table.Head variant="expander"></Table.Head>
@@ -93,21 +96,35 @@
 									{@const key = `${env.environmentId}:${t.actorType}`}
 									{@const expandable = hasDetails(t)}
 									{@const open = expandable && expanded.has(key)}
+									{@const detailsId = `${panelId}-${encodeURIComponent(key)}`}
 									<Table.Row
 										variant={expandable ? 'default' : 'static'}
 										data-expanded={open ? true : undefined}
-										class={cn(!expandable && 'cursor-default')}
+										class={expandable ? 'cursor-pointer' : 'cursor-default'}
 										onclick={() => expandable && toggle(key)}
 									>
 										<Table.Cell variant="expander">
-											{#if expandable}
-												<ArrowRightIcon
-													class={cn('size-4 text-muted-foreground transition-transform duration-200', open && 'rotate-90')}
-													aria-hidden="true"
-												/>
-											{/if}
+											{#if expandable}<Button
+													variant="ghost"
+													size="icon"
+													aria-label={open ? m.table_collapse_row() : m.table_expand_row()}
+													aria-expanded={open}
+													aria-controls={open ? detailsId : undefined}
+													onclick={(event) => {
+														event.stopPropagation();
+														toggle(key);
+													}}
+													><ArrowRightIcon
+														class={cn('size-4 text-muted-foreground transition-transform duration-200', open && 'rotate-90')}
+														aria-hidden="true"
+													/></Button
+												>{/if}
 										</Table.Cell>
-										<Table.Cell><span class="font-mono text-xs">{t.actorType}</span></Table.Cell>
+										<Table.Cell data-column-id="actorType"
+											><TableIdentityCell icon={JobsIcon} kind="actor"
+												><span class="font-mono text-xs">{t.actorType}</span></TableIdentityCell
+											></Table.Cell
+										>
 										<Table.Cell>
 											<span class="tabular-nums">
 												{t.activeActors}{#if t.concurrencyLimit > 0}<span class="text-muted-foreground">
@@ -130,7 +147,7 @@
 									{#if open}
 										<Table.Row variant="detail">
 											<Table.Cell colspan={10} variant="flush">
-												<div transition:slide={{ duration: 200 }} class="space-y-4 px-6 py-4">
+												<div id={detailsId} transition:slide={{ duration: 200 }} class="space-y-4 px-6 py-4">
 													{#if t.instances?.length}
 														{@render instanceList(t)}
 													{/if}

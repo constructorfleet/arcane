@@ -7,7 +7,9 @@
 	import type { ColumnSpec } from '#lib/components/arcane-table/arcane-table.types.svelte.js';
 	import UniversalMobileCard from '#lib/components/arcane-table/cards/universal-mobile-card.svelte';
 	import { environmentColumns } from '#lib/components/arcane-table/environment-column.js';
+	import ResourceNameLink from '#lib/components/arcane-table/resource-name-link.svelte';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
+	import TableIdentityCell from '#lib/components/arcane-table/table-identity-cell.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import MonoCell from '#lib/components/vulnerability/mono-cell.svelte';
@@ -113,12 +115,15 @@
 {/snippet}
 
 {#snippet ImageCell({ item }: { item: PatchTargetRow })}
-	<a
-		class="truncate text-sm font-medium hover:underline"
-		href={resolve(`/(app)/images/[imageId]?env=${encodeURIComponent(item.environmentId)}`, { imageId: item.imageId })}
-	>
-		{item.imageRef}
-	</a>
+	<TableIdentityCell icon={ImagesIcon}>
+		<ResourceNameLink
+			hitArea="cell"
+			class="truncate text-sm font-medium hover:underline"
+			href={resolve(`/(app)/images/[imageId]?env=${encodeURIComponent(item.environmentId)}`, { imageId: item.imageId })}
+		>
+			{item.imageRef}
+		</ResourceNameLink>
+	</TableIdentityCell>
 {/snippet}
 
 {#snippet FixableCell({ item }: { item: PatchTargetRow })}
@@ -156,8 +161,10 @@
 })}
 	<UniversalMobileCard
 		{item}
-		icon={() => ({ component: ShieldCheckIcon, variant: item.fixableCount > 0 ? 'amber' : 'emerald' })}
+		icon={() => ({ component: ImagesIcon, variant: item.fixableCount > 0 ? 'amber' : 'emerald' })}
 		title={(item) => item.imageRef}
+		href={(item: PatchTargetRow) =>
+			resolve(`/(app)/images/[imageId]?env=${encodeURIComponent(item.environmentId)}`, { imageId: item.imageId })}
 		subtitle={(item) => {
 			if (!(mobileFieldVisibility['fixableCount'] ?? true)) return null;
 			if (item.fixableCount > 0) return `${item.fixableCount} / ${item.totalCount} CVEs`;
@@ -210,6 +217,7 @@
 {/snippet}
 
 <ArcaneTable
+	contract="security-patches"
 	persistKey="arcane-security-patch-table"
 	items={targets}
 	bind:requestOptions

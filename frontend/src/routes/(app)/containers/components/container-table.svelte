@@ -17,8 +17,8 @@
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
 	import ResourceNameLink from '#lib/components/arcane-table/resource-name-link.svelte';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
+	import TableIdentityCell from '#lib/components/arcane-table/table-identity-cell.svelte';
 	import { PortBadge } from '#lib/components/badges/index.js';
-	import IconImage from '#lib/components/icon-image.svelte';
 	import IfPermitted from '#lib/components/if-permitted.svelte';
 	import ImageUpdateItem from '#lib/components/image-update-item.svelte';
 	import ResourceName from '#lib/components/resource-name.svelte';
@@ -47,13 +47,14 @@
 		AlertIcon,
 		InfoIcon,
 		HealthIcon,
-		StatsIcon,
 		LayoutListIcon,
-		FileTextIcon,
-		TerminalIcon,
-		SettingsIcon,
+		ConsoleIcon,
 		VolumesIcon,
-		CodeIcon
+		CodeIcon,
+		OverviewIcon,
+		LogsIcon,
+		MetricsIcon,
+		ConfigurationIcon
 	} from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
@@ -759,14 +760,15 @@
 		containerId: item.id
 	})}
 	{#if view === 'grid'}
-		<div data-resource-icon="container" class="flex min-w-0 items-center gap-3">
-			<IconImage
-				src={iconUrl}
-				alt=""
-				fallback={ContainersIcon}
-				class="size-6 {iconTextClass[iconVariant]}"
-				containerClass="size-10 shrink-0 rounded-xl {iconBgClass[iconVariant]}"
-			/>
+		<TableIdentityCell
+			icon={ContainersIcon}
+			kind="container"
+			imageUrl={iconUrl}
+			imageAlt=""
+			iconClass={iconTextClass[iconVariant]}
+			iconContainerClass="size-10 rounded-xl {iconBgClass[iconVariant]}"
+			class="gap-3"
+		>
 			<div class="flex min-w-0 flex-col">
 				<div class="flex min-w-0 items-center gap-2">
 					<ResourceNameLink {href} class="font-medium" hitArea="line"
@@ -780,16 +782,17 @@
 					</span>
 				{/if}
 			</div>
-		</div>
+		</TableIdentityCell>
 	{:else}
-		<div data-resource-icon="container" class="flex w-full min-w-0 items-center gap-2">
-			<IconImage
-				src={iconUrl}
-				alt=""
-				fallback={ContainersIcon}
-				class="size-6 {iconTextClass[iconVariant]}"
-				containerClass="size-8 shrink-0 {iconBgClass[iconVariant]}"
-			/>
+		<TableIdentityCell
+			icon={ContainersIcon}
+			kind="container"
+			imageUrl={iconUrl}
+			imageAlt=""
+			iconClass={iconTextClass[iconVariant]}
+			iconContainerClass="size-8 {iconBgClass[iconVariant]}"
+			class="w-full"
+		>
 			<div class="flex min-w-0 flex-1 flex-col">
 				<div class="flex min-w-0 items-center gap-2">
 					<ResourceNameLink {href} class="w-full font-medium" hitArea="line"
@@ -804,14 +807,15 @@
 						</Badge>
 					{/if}
 				</div>
-				<a
+				<ResourceNameLink
+					hitArea="line"
 					class="block w-0 min-w-full truncate font-mono text-xs text-foreground hover:underline"
 					title={item.image}
 					href={resolve(`/(app)/images/[imageId]?env=${encodeURIComponent(item.environmentId)}`, { imageId: item.imageId })}
-					>{item.image}</a
+					>{item.image}</ResourceNameLink
 				>
 			</div>
-		</div>
+		</TableIdentityCell>
 	{/if}
 {/snippet}
 
@@ -1075,18 +1079,18 @@
 					resolve(`/(app)/containers/[containerId]?env=${encodeURIComponent(envId)}`, { containerId: item.id })
 				)}
 				tabs={[
-					{ value: 'overview', label: m.common_overview() },
-					{ value: 'stats', label: m.containers_nav_metrics(), icon: StatsIcon, visible: item.state === 'running' },
+					{ value: 'overview', label: m.common_overview(), icon: OverviewIcon },
+					{ value: 'stats', label: m.containers_nav_metrics(), icon: MetricsIcon, visible: item.state === 'running' },
 					{ value: 'processes', label: m.containers_processes_title(), icon: LayoutListIcon },
-					{ value: 'logs', label: m.common_logs(), icon: FileTextIcon, visible: hasPermission('containers:logs', envId) },
+					{ value: 'logs', label: m.common_logs(), icon: LogsIcon, visible: hasPermission('containers:logs', envId) },
 					{
 						value: 'shell',
 						label: m.common_shell(),
-						icon: TerminalIcon,
+						icon: ConsoleIcon,
 						visible: item.state === 'running' && hasPermission('containers:exec', envId)
 					},
 					{ value: 'healthcheck', label: m.containers_nav_healthcheck(), icon: HealthIcon },
-					{ value: 'config', label: m.common_configuration(), icon: SettingsIcon },
+					{ value: 'config', label: m.common_configuration(), icon: ConfigurationIcon },
 					{ value: 'network', label: m.resource_networks_cap(), icon: NetworksIcon, related: true },
 					{ value: 'storage', label: m.resource_volumes_cap(), icon: VolumesIcon, related: true, visible: !!item.mounts?.length },
 					{ value: 'compose', label: m.compose(), icon: CodeIcon, visible: !!item.labels?.[COMPOSE_PROJECT_LABEL] },
@@ -1235,6 +1239,7 @@
 {/if}
 
 <ArcaneTable
+	contract="containers"
 	bind:this={tablePreferences}
 	persistKey={showEnvironment ? 'arcane-container-table' : 'arcane-container-agent-scoped-table'}
 	items={containers}

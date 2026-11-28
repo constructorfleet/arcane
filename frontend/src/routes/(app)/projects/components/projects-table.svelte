@@ -13,23 +13,31 @@
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
 	import ResourceNameLink from '#lib/components/arcane-table/resource-name-link.svelte';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
+	import TableIdentityCell from '#lib/components/arcane-table/table-identity-cell.svelte';
 	import * as ArcaneTooltip from '#lib/components/arcane-tooltip/index.js';
-	import IconImage from '#lib/components/icon-image.svelte';
 	import IfPermitted from '#lib/components/if-permitted.svelte';
 	import ProjectUpdateItem from '#lib/components/project-update-item.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import { Switch } from '#lib/components/ui/switch/index.js';
-	import { AlertIcon, ContainersIcon, PlayIcon, RestartIcon, StopIcon, TrashIcon, RedeployIcon } from '#lib/icons/index.js';
 	import {
+		AlertIcon,
+		ContainersIcon,
+		PlayIcon,
+		RestartIcon,
+		StopIcon,
+		TrashIcon,
+		RedeployIcon,
+		ServicesIcon,
 		FolderOpenIcon,
-		LayersIcon,
 		CalendarIcon,
 		ProjectsIcon,
 		GitBranchIcon,
 		RefreshIcon,
-		type IconType
+		type IconType,
+		OverviewIcon,
+		ConfigurationIcon
 	} from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
@@ -300,14 +308,13 @@
 </script>
 
 {#snippet NameCell({ item }: { item: ProjectRow })}
-	<div data-resource-icon="project" class="flex min-w-0 items-center gap-2">
-		<IconImage
-			src={getThemedIconUrl(item, mode.current)}
-			alt={item.name}
-			fallback={FolderOpenIcon}
-			class="size-6"
-			containerClass="size-8"
-		/>
+	<TableIdentityCell
+		icon={ProjectsIcon}
+		kind="project"
+		imageUrl={getThemedIconUrl(item, mode.current)}
+		imageAlt={item.name}
+		iconContainerClass="size-8"
+	>
 		<ResourceNameLink
 			class="min-w-0 flex-1 truncate"
 			href={resourceTableHref(
@@ -320,7 +327,7 @@
 				>{m.projects_archived_badge()}</span
 			>
 		{/if}
-	</div>
+	</TableIdentityCell>
 {/snippet}
 
 {#snippet TagsCell({ item }: { item: ProjectRow })}
@@ -346,9 +353,13 @@
 	<div class="flex items-center gap-2">
 		{#if item.gitOpsManagedBy || item.gitRepositoryURL}
 			<GitBranchIcon class="size-4" />
-			<a class="font-medium hover:underline" href={resolve(`/(app)/gitops?env=${encodeURIComponent(item.environmentId)}`)}>
+			<ResourceNameLink
+				hitArea="cell"
+				class="font-medium hover:underline"
+				href={resolve(`/(app)/gitops?env=${encodeURIComponent(item.environmentId)}`)}
+			>
 				{m.git()}
-			</a>
+			</ResourceNameLink>
 			{#if item.lastSyncCommit}<span class="font-mono text-xs text-muted-foreground" title={item.lastSyncCommit}
 					>{item.lastSyncCommit.slice(0, 7)}</span
 				>{/if}
@@ -415,7 +426,7 @@
 	<UniversalMobileCard
 		{item}
 		icon={(item: ProjectRow) => ({
-			component: FolderOpenIcon,
+			component: ProjectsIcon,
 			variant: getProjectIconVariant(item.status),
 			imageUrl: getThemedIconUrl(item, mode.current) ?? undefined,
 			alt: item.name
@@ -479,7 +490,7 @@
 					const serviceCount = item.serviceCount ? Number(item.serviceCount) : (item.services?.length ?? 0);
 					return `${serviceCount} ${Number(serviceCount) === 1 ? 'service' : 'services'}`;
 				},
-				icon: LayersIcon,
+				icon: ServicesIcon,
 				iconVariant: 'gray' as const,
 				show: mobileFieldVisibility['serviceCount'] ?? true
 			}
@@ -513,9 +524,9 @@
 				requestOptions.pagination?.page
 			)}
 			tabs={[
-				{ value: 'overview', label: m.common_overview() },
-				{ value: 'services', label: m.services(), icon: ContainersIcon, related: true },
-				{ value: 'compose', label: m.common_configuration() },
+				{ value: 'overview', label: m.common_overview(), icon: OverviewIcon },
+				{ value: 'services', label: m.services(), icon: ServicesIcon, related: true },
+				{ value: 'compose', label: m.common_configuration(), icon: ConfigurationIcon },
 				{
 					value: 'backup',
 					label: item.gitOpsSyncMode === 'bidirectional' ? m.git_sync() : m.git_backup(),
@@ -643,6 +654,7 @@
 {/snippet}
 
 <ArcaneTable
+	contract="projects"
 	{emptyState}
 	persistKey="arcane-project-table"
 	items={projects}

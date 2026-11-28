@@ -28,6 +28,7 @@
 	import { actionConfigs, type ActionConfig } from '#lib/components/arcane-button/index.js';
 	import { ResourceNameLink } from '#lib/components/arcane-table/index.js';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
+	import TableIdentityCell from '#lib/components/arcane-table/table-identity-cell.svelte';
 	import MemoryRing from '#lib/components/memory-ring.svelte';
 	import MetricRing, { type MetricRingVariant } from '#lib/components/metric-ring.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
@@ -35,7 +36,7 @@
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
 	import { Spinner } from '#lib/components/ui/spinner/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
-	import { UpdateIcon, VerifiedCheckIcon, type IconType } from '#lib/icons/index.js';
+	import { AgentIcon, UpdateIcon, VerifiedCheckIcon, type IconType } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { featureStore } from '#lib/stores/features.store.svelte.js';
 	import { cn } from '#lib/utils.js';
@@ -120,7 +121,7 @@
 {/snippet}
 
 <div class="overflow-x-auto">
-	<Table.Root>
+	<Table.Root contract="dashboard-agents">
 		<Table.Header>
 			<Table.Row>
 				<Table.Head pinned><span class="sr-only">{m.common_actions()}</span></Table.Head>
@@ -162,10 +163,12 @@
 							{/each}
 						</RowActionsMenu>
 					</Table.Cell>
-					<Table.Cell>
+					<Table.Cell data-column-id="name">
 						<div class="flex min-w-0 items-center gap-2">
 							<ResourceNameLink hitArea="cell" href={resolve('/(app)/agents/[id]', { id: row.environment.id })}>
-								{row.environment.name}
+								<TableIdentityCell icon={AgentIcon} kind="agent" iconClass={row.online ? 'text-success' : 'text-muted-foreground'}
+									>{row.environment.name}</TableIdentityCell
+								>
 							</ResourceNameLink>
 							{#if row.podCount !== null}
 								<Badge variant="purple" size="sm">{m.podman()}</Badge>

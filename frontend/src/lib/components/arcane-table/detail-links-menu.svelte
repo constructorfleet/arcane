@@ -3,7 +3,7 @@
 
 	import type { TabItem } from '#lib/components/tab-bar/types.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
-	import { ExternalLinkIcon, InspectIcon } from '#lib/icons/index.js';
+	import { ViewDetailsIcon, DetailsIcon, RelatedIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 
 	let {
@@ -46,7 +46,7 @@
 	<DropdownMenu.Item disabled={disabled || overview.disabled}>
 		{#snippet child({ props })}
 			<a {...props} href={disabled || overview.disabled ? undefined : (overview.href ?? tabHref('overview'))}>
-				<InspectIcon class="size-4" />{m.common_view_details()}
+				<ViewDetailsIcon class="size-4" />{m.common_view_details()}
 			</a>
 		{/snippet}
 	</DropdownMenu.Item>
@@ -54,7 +54,7 @@
 
 {#snippet tabLinks(items: typeof visibleTabs)}
 	{#each items as tab (tab.value)}
-		{@const Icon = tab.icon ?? InspectIcon}
+		{@const Icon = tab.icon ?? DetailsIcon}
 		<DropdownMenu.Item disabled={disabled || tab.disabled}>
 			{#snippet child({ props })}
 				<a {...props} href={disabled || tab.disabled ? undefined : (tab.href ?? tabHref(tab.value))}>
@@ -67,7 +67,7 @@
 
 {#if detailTabs.length > 0 || details}
 	<DropdownMenu.Sub>
-		<DropdownMenu.SubTrigger {disabled}><InspectIcon class="size-4" />{m.details()}</DropdownMenu.SubTrigger>
+		<DropdownMenu.SubTrigger {disabled}><DetailsIcon class="size-4" />{m.details()}</DropdownMenu.SubTrigger>
 		<DropdownMenu.SubContent>
 			{@render tabLinks(detailTabs)}
 			{@render details?.()}
@@ -77,7 +77,7 @@
 
 {#if relatedTabs.length > 0 || related}
 	<DropdownMenu.Sub>
-		<DropdownMenu.SubTrigger {disabled}><ExternalLinkIcon class="size-4" />{m.related_resources()}</DropdownMenu.SubTrigger>
+		<DropdownMenu.SubTrigger {disabled}><RelatedIcon class="size-4" />{m.related_resources()}</DropdownMenu.SubTrigger>
 		<DropdownMenu.SubContent>
 			{@render tabLinks(relatedTabs)}
 			{@render related?.()}

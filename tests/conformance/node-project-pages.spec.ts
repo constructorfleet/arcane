@@ -1,6 +1,8 @@
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
 
 import { installResourcePageAPI, resourcePage } from './fixtures/api.js';
+import { containerSummary, imageSummary, networkSummary, volume } from './fixtures/docker.js';
+import { expectIdentityRows, expectResourceNameIconSize } from './fixtures/icons.js';
 import {
 	contractNode,
 	contractProject,
@@ -128,6 +130,7 @@ test('actual Nodes route shows colored elected roles and curated node-scoped Tas
 		await expect(page.getByRole('columnheader', { name: /Scheduling/ })).toBeVisible();
 		await expect(page.getByRole('columnheader', { name: /Engine/ })).toHaveCount(0);
 	}
+	await expectResourceNameIconSize(page);
 	await capture(page, testInfo, 'nodes-list');
 	await expect(page.getByText('automation-label-value-0', { exact: true })).toHaveCount(0);
 	await page
@@ -150,6 +153,10 @@ test('actual Nodes route shows colored elected roles and curated node-scoped Tas
 	await expect
 		.poll(() => api.requests.some((request) => request.path === '/swarm/nodes/node-contract/tasks'))
 		.toBe(true);
+	await expectIdentityRows(page, {
+		names: contractTasks.map((task) => task.name),
+		glyph: 'md-clipboard-play'
+	});
 	expect(api.unknownGET).toEqual([]);
 	expect(api.mutations).toEqual([]);
 });
@@ -164,6 +171,7 @@ test('actual Tasks route keeps node plain, verifies visible containers and route
 	await expect(
 		page.getByText('contract_web.1', { exact: true }).filter({ visible: true }).first()
 	).toBeVisible();
+	await expectResourceNameIconSize(page);
 	await expect(page.getByRole('link', { name: contractNode.hostname, exact: true })).toHaveCount(0);
 	await expect(
 		page
@@ -259,6 +267,7 @@ test('actual Projects list hides path, created and user tags by default and link
 	await page.goto('/projects');
 	const name = page.getByRole('link', { name: 'contract-project', exact: true }).first();
 	await expect(name).toBeVisible();
+	await expectResourceNameIconSize(page);
 	await expect(name).toHaveAttribute('href', /tab=overview/);
 	if (!isMobile) {
 		for (const title of ['Tags', 'Working Directory', 'Created']) {
@@ -368,15 +377,16 @@ test('actual task container navigation requires observation and rechecks a stopp
 			.filter({ visible: true })
 	).toBeVisible();
 	await expect(page.getByRole('link', { name: 'contract_web.1', exact: true })).toHaveCount(0);
-	if (!isMobile) {
-		const unavailableRow = page.getByRole('row').filter({ hasText: 'contract_web.1' }).first();
-		await expect(unavailableRow.locator('span[title="contract_web.1"]')).toHaveClass(
-			/text-warning\/75/
-		);
-		await expect(unavailableRow.locator('[data-resource-icon="task"]')).toHaveClass(
-			/text-warning\/75/
-		);
-	}
+	const unavailableRow = isMobile
+		? page.locator('[data-slot="resource-card"]').filter({ hasText: 'contract_web.1' }).first()
+		: page.getByRole('row').filter({ hasText: 'contract_web.1' }).first();
+	await expect(unavailableRow.locator('[data-table-identity]')).toHaveCount(1);
+	await expect(unavailableRow.locator('svg.resource-name-icon')).toHaveCount(1);
+	await expect(unavailableRow.locator('[title="contract_web.1"]')).toHaveClass(/text-warning\/75/);
+	await expect(
+		unavailableRow.locator('[data-resource-icon="task"] svg.resource-name-icon')
+	).toHaveClass(/text-warning\/75/);
+
 	expect(
 		api.requests.filter((request) => request.path === '/containers/container-contract').length
 	).toBeGreaterThanOrEqual(2);
@@ -385,3 +395,21 @@ test('actual task container navigation requires observation and rechecks a stopp
 	expect(api.unknownGET).toEqual([]);
 	expect(api.mutations).toEqual([]);
 });
+
+for (const [resource, name, glyph] of [
+	['containers', containerSummary.names[0]!.replace(/^\//, ''), 'oct-container'],
+	['networks', networkSummary.name, 'md-graph'],
+	['images', imageSummary.repoTags![0]!, 'md-cube-scan'],
+	['volumes', volume.name, 'md-harddisk']
+] as const) {
+	test(`Node local ${resource} validates every scoped resource name row`, async ({ page }) => {
+		const mocked = responses();
+		mocked['/containers'] = resourcePage([containerSummary]);
+		mocked['/images'] = resourcePage([imageSummary]);
+		mocked['/networks'] = resourcePage([{ ...networkSummary, nodeId: contractNode.id }]);
+		mocked['/volumes'] = resourcePage([{ ...volume, nodeId: contractNode.id }]);
+		await installResourcePageAPI(page, { responses: mocked });
+		await page.goto('/swarm/nodes/node-contract?env=manager-a&tab=resources&resource=' + resource);
+		await expectIdentityRows(page, { names: [name], glyph, linked: true });
+	});
+}

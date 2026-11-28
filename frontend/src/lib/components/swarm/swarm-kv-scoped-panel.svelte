@@ -5,6 +5,7 @@
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import RelatedResourceTable from '#lib/components/resource-detail/related-resource-table.svelte';
 	import * as Alert from '#lib/components/ui/alert/index.js';
+	import { ConfigsIcon, SecretsIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { swarmService } from '#lib/services/swarm-service.js';
 	import type { SwarmResourceReference } from '#lib/types/swarm.js';
@@ -73,6 +74,7 @@
 	>
 {/if}
 <RelatedResourceTable
+	icon={kind === 'secrets' ? SecretsIcon : ConfigsIcon}
 	columns={[m.relationship(), m.targets()]}
 	{rows}
 	pagination={query.data?.pagination}

@@ -9,6 +9,7 @@
 	import type { ColumnSpec, BulkAction } from '#lib/components/arcane-table/index.js';
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
+	import TableIdentityCell from '#lib/components/arcane-table/table-identity-cell.svelte';
 	import IfPermitted from '#lib/components/if-permitted.svelte';
 	import { EmptyState } from '#lib/components/states/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
@@ -174,10 +175,11 @@
 </script>
 
 {#snippet NameCell({ value }: { value: unknown })}
-	<div class="flex items-center gap-2">
-		<GitBranchIcon class="size-4 text-muted-foreground" />
-		<span class="font-medium">{value}</span>
-	</div>
+	<TableIdentityCell icon={GitBranchIcon}>
+		<div class="flex items-center gap-2">
+			<span class="font-medium">{value}</span>
+		</div>
+	</TableIdentityCell>
 {/snippet}
 
 {#snippet UrlCell({ value }: { value: unknown })}
@@ -251,6 +253,7 @@
 {/snippet}
 
 <ArcaneTable
+	contract="gitops-repositories"
 	persistKey="arcane-git-repositories-table"
 	items={repositories}
 	bind:requestOptions

@@ -2,12 +2,13 @@
 	import { toast } from 'svelte-sonner';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
+	import TableIdentityCell from '#lib/components/arcane-table/table-identity-cell.svelte';
 	import LabeledSwitch from '#lib/components/form/labeled-switch.svelte';
 	import { DetailSection, KeyValueCard, KeyValueGrid } from '#lib/components/resource-detail/index.js';
 	import EmptyState from '#lib/components/states/empty-state.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
-	import { AlertIcon, InfoIcon, UpdateIcon } from '#lib/icons/index.js';
+	import { AlertIcon, InfoIcon, UpdateIcon, NodesIcon, ContainersIcon } from '#lib/icons/index.js';
 	import { ResourcePageLayout } from '#lib/layouts/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { podmanService } from '#lib/services/podman-service.js';
@@ -82,7 +83,7 @@
 		{:else}
 			<div class="space-y-4">
 				<div class="overflow-x-auto rounded-lg border">
-					<Table.Root aria-label={m.auto_update()}>
+					<Table.Root contract="podman-update-agents" aria-label={m.auto_update()}>
 						<Table.Header>
 							<Table.Row>
 								<Table.Head scope="col">{m.swarm_node()}</Table.Head>
@@ -96,7 +97,9 @@
 								{@const status = data.podmanStatuses[env.id]}
 								{@const mode = modeOf(env.id)}
 								<Table.Row>
-									<Table.Cell>{env.name}</Table.Cell>
+									<Table.Cell data-column-id="name"
+										><TableIdentityCell icon={NodesIcon} kind="node"><span>{env.name}</span></TableIdentityCell></Table.Cell
+									>
 									<Table.Cell><span class="font-mono text-xs">{status?.version ?? ''}</span></Table.Cell>
 									<Table.Cell>
 										<Badge variant={mode === 'unavailable' ? 'gray' : 'green'} size="sm">{modeLabel(mode)}</Badge>
@@ -155,7 +158,7 @@
 
 							{#if (result.reports ?? []).length > 0}
 								<div class="overflow-x-auto rounded-lg border">
-									<Table.Root aria-label={m.auto_update()}>
+									<Table.Root contract="podman-update-reports" aria-label={m.auto_update()}>
 										<Table.Header>
 											<Table.Row>
 												<Table.Head scope="col">{m.containers()}</Table.Head>
@@ -168,7 +171,11 @@
 										<Table.Body>
 											{#each result.reports ?? [] as report (report.containerId)}
 												<Table.Row>
-													<Table.Cell>{report.containerName}</Table.Cell>
+													<Table.Cell data-column-id="containerName"
+														><TableIdentityCell icon={ContainersIcon} kind="container"
+															><span>{report.containerName}</span></TableIdentityCell
+														></Table.Cell
+													>
 													<Table.Cell><span class="font-mono text-xs">{report.imageName}</span></Table.Cell>
 													<Table.Cell>{report.policy}</Table.Cell>
 													<Table.Cell><span class="font-mono text-xs">{report.systemdUnit}</span></Table.Cell>

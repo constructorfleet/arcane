@@ -11,7 +11,9 @@
 	import EnabledStatusCell from '#lib/components/arcane-table/cells/enabled-status-cell.svelte';
 	import type { ColumnSpec, MobileFieldVisibility, BulkAction } from '#lib/components/arcane-table/index.js';
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
+	import ResourceNameLink from '#lib/components/arcane-table/resource-name-link.svelte';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
+	import TableIdentityCell from '#lib/components/arcane-table/table-identity-cell.svelte';
 	import IfPermitted from '#lib/components/if-permitted.svelte';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { RegistryIcon, UserIcon, ExternalLinkIcon, EditIcon, TrashIcon, TestIcon, FolderOpenIcon } from '#lib/icons/index.js';
@@ -199,16 +201,20 @@
 </script>
 
 {#snippet UrlCell({ item }: { item: ContainerRegistry })}
-	<div class="flex flex-col">
-		{#if canBrowseRegistry}
-			<a class="font-medium hover:underline" href={resolve('/(app)/images/registries/[id]', { id: item.id })}
-				>{item.url || 'docker.io'}</a
-			>
-		{:else}
-			<span class="font-medium">{item.url || 'docker.io'}</span>
-		{/if}
-		<span class="text-xs text-muted-foreground">{getRegistryDisplayName(item)}</span>
-	</div>
+	<TableIdentityCell icon={RegistryIcon}>
+		<div class="flex flex-col">
+			{#if canBrowseRegistry}
+				<ResourceNameLink
+					hitArea="cell"
+					class="font-medium hover:underline"
+					href={resolve('/(app)/images/registries/[id]', { id: item.id })}>{item.url || 'docker.io'}</ResourceNameLink
+				>
+			{:else}
+				<span class="font-medium">{item.url || 'docker.io'}</span>
+			{/if}
+			<span class="text-xs text-muted-foreground">{getRegistryDisplayName(item)}</span>
+		</div>
+	</TableIdentityCell>
 {/snippet}
 
 {#snippet UsernameCell({ item }: { item: ContainerRegistry })}
@@ -310,6 +316,7 @@
 
 <div>
 	<ArcaneTable
+		contract="registries"
 		{emptyState}
 		persistKey="arcane-registries-table"
 		items={registries}

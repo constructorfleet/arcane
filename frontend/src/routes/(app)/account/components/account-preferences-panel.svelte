@@ -17,7 +17,7 @@
 	import { getLayoutMode, layoutModeStore, type LayoutMode } from '#lib/stores/layout-mode.store.svelte.js';
 	import userStore from '#lib/stores/user-store.svelte.js';
 	import type { EditorTabWidth, ProjectEditorLayout, ToastPosition, UserPreferences } from '#lib/types/user.js';
-	import type { ApplicationTheme, IconCatalog } from '#lib/types/user.js';
+	import type { ApplicationTheme } from '#lib/types/user.js';
 	import { applyAccentColor, applyGlassEffects, applyInterfaceAnimations, applyOledMode } from '#lib/utils/theme.svelte.js';
 	import { saveUserPreferences } from '#lib/utils/user-preferences.js';
 	import { debounced } from '#lib/utils/ws.js';
@@ -31,7 +31,6 @@
 	const accentColorValue = $derived(
 		preferences.accentColor && preferences.accentColor !== 'default' ? preferences.accentColor : 'theme'
 	);
-	const iconCatalogValue = $derived(preferences.iconCatalog ?? 'selfhst');
 	const oledModeEnabled = $derived(preferences.oledMode ?? false);
 	const glassEffectsEnabled = $derived(preferences.glassEffectsEnabled ?? true);
 	const animationsEnabled = $derived(preferences.animationsEnabled ?? true);
@@ -43,14 +42,6 @@
 	const isDarkMode = $derived(mode.current === 'dark');
 	const isDefaultApplicationTheme = $derived(applicationThemeValue === 'default');
 
-	const iconCatalogOptions = $derived([
-		{ value: 'selfhst', label: m.icon_catalog_selfhst(), description: m.icon_catalog_selfhst_description() },
-		{
-			value: 'dashboard-icons',
-			label: m.icon_catalog_dashboard_icons(),
-			description: m.icon_catalog_dashboard_icons_description()
-		}
-	]);
 	const editorTabWidthOptions = $derived([2, 4, 8].map((count) => ({ value: String(count), label: m.spaces_count({ count }) })));
 	const projectEditorLayoutOptions = $derived([
 		{ value: 'classic', label: m.classic(), description: m.project_editor_layout_classic_description() },
@@ -142,22 +133,6 @@
 				{:else if !isDarkMode}
 					<span class="italic">{m.oled_mode_requires_dark()}</span>
 				{/if}
-			{/snippet}
-		</SettingsRow>
-		<SettingsRow label={m.icon_catalog()} description={m.icon_catalog_description()} layout="switch">
-			{#snippet children({ describedBy })}
-				<div class="w-52">
-					<SelectWithLabel
-						id="account-icon-catalog"
-						label={m.icon_catalog()}
-						hideLabel
-						triggerSize="sm"
-						value={iconCatalogValue}
-						options={iconCatalogOptions}
-						onValueChange={(value) => void saveUserPreferences({ iconCatalog: value as IconCatalog })}
-						aria-describedby={describedBy}
-					/>
-				</div>
 			{/snippet}
 		</SettingsRow>
 	</SettingsSection>

@@ -9,9 +9,10 @@
 	import type { ColumnSpec, TableViewMode } from '#lib/components/arcane-table/arcane-table.types.svelte.js';
 	import { templateTypeFilters } from '#lib/components/arcane-table/data.js';
 	import DetailLinksMenu from '#lib/components/arcane-table/detail-links-menu.svelte';
+	import ResourceNameLink from '#lib/components/arcane-table/resource-name-link.svelte';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
+	import TableIdentityCell from '#lib/components/arcane-table/table-identity-cell.svelte';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
-	import IconImage from '#lib/components/icon-image.svelte';
 	import IfPermitted from '#lib/components/if-permitted.svelte';
 	import EmptyState from '#lib/components/states/empty-state.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
@@ -21,11 +22,10 @@
 		TemplateIcon,
 		CodeIcon,
 		FileTextIcon,
-		FolderOpenIcon,
-		GlobeIcon,
 		TrashIcon,
 		DownloadIcon,
-		MoveToFolderIcon
+		MoveToFolderIcon,
+		OverviewIcon
 	} from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
@@ -133,25 +133,24 @@
 	}
 </script>
 
-{#snippet TemplateName({ item }: { item: Template })}
-	<a
-		class="flex min-w-0 items-center gap-2 font-medium hover:underline"
-		href={resourceDetailHref(resolve('/(app)/projects/templates/[id]', { id: item.id }) + '?tab=overview')}
+{#snippet TemplateName({ item }: { item: Template })}<TableIdentityCell
+		icon={TemplateIcon}
+		imageUrl={getThemedIconUrl(item.metadata, mode.current) ?? item.metadata?.iconUrl}
+		iconContainerClass="size-8 shrink-0"
 	>
-		<IconImage
-			src={getThemedIconUrl(item.metadata, mode.current) ?? item.metadata?.iconUrl}
-			fallback={item.isRemote ? GlobeIcon : FolderOpenIcon}
-			class="size-4"
-			containerClass="size-7 shrink-0"
-		/>
-		<div class="min-w-0">
-			<span class="block truncate" title={item.name}>{item.name}</span>{#if item.description}<span
-					class="block max-w-80 truncate text-xs font-normal text-muted-foreground"
-					title={item.description}>{item.description}</span
-				>{/if}
-		</div>
-	</a>
-{/snippet}
+		<ResourceNameLink
+			hitArea="cell"
+			class="flex min-w-0 items-center gap-2 font-medium hover:underline"
+			href={resourceDetailHref(resolve('/(app)/projects/templates/[id]', { id: item.id }) + '?tab=overview')}
+		>
+			<div class="min-w-0">
+				<span class="block truncate" title={item.name}>{item.name}</span>{#if item.description}<span
+						class="block max-w-80 truncate text-xs font-normal text-muted-foreground"
+						title={item.description}>{item.description}</span
+					>{/if}
+			</div>
+		</ResourceNameLink>
+	</TableIdentityCell>{/snippet}
 
 {#snippet TemplateSource({ item }: { item: Template })}
 	<div class="space-y-1">
@@ -180,7 +179,7 @@
 		<DetailLinksMenu
 			href={resourceDetailHref(resolve('/(app)/projects/templates/[id]', { id: item.id }) + '?tab=overview')}
 			tabs={[
-				{ value: 'overview', label: m.common_overview() },
+				{ value: 'overview', label: m.common_overview(), icon: OverviewIcon },
 				{ value: 'compose', label: m.compose(), icon: CodeIcon },
 				{
 					value: 'env',
@@ -229,6 +228,7 @@
 {/snippet}
 
 <ArcaneTable
+	contract="templates"
 	items={templates}
 	{columns}
 	selectionDisabled

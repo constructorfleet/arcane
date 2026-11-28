@@ -1029,3 +1029,14 @@ input:autofill:active {
 [data-slot='table-row'][data-state='selected'] > [data-selection] {
 	background: color-mix(in oklab, var(--primary) 15%, var(--background));
 }
+
+/* Shared resource glyph and application-logo size for table and card names. */
+:root {
+	--resource-name-icon-size: 1.5rem;
+}
+
+.resource-name-icon {
+	width: var(--resource-name-icon-size);
+	height: var(--resource-name-icon-size);
+	flex-shrink: 0;
+}

@@ -18,16 +18,19 @@
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import { useUrlTab } from '#lib/hooks/use-url-tab.svelte.js';
 	import {
-		ContainersIcon,
-		FileTextIcon,
-		JobsIcon,
-		SettingsIcon,
+		ServicesIcon,
+		TasksIcon,
 		NetworksIcon,
 		VolumesIcon,
 		EditIcon,
-		LayersIcon,
+		StacksIcon,
 		RedeployIcon,
-		TrashIcon
+		TrashIcon,
+		ConfigsIcon,
+		SecretsIcon,
+		OverviewIcon,
+		LogsIcon,
+		ConfigurationIcon
 	} from '#lib/icons/index.js';
 	import TabbedPageLayout from '#lib/layouts/tabbed-page-layout.svelte';
 	import { m } from '#lib/paraglide/messages.js';
@@ -192,7 +195,7 @@
 						action: 'base' as const,
 						placement: 'primary' as const,
 						label: m.swarm_service_scale(),
-						icon: LayersIcon,
+						icon: StacksIcon,
 						disabled: isLoading.scale,
 						onclick: () => (scaleDialogOpen = true)
 					}
@@ -247,17 +250,17 @@
 	const canViewServiceLogs = $derived(hasPermission('swarm-services:logs', envId));
 
 	const tabItems = $derived<TabItem[]>([
-		{ value: 'overview', label: m.common_overview(), icon: ContainersIcon },
-		...(canViewServiceLogs ? [{ value: 'logs', label: m.common_logs(), icon: FileTextIcon }] : []),
-		{ value: 'tasks', label: m.tasks(), icon: JobsIcon },
-		...(showConfiguration ? [{ value: 'config', label: m.common_configuration(), icon: SettingsIcon }] : []),
+		{ value: 'overview', label: m.common_overview(), icon: OverviewIcon },
+		...(canViewServiceLogs ? [{ value: 'logs', label: m.common_logs(), icon: LogsIcon }] : []),
+		{ value: 'tasks', label: m.tasks(), icon: TasksIcon },
+		...(showConfiguration ? [{ value: 'config', label: m.common_configuration(), icon: ConfigurationIcon }] : []),
 		{ value: 'network', label: m.resource_networks_cap(), icon: NetworksIcon },
 		{ value: 'storage', label: m.resource_volumes_cap(), icon: VolumesIcon },
 		...(hasPermission('swarm-secrets:list', envId)
-			? [{ value: 'secrets', label: m.swarm_secrets_title(), icon: FileTextIcon }]
+			? [{ value: 'secrets', label: m.swarm_secrets_title(), icon: SecretsIcon }]
 			: []),
 		...(hasPermission('swarm-configs:list', envId)
-			? [{ value: 'configs', label: m.swarm_configs_title(), icon: FileTextIcon }]
+			? [{ value: 'configs', label: m.swarm_configs_title(), icon: ConfigsIcon }]
 			: [])
 	]);
 
@@ -378,7 +381,7 @@
 		{#snippet headerInfo()}
 			<div class="flex min-h-9 min-w-0 items-center gap-2">
 				<div data-slot="swarm-service-icon" class="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary/10">
-					<ContainersIcon class="size-5 text-primary" />
+					<ServicesIcon class="size-5 text-primary" />
 				</div>
 				<h1 class="min-w-0 truncate text-sm font-semibold" title={serviceName}>
 					{serviceName}

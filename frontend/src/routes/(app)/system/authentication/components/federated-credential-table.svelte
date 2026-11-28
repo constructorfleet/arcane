@@ -6,9 +6,10 @@
 	import type { ColumnSpec, MobileFieldVisibility, BulkAction } from '#lib/components/arcane-table/index.js';
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
+	import TableIdentityCell from '#lib/components/arcane-table/table-identity-cell.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
-	import { LockIcon, TrashIcon, EditIcon } from '#lib/icons/index.js';
+	import { ApiKeyIcon, LockIcon, TrashIcon, EditIcon } from '#lib/icons/index.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { federatedCredentialService } from '#lib/services/federated-credential-service.js';
@@ -141,7 +142,9 @@
 </script>
 
 {#snippet NameCell({ item }: { item: FederatedCredential })}
-	<span class="font-medium">{item.name}</span>
+	<TableIdentityCell icon={ApiKeyIcon}>
+		<span class="font-medium">{item.name}</span>
+	</TableIdentityCell>
 {/snippet}
 
 {#snippet IssuerCell({ item }: { item: FederatedCredential })}
@@ -176,7 +179,7 @@
 })}
 	<UniversalMobileCard
 		{item}
-		icon={{ component: LockIcon, variant: 'blue' }}
+		icon={{ component: ApiKeyIcon, variant: 'blue' }}
 		title={(item: FederatedCredential) => item.name}
 		subtitle={(item: FederatedCredential) => ((mobileFieldVisibility['issuerUrl'] ?? true) ? item.issuerUrl : null)}
 		badges={[
@@ -233,6 +236,7 @@
 {/snippet}
 
 <ArcaneTable
+	contract="federated-credentials"
 	persistKey="arcane-federated-credentials-table"
 	items={federatedCredentials}
 	bind:requestOptions

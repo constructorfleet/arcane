@@ -1,3 +1,12 @@
+# 3.0.1-cf.117
+
+- Apply the approved Nerd Fonts interface catalog through the existing shared SVG exports, including distinct resource icons across navigation, lists, related menus and details. Fixes #275 (UX-01 / UX-02).
+- Require a registered schema for every application table and one shared identity renderer for resource and record rows, including detail tabs, dashboard, administration, diagnostics, backups and files. Fixes #279 (UX-02). Reject unregistered tables, native table bypasses and missing or incorrect identity icons in conformance checks.
+- Match resource-name icons to the larger Containers list size through one shared style owner. Preserve authoritative state colors and application-specific logos.
+- Replace the rejected loading glyph with the approved thin rotating ring and honor reduced-motion preferences.
+- Remove the account Icon Catalog control and document the fixed interface icon contract.
+- Validation: Full formatting/lint, the production frontend build, all 47 frontend unit tests, the release contract and its 7 tests, and 514 Playwright conformance checks passed locally (six desktop-only cases are intentionally skipped on mobile). Coverage includes 204 compiled application-route checks, 244 shared schema/icon variants, actual release-note rendering, menus, overlay interactions and source enforcement. Schema fixtures demonstrate shared behavior rather than rendering all 51 owning pages. Full environment-backed integration suites were not run; live rollout is observed after publication.
+
 # 3.0.1-cf.116
 
 - Keep full image repository names on one line without a fixed-width cap; allocate spare width to identity and scroll within the table when the complete columns need more space. Fixes #273 (UX-02 / RES-02).

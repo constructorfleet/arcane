@@ -15,10 +15,11 @@
 		type ColumnSpec,
 		type MobileFieldVisibility
 	} from '#lib/components/arcane-table/index.js';
+	import ResourceNameLink from '#lib/components/arcane-table/resource-name-link.svelte';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
+	import TableIdentityCell from '#lib/components/arcane-table/table-identity-cell.svelte';
 	import ImageReleaseNotesDialog from '#lib/components/dialogs/image-release-notes-dialog.svelte';
 	import IfPermitted from '#lib/components/if-permitted.svelte';
-	import ResourceName from '#lib/components/resource-name.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { Spinner } from '#lib/components/ui/spinner/index.js';
@@ -263,47 +264,43 @@
 	);
 </script>
 
-{#snippet NameCell({ item }: { item: ContainerUpdateRow })}
-	<div class="flex min-w-0 items-center gap-2">
-		<div class="min-w-0">
-			<ResourceName
-				name={item.name}
-				href={resolve(`/(app)/containers/[containerId]?env=${encodeURIComponent(item.environmentId)}`, {
-					containerId: item.containerId
-				})}
-				class={cn('font-medium', item.autoUpdateDisabled && 'text-muted-foreground')}
-			>
-				{#snippet tooltip()}
-					<span class="block max-w-tooltip">
-						<span class="block font-medium">{item.name}</span>
-						<code class="block">{item.imageRef}</code>
-					</span>
-				{/snippet}
-			</ResourceName>
-			<code class="block font-mono text-xs whitespace-nowrap text-muted-foreground">{item.imageRef}</code>
+{#snippet NameCell({ item }: { item: ContainerUpdateRow })}<TableIdentityCell icon={ContainersIcon}>
+		<div class="flex min-w-0 items-center gap-2">
+			<div class="min-w-0">
+				<ResourceNameLink
+					hitArea="cell"
+					title={item.imageRef}
+					href={resolve(`/(app)/containers/[containerId]?env=${encodeURIComponent(item.environmentId)}`, {
+						containerId: item.containerId
+					})}
+					class={cn('font-medium', item.autoUpdateDisabled && 'text-muted-foreground')}
+				>
+					{item.name}
+				</ResourceNameLink>
+				<code class="block font-mono text-xs whitespace-nowrap text-muted-foreground">{item.imageRef}</code>
+			</div>
+			{#if item.blockedTitle}
+				<Badge variant="amber" title={item.blockedTitle}>
+					{m.blocked()}
+				</Badge>
+			{/if}
+			{#if item.autoUpdateDisabled}
+				<Badge
+					variant="gray"
+					title={item.labelControlled
+						? m.auto_update_controlled_by_label_checks_continue({ label: `${UPDATE_CHECK_LABEL}=false` })
+						: m.auto_update_disabled_checks_continue()}
+				>
+					{m.updates_auto_update_disabled()}
+				</Badge>
+			{/if}
+			{#if item.quadletHref}
+				<Badge variant="purple" href={item.quadletHref} title={m.podman_quadlet_update_disabled()}>
+					{m.podman_managed_by_quadlet()}
+				</Badge>
+			{/if}
 		</div>
-		{#if item.blockedTitle}
-			<Badge variant="amber" title={item.blockedTitle}>
-				{m.blocked()}
-			</Badge>
-		{/if}
-		{#if item.autoUpdateDisabled}
-			<Badge
-				variant="gray"
-				title={item.labelControlled
-					? m.auto_update_controlled_by_label_checks_continue({ label: `${UPDATE_CHECK_LABEL}=false` })
-					: m.auto_update_disabled_checks_continue()}
-			>
-				{m.updates_auto_update_disabled()}
-			</Badge>
-		{/if}
-		{#if item.quadletHref}
-			<Badge variant="purple" href={item.quadletHref} title={m.podman_quadlet_update_disabled()}>
-				{m.podman_managed_by_quadlet()}
-			</Badge>
-		{/if}
-	</div>
-{/snippet}
+	</TableIdentityCell>{/snippet}
 
 {#snippet VersionCell({ item, view }: { item: ContainerUpdateRow; view: TableViewMode })}
 	<VersionCellView current={item.currentValue} latest={item.latestValue} wrap={view === 'grid'} />
@@ -398,6 +395,7 @@
 {/snippet}
 
 <ArcaneTable
+	contract="container-updates"
 	persistKey="arcane-updates-container-table"
 	items={tableItems}
 	bind:requestOptions

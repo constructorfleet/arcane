@@ -7,6 +7,7 @@
 
 	import type { ActionButton } from '#lib/components/action-button-group/types.js';
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
+	import TableIdentityCell from '#lib/components/arcane-table/table-identity-cell.svelte';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import IfPermitted from '#lib/components/if-permitted.svelte';
 	import { DetailSection, KeyValueCard, KeyValueGrid } from '#lib/components/resource-detail/index.js';
@@ -22,12 +23,13 @@
 	import {
 		EllipsisIcon,
 		CodeIcon,
-		ContainersIcon,
+		ServicesIcon,
 		FileTextIcon,
 		ExternalLinkIcon,
 		MoveToFolderIcon,
 		TemplateIcon,
-		TrashIcon
+		TrashIcon,
+		OverviewIcon
 	} from '#lib/icons/index.js';
 	import { ResourceDetailLayout } from '#lib/layouts/index.js';
 	import TabbedPageLayout from '#lib/layouts/tabbed-page-layout.svelte';
@@ -298,7 +300,7 @@
 
 	const urlTab = useUrlTab({
 		tabs: () => [
-			{ value: 'overview', label: m.common_overview(), icon: TemplateIcon },
+			{ value: 'overview', label: m.common_overview(), icon: OverviewIcon },
 			{ value: 'compose', label: 'compose.yaml', icon: CodeIcon },
 			{ value: 'env', label: '.env', icon: FileTextIcon, visible: template.isRemote && !!data.templateData.envContent }
 		],
@@ -445,12 +447,13 @@
 						{/if}
 
 						{#if services?.length}
-							<DetailSection title="{m.services()} ({services.length})" icon={ContainersIcon} class="border-t-0 pt-0">
+							<DetailSection title="{m.services()} ({services.length})" icon={ServicesIcon} class="border-t-0 pt-0">
 								<ul class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
 									{#each services as service (service)}
 										<li class="flex min-w-0 items-center gap-2.5 rounded-xl border border-border/50 bg-card/10 px-3.5 py-3">
-											<ContainersIcon class="size-4 shrink-0 text-muted-foreground" />
-											<span class="min-w-0 truncate font-mono text-sm" title={service}>{service}</span>
+											<TableIdentityCell icon={ServicesIcon} kind="service">
+												<span class="min-w-0 truncate font-mono text-sm" title={service}>{service}</span></TableIdentityCell
+											>
 										</li>
 									{/each}
 								</ul>

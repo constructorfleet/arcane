@@ -13,7 +13,9 @@
 		type ColumnSpec,
 		type MobileFieldVisibility
 	} from '#lib/components/arcane-table/index.js';
+	import ResourceNameLink from '#lib/components/arcane-table/resource-name-link.svelte';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
+	import TableIdentityCell from '#lib/components/arcane-table/table-identity-cell.svelte';
 	import ImageReleaseNotesDialog from '#lib/components/dialogs/image-release-notes-dialog.svelte';
 	import IfPermitted from '#lib/components/if-permitted.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
@@ -197,24 +199,29 @@
 {/snippet}
 
 {#snippet NameCell({ item }: { item: ProjectUpdateRow })}
-	<div class="flex min-w-0 items-center gap-2">
-		{#if item.project.isDiscovered}
-			<span class="block max-w-resource-name truncate font-medium" title={item.name}>{item.name}</span>
-		{:else}
-			<a
-				class="block max-w-resource-name truncate font-medium hover:underline"
-				href={resolve(`/(app)/projects/[projectId]?env=${encodeURIComponent(item.environmentId)}`, { projectId: item.projectId })}
-				title={item.name}
-			>
-				{item.name}
-			</a>
-		{/if}
-		{#if item.blockedTitle}
-			<Badge variant="amber" title={item.blockedTitle}>
-				{m.blocked()}
-			</Badge>
-		{/if}
-	</div>
+	<TableIdentityCell icon={ProjectsIcon}>
+		<div class="flex min-w-0 items-center gap-2">
+			{#if item.project.isDiscovered}
+				<span class="block max-w-resource-name truncate font-medium" title={item.name}>{item.name}</span>
+			{:else}
+				<ResourceNameLink
+					hitArea="cell"
+					class="block max-w-resource-name truncate font-medium hover:underline"
+					href={resolve(`/(app)/projects/[projectId]?env=${encodeURIComponent(item.environmentId)}`, {
+						projectId: item.projectId
+					})}
+					title={item.name}
+				>
+					{item.name}
+				</ResourceNameLink>
+			{/if}
+			{#if item.blockedTitle}
+				<Badge variant="amber" title={item.blockedTitle}>
+					{m.blocked()}
+				</Badge>
+			{/if}
+		</div>
+	</TableIdentityCell>
 {/snippet}
 
 {#snippet ImageCell({ item }: { item: ProjectUpdateRow })}
@@ -290,6 +297,7 @@
 {/snippet}
 
 <ArcaneTable
+	contract="project-updates"
 	persistKey="arcane-updates-project-table"
 	items={tableItems}
 	bind:requestOptions

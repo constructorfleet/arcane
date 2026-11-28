@@ -6,6 +6,7 @@
 	import RelatedResourceTable from '#lib/components/resource-detail/related-resource-table.svelte';
 	import { swarmManagerQueryOptions } from '#lib/components/swarm/swarm-environments.js';
 	import * as Alert from '#lib/components/ui/alert/index.js';
+	import { NetworksIcon, VolumesIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { networkService } from '#lib/services/network-service.js';
 	import { swarmService } from '#lib/services/swarm-service.js';
@@ -116,6 +117,7 @@
 		></Alert.Root
 	>{/if}
 <RelatedResourceTable
+	icon={kind === 'networks' ? NetworksIcon : VolumesIcon}
 	columns={[m.relationship(), m.common_driver()]}
 	rows={inventory.data?.rows ?? []}
 	loading={inventory.isFetching}

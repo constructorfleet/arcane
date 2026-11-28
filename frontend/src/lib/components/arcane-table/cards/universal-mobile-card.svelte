@@ -4,6 +4,7 @@
 	import TableCheckbox from '#lib/components/arcane-table/arcane-table-checkbox.svelte';
 	import { getMobileRowSelection, hasMobileRowSelection } from '#lib/components/arcane-table/arcane-table.types.svelte.js';
 	import EnvironmentCell from '#lib/components/arcane-table/cells/environment-cell.svelte';
+	import TableIdentityCell from '#lib/components/arcane-table/table-identity-cell.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import type { IconType } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
@@ -52,6 +53,7 @@
 	let {
 		item,
 		icon,
+		identityContent,
 		title,
 		titleContent,
 		subtitle,
@@ -66,7 +68,6 @@
 		onclick
 	}: {
 		item: T;
-		icon: IconConfig | ((item: T) => IconConfig);
 		title: (item: T) => string;
 		titleContent?: Snippet<[item: T]>;
 		subtitle?: (item: T) => string | null;
@@ -79,7 +80,10 @@
 		class?: string;
 		href?: (item: T) => string | undefined;
 		onclick?: (item: T) => void;
-	} = $props();
+	} & (
+		| { icon: IconConfig | ((item: T) => IconConfig); identityContent?: never }
+		| { icon?: never; identityContent: Snippet<[item: T]> }
+	) = $props();
 
 	const selection = hasMobileRowSelection() ? getMobileRowSelection() : undefined;
 	const rowId = $derived(rowKey(item as { id: string; environmentId?: string; environmentTagged?: boolean }));
@@ -89,11 +93,6 @@
 	const resolvedIcon = $derived(typeof icon === 'function' ? icon(item) : icon);
 	const resolvedBadges = $derived(
 		badges.map((b) => (typeof b === 'function' ? b(item) : b)).filter((b): b is BadgeConfig => b !== null)
-	);
-
-	let errorImageUrl = $state<string | undefined>(undefined);
-	const validImageUrl = $derived(
-		resolvedIcon?.imageUrl && resolvedIcon.imageUrl !== errorImageUrl ? resolvedIcon.imageUrl : null
 	);
 
 	const environmentId = $derived((item as { environmentId?: string }).environmentId);
@@ -120,63 +119,59 @@
 	{/if}
 {/snippet}
 
-{#snippet cardTitle()}
-	<div class="flex min-w-0 items-center gap-3">
-		{#if resolvedIcon}
-			{@const IconComponent = resolvedIcon.component}
-			<div
-				class={cn(
-					'flex size-8 shrink-0 items-center justify-center rounded-lg ring-1 ring-foreground/5 ring-inset',
-					iconBgClass[resolvedIcon.variant]
-				)}
-			>
-				{#if validImageUrl}
-					<img
-						src={validImageUrl}
-						alt={resolvedIcon.alt ?? ''}
-						loading="lazy"
-						decoding="async"
-						referrerpolicy="no-referrer"
-						class="size-5 object-contain"
-						onerror={() => (errorImageUrl = resolvedIcon?.imageUrl)}
-					/>
+{#snippet cardTitleContent()}
+	<div class="min-w-0 flex-1">
+		{#if titleContent}
+			<h3 class="flex min-w-0 text-sm leading-tight font-medium">
+				{#if hrefValue}
+					<a
+						href={hrefValue}
+						aria-label={title(item)}
+						class="stretched-link flex min-w-0 rounded-sm font-medium text-primary-text hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+						>{@render titleContent(item)}</a
+					>
 				{:else}
-					<IconComponent class={cn(iconTextClass[resolvedIcon.variant], 'size-4.5')} />
+					{@render titleContent(item)}
 				{/if}
-			</div>
+			</h3>
+		{:else}
+			<h3 class="line-clamp-2 text-sm leading-tight font-medium wrap-anywhere" title={title(item)}>
+				{#if hrefValue}
+					<a
+						href={hrefValue}
+						class="stretched-link truncate rounded-sm font-medium whitespace-nowrap text-primary-text hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+						>{title(item)}</a
+					>
+				{:else}
+					{title(item)}
+				{/if}
+			</h3>
 		{/if}
-		<div class="min-w-0 flex-1">
-			{#if titleContent}
-				<h3 class="flex min-w-0 text-sm leading-tight font-medium">
-					{#if hrefValue}
-						<a
-							href={hrefValue}
-							aria-label={title(item)}
-							class="stretched-link flex min-w-0 rounded-sm font-medium text-primary-text hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-							>{@render titleContent(item)}</a
-						>
-					{:else}
-						{@render titleContent(item)}
-					{/if}
-				</h3>
-			{:else}
-				<h3 class="line-clamp-2 text-sm leading-tight font-medium wrap-anywhere" title={title(item)}>
-					{#if hrefValue}
-						<a
-							href={hrefValue}
-							class="stretched-link truncate rounded-sm font-medium whitespace-nowrap text-primary-text hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-							>{title(item)}</a
-						>
-					{:else}
-						{title(item)}
-					{/if}
-				</h3>
-			{/if}
-			{#if subtitleValue}
-				<p class="mt-0.5 truncate font-mono text-xs font-normal text-muted-foreground">{subtitleValue}</p>
-			{/if}
-		</div>
+		{#if subtitleValue}
+			<p class="mt-0.5 truncate font-mono text-xs font-normal text-muted-foreground">{subtitleValue}</p>
+		{/if}
 	</div>
+{/snippet}
+
+{#snippet cardTitle()}
+	{#if identityContent}
+		<div class="min-w-0 flex-1">
+			{@render identityContent(item)}
+			{#if subtitleValue}<p class="mt-0.5 truncate font-mono text-xs font-normal text-muted-foreground">{subtitleValue}</p>{/if}
+		</div>
+	{:else}
+		{@const identityIcon = resolvedIcon!}
+		<TableIdentityCell
+			icon={identityIcon.component}
+			imageUrl={identityIcon.imageUrl}
+			imageAlt={identityIcon.alt ?? ''}
+			iconClass={iconTextClass[identityIcon.variant]}
+			iconContainerClass="size-8 ring-1 ring-foreground/5 ring-inset {iconBgClass[identityIcon.variant]}"
+			class="gap-3"
+		>
+			{@render cardTitleContent()}
+		</TableIdentityCell>
+	{/if}
 {/snippet}
 
 {#snippet cardSelect()}

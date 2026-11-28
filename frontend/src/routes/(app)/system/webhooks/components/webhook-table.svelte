@@ -7,6 +7,7 @@
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
 	import type { ColumnSpec, MobileFieldVisibility } from '#lib/components/arcane-table/index.js';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
+	import TableIdentityCell from '#lib/components/arcane-table/table-identity-cell.svelte';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import IfPermitted from '#lib/components/if-permitted.svelte';
 	import { EmptyState } from '#lib/components/states/index.js';
@@ -162,6 +163,7 @@
 </script>
 
 <ArcaneTable
+	contract="webhooks"
 	persistKey="arcane-webhooks-table"
 	items={webhooks}
 	bind:requestOptions
@@ -181,7 +183,9 @@
 </ArcaneTable>
 
 {#snippet NameCell({ item }: { item: WebhookRow })}
-	<span class="font-medium">{item.name}</span>
+	<TableIdentityCell icon={GlobeIcon}>
+		<span class="font-medium">{item.name}</span>
+	</TableIdentityCell>
 {/snippet}
 
 {#snippet StatusCell({ item }: { item: WebhookRow })}

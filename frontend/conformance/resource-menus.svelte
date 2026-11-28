@@ -3,7 +3,44 @@
 	import RowActionsMenu from '../src/lib/components/arcane-table/row-actions-menu.svelte';
 	import type { TabItem } from '../src/lib/components/tab-bar/types';
 	import * as DropdownMenu from '../src/lib/components/ui/dropdown-menu/index';
-	import { InspectIcon, NetworksIcon } from '../src/lib/icons/index';
+	import Spinner from '../src/lib/components/ui/spinner/spinner.svelte';
+	import {
+		AgentIcon,
+		ClusterIcon,
+		ConfigsIcon,
+		ContainersIcon,
+		ImagesIcon,
+		InspectIcon,
+		LoadingSpinnerIcon,
+		NetworksIcon,
+		NodesIcon,
+		PackagesIcon,
+		ProjectsIcon,
+		SecretsIcon,
+		ServicesIcon,
+		StacksIcon,
+		TasksIcon,
+		TemplateIcon,
+		VolumesIcon
+	} from '../src/lib/icons/index';
+
+	const resourceIcons = {
+		StacksIcon,
+		NetworksIcon,
+		ServicesIcon,
+		TasksIcon,
+		ContainersIcon,
+		ImagesIcon,
+		PackagesIcon,
+		ConfigsIcon,
+		SecretsIcon,
+		ClusterIcon,
+		NodesIcon,
+		ProjectsIcon,
+		TemplateIcon,
+		AgentIcon,
+		VolumesIcon
+	};
 
 	const scenario = new URLSearchParams(location.search).get('scenario') ?? 'service';
 	let releaseNotesOpen = $state(false);
@@ -45,6 +82,16 @@
 {/snippet}
 
 <main class="min-h-screen bg-background p-4 text-foreground">
+	{#if scenario === 'icons'}
+		<div style="color: rgb(230, 146, 58)" class="flex flex-wrap gap-4">
+			{#each Object.entries(resourceIcons) as [alias, Icon]}
+				<Icon data-testid={alias} class="size-6" aria-hidden="true" />
+			{/each}
+			<Spinner data-testid="accessible-loading" />
+			<Spinner data-testid="decorative-loading" aria-hidden="true" />
+			<LoadingSpinnerIcon data-testid="loading-ring" class="size-6 animate-spin" aria-hidden="true" />
+		</div>
+	{/if}
 	<h1 class="mb-4 text-xl">Resource navigation acceptance fixture</h1>
 	<table class="w-full">
 		<thead><tr><th class="text-left">Service</th><th class="text-right">Actions</th></tr></thead>

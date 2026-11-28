@@ -9,13 +9,15 @@
 	import DetailLinksMenu from '#lib/components/arcane-table/detail-links-menu.svelte';
 	import type { ColumnSpec, MobileFieldVisibility, BulkAction } from '#lib/components/arcane-table/index.js';
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
+	import ResourceNameLink from '#lib/components/arcane-table/resource-name-link.svelte';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
+	import TableIdentityCell from '#lib/components/arcane-table/table-identity-cell.svelte';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import UpdateCenterDialog from '#lib/components/dialogs/update-center-dialog.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { useEasyJoinCandidates } from '#lib/hooks/use-easy-join-candidates.svelte.js';
-	import { EyeOnIcon, TrashIcon, EnvironmentsIcon, StatsIcon, EyeOffIcon, TestIcon, ConnectionIcon } from '#lib/icons/index.js';
+	import { EyeOnIcon, TrashIcon, AgentIcon, StatsIcon, EyeOffIcon, TestIcon, ConnectionIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { environmentManagementService } from '#lib/services/env-mgmt-service.js';
@@ -65,9 +67,9 @@
 	const canInstallUpdates = $derived(hasPermission('environments:update', GLOBAL_SCOPE));
 
 	const environmentTypeFilters: FilterOption[] = [
-		{ value: 'agent', label: m.environments_agent_label(), icon: EnvironmentsIcon },
-		{ value: 'websocket', label: m.environments_agent_websocket_label(), icon: EnvironmentsIcon },
-		{ value: 'grpc', label: m.environments_agent_grpc_label(), icon: EnvironmentsIcon }
+		{ value: 'agent', label: m.environments_agent_label(), icon: AgentIcon },
+		{ value: 'websocket', label: m.environments_agent_websocket_label(), icon: AgentIcon },
+		{ value: 'grpc', label: m.environments_agent_grpc_label(), icon: AgentIcon }
 	];
 
 	function getEnvironmentTypeVariant(item: Environment): 'gray' | 'purple' | 'blue' {
@@ -242,29 +244,21 @@
 
 {#snippet EnvironmentCell({ item }: { item: Environment })}
 	{@const statusValue = resolveEnvironmentStatus(item)}
-	<div class="flex items-center gap-3">
-		<div class="relative">
-			<div class="flex size-8 items-center justify-center rounded-lg bg-muted">
-				<EnvironmentsIcon class="size-4 text-muted-foreground" />
-			</div>
-			<div
-				class={[
-					'absolute -top-1 -right-1 size-3 rounded-full border-2 border-background',
-					statusDotClass[statusValue] ?? 'bg-destructive'
-				]}
-			></div>
-		</div>
-		<div class="flex flex-col gap-0.5 leading-tight">
-			<button
-				type="button"
-				class="h-auto min-h-0 cursor-pointer p-0 text-left text-sm leading-tight font-medium text-foreground hover:underline"
-				onclick={() => goto(resolve('/(app)/agents/[id]', { id: item.id }))}
+	<TableIdentityCell icon={AgentIcon} kind="agent" iconContainerClass="size-8 bg-muted" class="relative gap-3">
+		<span
+			class={[
+				'absolute top-0 left-5 size-3 rounded-full border-2 border-background',
+				statusDotClass[statusValue] ?? 'bg-destructive'
+			]}
+			aria-hidden="true"
+		></span>
+		<div class="flex min-w-0 flex-col gap-0.5 leading-tight">
+			<ResourceNameLink href={resolve('/(app)/agents/[id]', { id: item.id })} hitArea="cell" class="leading-tight"
+				>{item.name}</ResourceNameLink
 			>
-				{item.name}
-			</button>
 			<span class="font-mono text-xs leading-tight text-muted-foreground">{item.apiUrl}</span>
 		</div>
-	</div>
+	</TableIdentityCell>
 {/snippet}
 
 {#snippet StatusCell({ value }: { value: unknown })}
@@ -295,7 +289,7 @@
 })}
 	<UniversalMobileCard
 		{item}
-		icon={{ component: StatsIcon, variant: 'emerald' }}
+		icon={{ component: AgentIcon, variant: 'emerald' }}
 		title={(item: Environment) => item.name || item.id}
 		subtitle={(item: Environment) => ((mobileFieldVisibility['id'] ?? true) ? item.id : null)}
 		badges={[{ variant: 'green', text: m.resource_environment_cap() }]}
@@ -393,6 +387,7 @@
 {/snippet}
 
 <ArcaneTable
+	contract="agents"
 	persistKey="arcane-environments-table"
 	items={environments}
 	bind:requestOptions

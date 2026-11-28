@@ -1,4 +1,4 @@
-import { LockIcon, TemplateIcon, type IconType } from '#lib/icons/index.js';
+import { SecretsIcon, ConfigsIcon, type IconType } from '#lib/icons/index.js';
 import { m } from '#lib/paraglide/messages.js';
 import type { SwarmKvKind } from '#lib/types/ui/swarm.js';
 
@@ -34,7 +34,7 @@ export const swarmKvResources: Record<SwarmKvKind, SwarmKvResource> = {
 			update: 'swarm-secrets:update',
 			delete: 'swarm-secrets:delete'
 		},
-		icon: LockIcon,
+		icon: SecretsIcon,
 		resource: m.swarm_secret,
 		title: m.swarm_secrets_title,
 		subtitle: m.swarm_secrets_subtitle,
@@ -60,7 +60,7 @@ export const swarmKvResources: Record<SwarmKvKind, SwarmKvResource> = {
 			update: 'swarm-configs:update',
 			delete: 'swarm-configs:delete'
 		},
-		icon: TemplateIcon,
+		icon: ConfigsIcon,
 		resource: m.swarm_config,
 		title: m.swarm_configs_title,
 		subtitle: m.swarm_configs_subtitle,

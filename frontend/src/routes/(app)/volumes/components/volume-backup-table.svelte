@@ -18,6 +18,7 @@
 		type ColumnSpec,
 		type MobileFieldVisibility
 	} from '#lib/components/arcane-table/index.js';
+	import TableIdentityCell from '#lib/components/arcane-table/table-identity-cell.svelte';
 	import BackupFilePicker from '#lib/components/backup-file-picker.svelte';
 	import BackupPolicyCard from '#lib/components/backup-policy-card.svelte';
 	import BackupPolicyDialog from '#lib/components/backup-policy-dialog.svelte';
@@ -31,10 +32,10 @@
 	import { ResponsiveDialog } from '#lib/components/ui/responsive-dialog/index.js';
 	import { useBackupActivity } from '#lib/hooks/use-backup-activity.svelte.js';
 	import {
+		BackupIcon,
 		TrashIcon,
 		AddIcon,
 		ClockIcon,
-		VolumesIcon,
 		InfoIcon,
 		DownloadIcon,
 		RestartIcon,
@@ -470,7 +471,9 @@
 </script>
 
 {#snippet IdCell({ item }: { item: VolumeBackupEntry })}
-	<code class="font-mono text-xs font-medium">{item.id}</code>
+	<TableIdentityCell icon={BackupIcon}>
+		<code class="font-mono text-xs font-medium">{item.id}</code>
+	</TableIdentityCell>
 {/snippet}
 
 {#snippet StatusCell({ item }: { item: VolumeBackupEntry })}
@@ -609,7 +612,7 @@
 })}
 	<UniversalMobileCard
 		{item}
-		icon={{ component: VolumesIcon, variant: 'blue' }}
+		icon={{ component: BackupIcon, variant: 'blue' }}
 		title={(item) => item.id}
 		badges={[backupManagementBadge]}
 		fields={[
@@ -711,6 +714,7 @@
 	{/if}
 
 	<ArcaneTable
+		contract="volume-backups"
 		persistKey="arcane-volume-backup-table"
 		items={backupsPaginated}
 		bind:selectedIds

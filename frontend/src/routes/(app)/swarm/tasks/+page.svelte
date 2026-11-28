@@ -4,7 +4,7 @@
 
 	import { swarmEnvironmentsQueryOptions } from '#lib/components/swarm/swarm-environments.js';
 	import { Switch } from '#lib/components/ui/switch/index.js';
-	import { JobsIcon } from '#lib/icons/index.js';
+	import { TasksIcon } from '#lib/icons/index.js';
 	import { ResourcePageLayout, type StatCardConfig } from '#lib/layouts/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { swarmTaskListQuery } from '#lib/query/swarm.js';
@@ -56,7 +56,7 @@
 		{
 			title: m.swarm_tasks_total(),
 			value: totalTasks,
-			icon: JobsIcon,
+			icon: TasksIcon,
 			iconColor: 'text-info'
 		}
 	]);

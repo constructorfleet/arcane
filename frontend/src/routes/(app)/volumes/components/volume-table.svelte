@@ -30,20 +30,23 @@
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
 	import ResourceNameLink from '#lib/components/arcane-table/resource-name-link.svelte';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
+	import TableIdentityCell from '#lib/components/arcane-table/table-identity-cell.svelte';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import { EmptyState } from '#lib/components/states/index.js';
 	import { swarmEnvironmentsQueryOptions } from '#lib/components/swarm/swarm-environments.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { Spinner } from '#lib/components/ui/spinner/index.js';
 	import {
-		LayersIcon,
 		ContainersIcon,
 		TrashIcon,
 		BackupIcon,
 		VolumesIcon,
 		CalendarIcon,
 		EditIcon,
-		FolderOpenIcon
+		FolderOpenIcon,
+		StacksIcon,
+		ServicesIcon,
+		OverviewIcon
 	} from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
@@ -403,9 +406,9 @@
 
 {#snippet OwnerCell({ item }: { item: VolumeRow })}{@const href = stackOwnerHref(item)}{@const name = item.clusterId
 		? item.labels?.['com.docker.stack.namespace']
-		: undefined}{#if href}<a class="text-primary-text hover:underline" {href}>{name}</a>{:else}<span
-			class="text-sm text-muted-foreground">{name ?? m.common_unknown()}</span
-		>{/if}
+		: undefined}{#if href}<ResourceNameLink hitArea="cell" class="text-primary-text hover:underline" {href}
+			>{name}</ResourceNameLink
+		>{:else}<span class="text-sm text-muted-foreground">{name ?? m.common_unknown()}</span>{/if}
 {/snippet}
 {#snippet AttachmentCell({ item }: { item: VolumeRow })}<div class="flex flex-col text-sm">
 		<span>{item.environmentName}</span><span class="text-xs text-muted-foreground"
@@ -414,9 +417,10 @@
 	</div>{/snippet}
 {#snippet NameCell({ item }: { item: VolumeRow })}
 	<ResourceNameLink class="font-mono text-xs-plus leading-5" href={volumeDetailHref(item)} hitArea="cell">
-		<VolumesIcon data-resource-icon="volume" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-		<span class="truncate">{item.name}</span>
-	</ResourceNameLink>
+		<TableIdentityCell icon={VolumesIcon} kind="volume">
+			<span class="truncate">{item.name}</span>
+		</TableIdentityCell></ResourceNameLink
+	>
 {/snippet}
 
 {#snippet StatusCell({ item }: { item: VolumeRow })}
@@ -531,17 +535,17 @@
 		<DetailLinksMenu
 			href={volumeDetailHref(item)}
 			tabs={[
-				{ value: 'overview', label: m.common_overview() },
+				{ value: 'overview', label: m.common_overview(), icon: OverviewIcon },
 				{
 					value: 'owning-stack',
 					label: m.swarm_stack(),
-					icon: LayersIcon,
+					icon: StacksIcon,
 					related: true,
 					href: stackOwnerHref(item),
 					visible: !!stackOwnerHref(item)
 				},
 				{ value: 'containers', label: m.containers(), icon: ContainersIcon, related: true },
-				{ value: 'services', label: m.services(), icon: LayersIcon, related: true },
+				{ value: 'services', label: m.services(), icon: ServicesIcon, related: true },
 				{
 					value: 'backups',
 					label: m.volumes_nav_backups(),
@@ -586,6 +590,7 @@
 {/snippet}
 
 <ArcaneTable
+	contract="volumes"
 	bind:this={tablePreferences}
 	persistKey={showEnvironment ? 'arcane-volumes-table' : 'arcane-volume-agent-scoped-table'}
 	items={withFailedEnvironments(volumes, backupVolumeNamesQuery.data?.failures)}

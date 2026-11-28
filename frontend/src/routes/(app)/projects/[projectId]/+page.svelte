@@ -38,8 +38,7 @@
 		CreateFileIcon,
 		TrashIcon,
 		ProjectsIcon,
-		LayersIcon,
-		SettingsIcon,
+		ServicesIcon,
 		FileTextIcon,
 		AlertIcon,
 		GlobeIcon,
@@ -48,9 +47,11 @@
 		ExternalLinkIcon,
 		SearchIcon,
 		ResetIcon,
-		GitBranchIcon
+		GitBranchIcon,
+		RefreshIcon,
+		OverviewIcon,
+		ConfigurationIcon
 	} from '#lib/icons/index.js';
-	import { RefreshIcon } from '#lib/icons/index.js';
 	import TabbedPageLayout from '#lib/layouts/tabbed-page-layout.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import { projectWorkspaceFolderQuery } from '#lib/query/projects.js';
@@ -547,17 +548,17 @@
 	let canSave = $derived(canUpdateProject && !project?.isArchived && hasChanges && !hasAnyErrors && !composeActionsBlocked);
 
 	const tabItems = $derived<TabItem[]>([
-		{ value: 'overview', label: m.common_overview(), icon: ProjectsIcon },
+		{ value: 'overview', label: m.common_overview(), icon: OverviewIcon },
 		{
 			value: 'services',
 			label: m.services(),
-			icon: LayersIcon,
+			icon: ServicesIcon,
 			badge: project?.serviceCount
 		},
 		{
 			value: 'compose',
 			label: m.common_configuration(),
-			icon: SettingsIcon
+			icon: ConfigurationIcon
 		},
 		...(gitOwnsFiles
 			? []

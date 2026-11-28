@@ -8,10 +8,12 @@
 	import { environmentColumns } from '#lib/components/arcane-table/environment-column.js';
 	import type { ColumnSpec, MobileFieldVisibility } from '#lib/components/arcane-table/index.js';
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
+	import ResourceNameLink from '#lib/components/arcane-table/resource-name-link.svelte';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
+	import TableIdentityCell from '#lib/components/arcane-table/table-identity-cell.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
-	import { CalendarIcon, ContainersIcon, TrashIcon } from '#lib/icons/index.js';
+	import { CalendarIcon, ContainersIcon, TrashIcon, OverviewIcon, MetricsIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
@@ -68,11 +70,14 @@
 </script>
 
 {#snippet NameCell({ item }: { item: PodRow })}
-	<a
-		class="font-medium hover:underline"
-		href={resolve(`/(app)/podman/pods/[id]?env=${encodeURIComponent(item.environmentId)}`, { id: encodeURIComponent(item.id) })}
-		>{item.name}</a
-	>
+	<TableIdentityCell icon={ContainersIcon}>
+		<ResourceNameLink
+			hitArea="cell"
+			class="font-medium hover:underline"
+			href={resolve(`/(app)/podman/pods/[id]?env=${encodeURIComponent(item.environmentId)}`, { id: encodeURIComponent(item.id) })}
+			>{item.name}</ResourceNameLink
+		>
+	</TableIdentityCell>
 {/snippet}
 
 {#snippet StatusCell({ item }: { item: PodRow })}
@@ -127,11 +132,11 @@
 		<DetailLinksMenu
 			href={resolve(`/(app)/podman/pods/[id]?env=${encodeURIComponent(item.environmentId)}`, { id: encodeURIComponent(item.id) })}
 			tabs={[
-				{ value: 'overview', label: m.common_overview() },
+				{ value: 'overview', label: m.common_overview(), icon: OverviewIcon },
 				{ value: 'containers', label: m.containers(), related: true, icon: ContainersIcon },
 				{ value: 'network', label: m.resource_networks_cap(), related: true },
 				{ value: 'resources', label: m.common_resources() },
-				{ value: 'stats', label: m.containers_nav_metrics() },
+				{ value: 'stats', label: m.containers_nav_metrics(), icon: MetricsIcon },
 				{ value: 'processes', label: m.containers_processes_title() },
 				{ value: 'inspect', label: m.common_inspect() }
 			]}
@@ -158,6 +163,7 @@
 {/snippet}
 
 <ArcaneTable
+	contract="pods"
 	persistKey="arcane-podman-pods-table"
 	items={pods}
 	bind:requestOptions

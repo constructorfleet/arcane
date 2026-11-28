@@ -3,24 +3,24 @@
 	import { onMount } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
 	import { environmentColumns } from '#lib/components/arcane-table/environment-column.js';
 	import type { ColumnSpec, MobileFieldVisibility } from '#lib/components/arcane-table/index.js';
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
+	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
+	import TableIdentityCell from '#lib/components/arcane-table/table-identity-cell.svelte';
 	import { EmptyState } from '#lib/components/states/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import {
 		ArrowDownIcon,
 		ClockIcon,
-		EllipsisIcon,
 		HammerIcon,
-		InfoIcon,
 		RedeployIcon,
 		SettingsIcon,
 		TagIcon,
-		TerminalIcon
+		TerminalIcon,
+		ViewDetailsIcon
 	} from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { imageBuildListQuery } from '#lib/query/images.js';
@@ -196,10 +196,12 @@
 {/snippet}
 
 {#snippet BuildHistoryTagsCell({ item }: { item: ImageBuildRecord })}
-	<div class="space-y-1">
-		<div class="text-sm font-medium">{getBuildTitle(item)}</div>
-		<div class="truncate text-xs text-muted-foreground">{item.contextDir}</div>
-	</div>
+	<TableIdentityCell icon={TerminalIcon}>
+		<div class="space-y-1">
+			<div class="text-sm font-medium">{getBuildTitle(item)}</div>
+			<div class="truncate text-xs text-muted-foreground">{item.contextDir}</div>
+		</div>
+	</TableIdentityCell>
 {/snippet}
 
 {#snippet BuildHistoryProviderCell({ value }: { value: unknown })}
@@ -215,23 +217,18 @@
 {/snippet}
 
 {#snippet BuildHistoryRowActions({ item }: { item: BuildRow })}
-	<DropdownMenu.Root>
-		<DropdownMenu.Trigger data-row-select-ignore>
-			<ArcaneButton action="inspect" tone="ghost" size="icon" showLabel={false} icon={EllipsisIcon} />
-		</DropdownMenu.Trigger>
-		<DropdownMenu.Content align="end">
-			<DropdownMenu.Item onclick={() => openDetails(item)}>
-				<InfoIcon class="size-4" />
-				{m.common_view_details()}
+	<RowActionsMenu name={getBuildTitle(item)}>
+		<DropdownMenu.Item onclick={() => openDetails(item)}>
+			<ViewDetailsIcon class="size-4" />
+			{m.common_view_details()}
+		</DropdownMenu.Item>
+		{#if hasPermission('images:build', item.environmentId)}
+			<DropdownMenu.Item onclick={() => onApplyBuild(item, item.environmentId)}>
+				<RedeployIcon class="size-4" />
+				{m.build_rebuild()}
 			</DropdownMenu.Item>
-			{#if hasPermission('images:build', item.environmentId)}
-				<DropdownMenu.Item onclick={() => onApplyBuild(item, item.environmentId)}>
-					<RedeployIcon class="size-4" />
-					{m.build_rebuild()}
-				</DropdownMenu.Item>
-			{/if}
-		</DropdownMenu.Content>
-	</DropdownMenu.Root>
+		{/if}
+	</RowActionsMenu>
 {/snippet}
 
 {#snippet BuildHistoryMobileCard({
@@ -292,6 +289,7 @@
 <div class="flex flex-col gap-4 lg:flex-row lg:items-start">
 	<div class="min-w-0 flex-1">
 		<ArcaneTable
+			contract="image-builds"
 			persistKey="arcane-build-history-table"
 			items={historyItems}
 			bind:requestOptions

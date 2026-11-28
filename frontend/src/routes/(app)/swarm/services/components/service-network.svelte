@@ -4,7 +4,7 @@
 	import RelatedResourceTable from '#lib/components/resource-detail/related-resource-table.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
-	import { GlobeIcon } from '#lib/icons/index.js';
+	import { GlobeIcon, NetworksIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { SwarmServiceNetworkDetail, SwarmServicePort } from '#lib/types/swarm.js';
 	import type { ServiceNetworkAttachment, ServiceVirtualIP } from '#lib/types/ui/swarm.js';
@@ -96,6 +96,7 @@
 	</Card.Root>
 
 	<RelatedResourceTable
+		icon={NetworksIcon}
 		persistKey="arcane-swarm-service-network-table"
 		columns={[
 			m.common_driver(),

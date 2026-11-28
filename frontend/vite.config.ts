@@ -6,6 +6,8 @@ import tailwindcss from '@tailwindcss/vite';
 import Icons from 'unplugin-icons/vite';
 import { defineConfig, searchForWorkspaceRoot, lazyPlugins } from 'vite-plus';
 
+import nerdFonts from './src/lib/icons/nerd-fonts.json';
+
 const devBackendURL = process.env['DEV_BACKEND_URL'] || 'http://localhost:3552';
 const parsedDevBackendURL = new URL(devBackendURL);
 
@@ -55,7 +57,15 @@ export default defineConfig(() => ({
 		}),
 		Icons({
 			compiler: 'svelte',
-			autoInstall: true
+			autoInstall: true,
+			customCollections: {
+				nerd: Object.fromEntries(
+					Object.entries(nerdFonts.icons).map(([name, icon]) => [
+						name,
+						`<svg viewBox="0 0 ${icon.width} ${icon.height}">${icon.body}</svg>`
+					])
+				)
+			}
 		})
 	]),
 	build: {

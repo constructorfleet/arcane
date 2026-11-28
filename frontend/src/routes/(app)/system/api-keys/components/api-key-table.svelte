@@ -6,6 +6,7 @@
 	import type { ColumnSpec, MobileFieldVisibility, BulkAction } from '#lib/components/arcane-table/index.js';
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
+	import TableIdentityCell from '#lib/components/arcane-table/table-identity-cell.svelte';
 	import * as ArcaneTooltip from '#lib/components/arcane-tooltip/index.js';
 	import IfPermitted from '#lib/components/if-permitted.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
@@ -158,7 +159,9 @@
 </script>
 
 {#snippet NameCell({ item }: { item: ApiKey })}
-	<span class="font-medium">{item.name}</span>
+	<TableIdentityCell icon={ApiKeyIcon}>
+		<span class="font-medium">{item.name}</span>
+	</TableIdentityCell>
 {/snippet}
 
 {#snippet DescriptionCell({ item }: { item: ApiKey })}
@@ -283,6 +286,7 @@
 {/snippet}
 
 <ArcaneTable
+	contract="api-keys"
 	persistKey="arcane-api-keys-table"
 	items={apiKeys}
 	bind:requestOptions

@@ -5,7 +5,7 @@
 	import { untrack } from 'svelte';
 
 	import { swarmEnvironmentsQueryOptions } from '#lib/components/swarm/swarm-environments.js';
-	import { LayersIcon } from '#lib/icons/index.js';
+	import { StacksIcon } from '#lib/icons/index.js';
 	import { ResourcePageLayout, type StatCardConfig } from '#lib/layouts/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { swarmStackListQuery, swarmStacksScope } from '#lib/query/swarm.js';
@@ -65,7 +65,7 @@
 		{
 			title: m.swarm_stacks_total(),
 			value: totalStacks,
-			icon: LayersIcon,
+			icon: StacksIcon,
 			iconColor: 'text-info'
 		}
 	]);

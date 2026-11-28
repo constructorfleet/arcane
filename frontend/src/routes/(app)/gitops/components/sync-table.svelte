@@ -8,7 +8,9 @@
 	import { environmentColumns } from '#lib/components/arcane-table/environment-column.js';
 	import type { ColumnSpec, BulkAction } from '#lib/components/arcane-table/index.js';
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
+	import ResourceNameLink from '#lib/components/arcane-table/resource-name-link.svelte';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
+	import TableIdentityCell from '#lib/components/arcane-table/table-identity-cell.svelte';
 	import BackupHistoryDialog from '#lib/components/gitops/backup-history-dialog.svelte';
 	import BackupResolveDialog from '#lib/components/gitops/backup-resolve-dialog.svelte';
 	import BackupStateBadge from '#lib/components/gitops/backup-state-badge.svelte';
@@ -318,21 +320,24 @@
 </script>
 
 {#snippet NameCell({ item }: { item: SyncRow })}
-	<span class="inline-flex items-center gap-1.5">
-		{#if item.projectId}
-			<a
-				class="font-medium hover:underline"
-				href={resolve(`/(app)/projects/[projectId]?from=gitops&env=${encodeURIComponent(item.environmentId)}`, {
-					projectId: item.projectId
-				})}
-			>
-				{item.name}
-			</a>
-		{:else}
-			<span class="font-medium">{item.name}</span>
-		{/if}
-		<LifecycleIndicator scriptPath={item.preDeployScriptPath} />
-	</span>
+	<TableIdentityCell icon={GitBranchIcon}>
+		<span class="inline-flex items-center gap-1.5">
+			{#if item.projectId}
+				<ResourceNameLink
+					hitArea="cell"
+					class="font-medium hover:underline"
+					href={resolve(`/(app)/projects/[projectId]?from=gitops&env=${encodeURIComponent(item.environmentId)}`, {
+						projectId: item.projectId
+					})}
+				>
+					{item.name}
+				</ResourceNameLink>
+			{:else}
+				<span class="font-medium">{item.name}</span>
+			{/if}
+			<LifecycleIndicator scriptPath={item.preDeployScriptPath} />
+		</span>
+	</TableIdentityCell>
 {/snippet}
 
 {#snippet DirectionCell({ item }: { item: SyncRow })}
@@ -360,14 +365,15 @@
 		{#if !path}
 			<span class="text-sm text-muted-foreground">{m.common_na()}</span>
 		{:else if fileUrl}
-			<a
+			<ResourceNameLink
+				hitArea="cell"
 				href={fileUrl}
 				target="_blank"
 				rel="external noopener noreferrer"
 				class="min-w-0 truncate rounded-xl bg-muted px-2 py-0.5 font-mono text-xs text-muted-foreground transition-colors hover:text-primary"
 			>
 				{path}
-			</a>
+			</ResourceNameLink>
 		{:else}
 			<code class="min-w-0 truncate rounded-xl bg-muted px-2 py-0.5 text-xs text-muted-foreground">{path}</code>
 		{/if}
@@ -401,14 +407,15 @@
 		<div class="flex min-w-0 items-center gap-1.5">
 			<HashIcon class="size-3.5 shrink-0 text-muted-foreground" />
 			{#if commitUrl}
-				<a
+				<ResourceNameLink
+					hitArea="cell"
 					href={commitUrl}
 					target="_blank"
 					rel="external"
 					class="min-w-0 truncate rounded-xl bg-muted px-2 py-0.5 font-mono text-xs text-muted-foreground transition-colors hover:text-primary"
 				>
 					{item.lastSyncCommit}
-				</a>
+				</ResourceNameLink>
 			{:else}
 				<code class="min-w-0 truncate rounded-xl bg-muted px-2 py-0.5 font-mono text-xs text-muted-foreground">
 					{item.lastSyncCommit}
@@ -454,8 +461,14 @@
 {#snippet SyncMobileCardSnippet({ item, mobileFieldVisibility }: { item: SyncRow; mobileFieldVisibility: FieldVisibility })}
 	<UniversalMobileCard
 		{item}
-		icon={{ component: RefreshCwIcon, variant: 'purple' as const }}
+		icon={{ component: GitBranchIcon, variant: 'purple' as const }}
 		title={(item) => item.name}
+		href={(item: SyncRow) =>
+			item.projectId
+				? resolve(`/(app)/projects/[projectId]?from=gitops&env=${encodeURIComponent(item.environmentId)}`, {
+						projectId: item.projectId
+					})
+				: undefined}
 		subtitle={(item) => ((mobileFieldVisibility['id'] ?? false) ? item.id : item.branch)}
 		badges={[{ variant: 'purple' as const, text: m.resource_sync_cap() }]}
 		fields={[
@@ -573,6 +586,7 @@
 {/snippet}
 
 <ArcaneTable
+	contract="gitops-syncs"
 	persistKey="arcane-gitops-syncs-table"
 	items={syncs}
 	bind:requestOptions

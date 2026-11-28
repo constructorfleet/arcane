@@ -3,6 +3,7 @@ import type { Environment } from '../../frontend/src/lib/types/environment.js';
 import { expect, test, type Page } from '@playwright/test';
 
 import { installResourcePageAPI, resourcePage } from './fixtures/api.js';
+import { expectIdentityRows, expectResourceNameIconSize } from './fixtures/icons.js';
 import {
 	containerInspect,
 	containerSummary,
@@ -200,6 +201,7 @@ for (const resource of lists) {
 					.filter({ visible: true })
 					.first()
 			).toBeVisible();
+		await expectResourceNameIconSize(page);
 		await expect(page.getByText('DO-NOT-RENDER-IN-TABLES', { exact: true })).toHaveCount(0);
 		for (const button of await page.locator('main header').first().getByRole('button').all()) {
 			if (!(await button.isVisible())) continue;
@@ -379,6 +381,11 @@ for (const resource of [
 			await expect(
 				page.getByRole('link', { name: containerSummary.names[0]!, exact: true }).first()
 			).toBeVisible();
+			await expectIdentityRows(page, {
+				names: [containerSummary.names[0]!],
+				glyph: 'oct-container',
+				linked: true
+			});
 			const request = api.requests
 				.slice()
 				.reverse()
@@ -455,6 +462,7 @@ for (const resource of [
 					request.search.status === 'running'
 			)
 		).toBe(true);
+		await expectIdentityRows(page, { names: ['prometheus'], glyph: 'fa-cubes', linked: true });
 		expect(api.requests.filter((request) => request.path === '/swarm/tasks')).toHaveLength(1);
 		expect(
 			api.requests.some(
@@ -604,3 +612,15 @@ test('scoped image Services rejects agents returning unrelated service identitie
 	expect(api.unknownGET).toEqual([]);
 	expect(api.mutations).toEqual([]);
 });
+
+for (const [tab, name, glyph] of [
+	['services', 'prometheus', 'fa-cubes'],
+	['tasks', 'service-1.node-1', 'md-clipboard-play']
+] as const) {
+	test(`Network ${tab} tab applies shared row identity contracts`, async ({ page }) => {
+		const mocked = responses();
+		await installResourcePageAPI(page, { responses: mocked });
+		await page.goto('/networks/network-1?env=manager-a&tab=' + tab);
+		await expectIdentityRows(page, { names: [name], glyph });
+	});
+}

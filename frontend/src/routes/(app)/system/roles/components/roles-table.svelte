@@ -8,11 +8,12 @@
 	import type { ColumnSpec, MobileFieldVisibility, BulkAction } from '#lib/components/arcane-table/index.js';
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
+	import TableIdentityCell from '#lib/components/arcane-table/table-identity-cell.svelte';
 	import * as ArcaneTooltip from '#lib/components/arcane-tooltip/index.js';
 	import IfPermitted from '#lib/components/if-permitted.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
-	import { ShieldAlertIcon, TrashIcon, EditIcon } from '#lib/icons/index.js';
+	import { SecurityIcon, ShieldAlertIcon, TrashIcon, EditIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { roleService } from '#lib/services/role-service.js';
@@ -160,9 +161,11 @@
 </script>
 
 {#snippet NameCell({ item }: { item: Role })}
-	<div class="flex items-center gap-2">
-		<span class="font-medium">{item.name}</span>
-	</div>
+	<TableIdentityCell icon={SecurityIcon}>
+		<div class="flex items-center gap-2">
+			<span class="font-medium">{item.name}</span>
+		</div>
+	</TableIdentityCell>
 {/snippet}
 
 {#snippet DescriptionCell({ item }: { item: Role })}
@@ -195,7 +198,7 @@
 {#snippet RoleMobileCardSnippet({ item, mobileFieldVisibility }: { item: Role; mobileFieldVisibility: MobileFieldVisibility })}
 	<UniversalMobileCard
 		{item}
-		icon={{ component: ShieldAlertIcon, variant: getRoleIconVariant(item) }}
+		icon={{ component: SecurityIcon, variant: getRoleIconVariant(item) }}
 		title={(item: Role) => item.name}
 		subtitle={(item: Role) => ((mobileFieldVisibility['description'] ?? true) && item.description ? item.description : null)}
 		badges={[
@@ -249,6 +252,7 @@
 {/snippet}
 
 <ArcaneTable
+	contract="roles"
 	persistKey="arcane-roles-table"
 	items={roles}
 	bind:requestOptions

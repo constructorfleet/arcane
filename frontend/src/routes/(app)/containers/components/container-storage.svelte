@@ -1,10 +1,12 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 
+	import ResourceNameLink from '#lib/components/arcane-table/resource-name-link.svelte';
+	import TableIdentityCell from '#lib/components/arcane-table/table-identity-cell.svelte';
 	import { KeyValueCard, KeyValueGrid } from '#lib/components/resource-detail/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
-	import { VolumesIcon, TerminalIcon } from '#lib/icons/index.js';
+	import { VolumesIcon, LocalFolderComputerIcon, MemoryStickIcon, type IconType } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { ContainerDetails } from '#lib/types/container.js';
 	import { hasPermission } from '#lib/utils/auth.js';
@@ -23,6 +25,17 @@
 		volume: 'bg-primary/10',
 		bind: 'bg-info/10'
 	};
+
+	function mountIcon(type: string): IconType {
+		switch (type) {
+			case 'volume':
+				return VolumesIcon;
+			case 'bind':
+				return LocalFolderComputerIcon;
+			default:
+				return MemoryStickIcon;
+		}
+	}
 
 	function mountSourceLabel(type: string): string {
 		switch (type) {
@@ -54,27 +67,22 @@
 					{#each container.mounts as mount (mount.destination)}
 						<section class="py-5 first:pt-0 last:pb-0">
 							<div class="flex items-center justify-between gap-3 pb-1">
-								<div class="flex min-w-0 items-center gap-3">
-									<div class={['rounded-lg p-2', mountIconBgClass[mount.type] ?? 'bg-warning/10']}>
-										{#if mount.type === 'volume'}
-											<VolumesIcon class="size-4 text-primary" />
-										{:else if mount.type === 'bind'}
-											<VolumesIcon class="size-4 text-info" />
-										{:else}
-											<TerminalIcon class="size-4 text-warning" />
-										{/if}
-									</div>
+								<TableIdentityCell
+									icon={mountIcon(mount.type)}
+									kind={mount.type}
+									iconContainerClass="size-8 rounded-lg {mountIconBgClass[mount.type] ?? 'bg-warning/10'}"
+								>
 									<div class="min-w-0 flex-1">
 										<div class="text-sm font-semibold break-all text-foreground">
 											{#if mount.type === 'tmpfs'}
 												{m.containers_mount_type_tmpfs()}
 											{:else if mount.type === 'volume'}
 												{#if mount.name && canReadVolume}
-													<a
-														class="text-primary hover:underline"
+													<ResourceNameLink
+														hitArea="line"
 														href={resourceDetailHref(
 															environmentHref(resolve('/(app)/volumes/[volumeName]', { volumeName: mount.name }), environmentId)
-														)}>{mount.name}</a
+														)}>{mount.name}</ResourceNameLink
 													>
 												{:else}
 													{mount.name || m.containers_mount_type_volume()}
@@ -87,7 +95,7 @@
 											{mount.type} mount
 										</div>
 									</div>
-								</div>
+								</TableIdentityCell>
 								<Badge variant={mount.rw ? 'outline' : 'secondary'}>
 									{mount.rw ? m.common_rw() : m.common_ro()}
 								</Badge>

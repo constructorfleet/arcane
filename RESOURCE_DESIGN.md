@@ -383,27 +383,44 @@ Established release behavior and approved extensions are distinguished here. An 
 
 Report freshness thresholds, fleet export format, detailed patch review/publication, and optional cache-maintenance access need their own design before implementation. Repository file selection, environment values and commit details belong in the source-sync interaction design. None blocks the approved resource presentation cleanup.
 
-## Resource icon revision · proposal awaiting approval
+## Interface icons · approved
 
-The icon cards at the top of the wireframe propose the following distinct shapes. The application retains its existing icons until this mapping is approved. The approved mapping must have one shared owner used by navigation, headings, resource name cells and related-resource menus, with conformance coverage for uniqueness and consistency. Authoritative status affects color independently of shape.
+Nerd Fonts v3.5.1 owns static interface symbols across navigation, headings, table name cells, detail tabs and menus. The approved [full catalog](output/resource-icon-proposal.html) supersedes the earlier Lucide alternatives. Resource shapes are unique; authoritative status changes color independently of shape. Labels and status text remain accessible.
 
-| Resource   | Proposed Lucide shape |
-| ---------- | --------------------- |
-| Containers | box                   |
-| Images     | package               |
-| Services   | workflow              |
-| Tasks      | list-checks           |
-| Stacks     | layers                |
-| Nodes      | server                |
-| Cluster    | server-cog            |
-| Networks   | network               |
-| Volumes    | hard-drive            |
-| Secrets    | key-round             |
-| Configs    | file-code-2           |
-| Projects   | folder                |
-| Templates  | layout-template       |
-| Agents     | radio-tower           |
+| Resource   | Nerd Fonts glyph        |
+| ---------- | ----------------------- |
+| Stacks     | nf-md-layers            |
+| Networks   | nf-md-graph             |
+| Services   | nf-fa-cubes             |
+| Tasks      | nf-md-clipboard_play    |
+| Containers | nf-oct-container        |
+| Images     | nf-md-cube_scan         |
+| Packages   | nf-fa-box               |
+| Configs    | nf-md-file_cog          |
+| Secrets    | nf-md-file_lock         |
+| Cluster    | nf-md-server_network    |
+| Nodes      | nf-md-server            |
+| Projects   | nf-md-folder            |
+| Templates  | nf-md-page_layout_body  |
+| Agents     | nf-md-satellite_variant |
+| Volumes    | nf-md-harddisk          |
 
-### Additional icon candidates · awaiting approval
+All static symbols are exported from the existing shared icon module. The pinned, locally bundled glyph outlines in its Nerd Fonts collection preserve the SVG component API and currentColor styling; no system font or CDN is required. Page-local icon collections are prohibited. Menu items use the same resource symbols as navigation and tables. Semantic action aliases may share a glyph when they mean the same thing; unrelated resources must not.
 
-Services: **boxes** (recommended, grouped replicas), component (logical application component), app-window (application boundary). Tasks: **square-play** (recommended, execution instance), activity (runtime activity), list-checks (scheduled work). Cluster: **waypoints** (recommended, connected nodes), orbit (coordinated members), share-2 (minimal connected group). The initial mapping above remains a proposal, and these alternatives are visualized above it in the wireframe. No application icon mapping is approved by this comparison.
+Resource list name icons use the shared resource-name-icon size of 1.5rem, matching the Containers list. Containers retain their 2rem list icon holder. Menu and control icon sizes remain compact. Changes to shared sizing belong in the shared style owner, with browser coverage.
+
+The loading indicator is the approved thin CSS rotating ring, not a Nerd Fonts glyph. Its shared component owns animation; reduced-motion disables rotation even when callers supply animate-spin.
+
+The account Icon Catalog selector is removed. Resource symbols are fixed by this contract. Application-specific project/container logos remain a separate feature using the existing catalog/default; saved logo selections are preserved.
+
+## Application-wide table contract
+
+Every application table uses the shared table primitives and declares a literal schema from [table-contracts.ts](frontend/src/lib/components/arcane-table/table-contracts.ts). This applies to top-level lists, detail tabs, the dashboard, administration, security, diagnostics, backups, files and rendered release-note tables. Desktop and mobile presentations share the same contract. Unregistered tables and direct native-table implementations are rejected by the source inventory check.
+
+Resource and record schemas declare their primary identity column, permitted icon aliases and navigation behavior. Their primary cell uses [TableIdentityCell](frontend/src/lib/components/arcane-table/table-identity-cell.svelte), which requires an icon and centrally owns its size and layout. Application logos use that component's existing image/fallback path. Metadata tables still use the shared table structure; they do not acquire invented resource links or identity icons.
+
+[ResourceNameLink](frontend/src/lib/components/arcane-table/resource-name-link.svelte) owns orange identity text, hover underline, visible keyboard focus and cell or line hit areas. It renders a real anchor for navigation and a real button for an explicit action. Static cells keep the default cursor. Independent secondary links remain separate targets and take precedence over the primary cell hit area. Status color requires authoritative state; neutral records do not imply health.
+
+Conformance has three distinct layers: the source inventory follows each registered primary column into its actual renderer and validates the shared identity component and permitted icon; a Chromium schema fixture exercises every registered schema and allowed icon variant in desktop/mobile and light/dark; compiled application-route tests verify populated resource lists and related-resource detail tabs. The schema fixture demonstrates shared-component behavior; it does not claim to render every owning page. Browser fixtures do not establish live fleet behavior or aesthetic approval.
+
+A new table or primary renderer must update the registry and relevant owning-page coverage. Passing tests that inspect only already-present icons is insufficient: assertions first establish the expected populated rows and then require a shared identity and correctly sized icon on each identity row.

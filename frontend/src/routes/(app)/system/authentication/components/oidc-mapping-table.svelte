@@ -6,10 +6,11 @@
 	import type { ColumnSpec, MobileFieldVisibility } from '#lib/components/arcane-table/index.js';
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
+	import TableIdentityCell from '#lib/components/arcane-table/table-identity-cell.svelte';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
-	import { ShieldAlertIcon, TrashIcon, EditIcon } from '#lib/icons/index.js';
+	import { SecurityIcon, ShieldAlertIcon, TrashIcon, EditIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { oidcMappingService } from '#lib/services/oidc-mapping-service.js';
@@ -156,12 +157,14 @@
 </script>
 
 {#snippet ClaimCell({ item }: { item: OidcRoleMapping })}
-	<div class="flex items-center gap-2">
-		<code class="rounded-xl bg-muted px-2 py-1 text-xs">{item.claimValue}</code>
-		{#if item.source === 'env'}
-			<Badge variant="amber" size="sm">ENV</Badge>
-		{/if}
-	</div>
+	<TableIdentityCell icon={SecurityIcon}>
+		<div class="flex items-center gap-2">
+			<code class="rounded-xl bg-muted px-2 py-1 text-xs">{item.claimValue}</code>
+			{#if item.source === 'env'}
+				<Badge variant="amber" size="sm">ENV</Badge>
+			{/if}
+		</div>
+	</TableIdentityCell>
 {/snippet}
 
 {#snippet RoleCell({ item }: { item: OidcRoleMapping })}
@@ -183,7 +186,7 @@
 	{@const role = rolesById[item.roleId]}
 	<UniversalMobileCard
 		{item}
-		icon={{ component: ShieldAlertIcon, variant: getRoleIconVariant(role) }}
+		icon={{ component: SecurityIcon, variant: getRoleIconVariant(role) }}
 		title={(item: OidcRoleMapping) => item.claimValue}
 		subtitle={() => null}
 		badges={[
@@ -226,6 +229,7 @@
 {/snippet}
 
 <ArcaneTable
+	contract="oidc-mappings"
 	persistKey="arcane-oidc-mappings-table"
 	items={paginatedMappings}
 	bind:requestOptions

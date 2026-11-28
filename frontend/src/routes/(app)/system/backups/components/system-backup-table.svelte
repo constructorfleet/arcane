@@ -13,6 +13,7 @@
 	import { environmentColumns } from '#lib/components/arcane-table/environment-column.js';
 	import { UniversalMobileCard, type ColumnSpec, type MobileFieldVisibility } from '#lib/components/arcane-table/index.js';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
+	import TableIdentityCell from '#lib/components/arcane-table/table-identity-cell.svelte';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { BackupIcon, RestartIcon, UploadIcon, ClockIcon, VolumesIcon, FileTextIcon } from '#lib/icons/index.js';
 	import * as m from '#lib/paraglide/messages.js';
@@ -79,7 +80,11 @@
 	const mobileFields = [{ id: 'resourceName', label: m.backups_resource(), defaultVisible: true }, ...backupRunMobileFields()];
 </script>
 
-{#snippet IdCell({ item }: { item: BackupRow })}<code class="text-xs">{item.id.slice(0, 18)}…</code>{/snippet}
+{#snippet IdCell({ item }: { item: BackupRow })}
+	<TableIdentityCell icon={BackupIcon}>
+		<code class="text-xs">{item.id.slice(0, 18)}…</code>
+	</TableIdentityCell>
+{/snippet}
 {#snippet ResourceCell({ item }: { item: BackupRow })}<span class="font-medium">{item.resourceName}</span>{/snippet}
 {#snippet TypeCell({ item }: { item: BackupRow })}
 	<BackupManagementCell type={item.type} />
@@ -157,6 +162,7 @@
 {/snippet}
 
 <ArcaneTable
+	contract="system-backups"
 	{emptyState}
 	persistKey="arcane-system-backups-table"
 	items={backups}

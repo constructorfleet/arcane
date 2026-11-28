@@ -23,8 +23,9 @@
 	import type { HTMLAttributes } from 'svelte/elements';
 
 	import ResourceNameLink from '#lib/components/arcane-table/resource-name-link.svelte';
+	import TableIdentityCell from '#lib/components/arcane-table/table-identity-cell.svelte';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
-	import { ContainersIcon, JobsIcon, LoadingSpinnerIcon } from '#lib/icons/index.js';
+	import { TasksIcon, LoadingSpinnerIcon, ViewDetailsIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { containerService } from '#lib/services/container-service.js';
 	import { swarmService } from '#lib/services/swarm-service.js';
@@ -169,51 +170,50 @@
 				onclick={(event) => {
 					event.preventDefault();
 					void verifyContainer(true);
-				}}><ContainersIcon class="size-4" />{m.common_view_details()}</a
+				}}><ViewDetailsIcon class="size-4" />{m.common_view_details()}</a
 			>
 		{/snippet}
 	</DropdownMenu.Item>
 {:else}
+	{@const taskStatusClass =
+		task.currentState === 'failed' || task.currentState === 'rejected' ? 'text-destructive' : 'text-muted-foreground'}
 	<div class="flex min-w-0 flex-col items-start gap-0.5" {@attach observeVisible}>
 		<div class="flex w-full min-w-0 items-center gap-2">
 			{#if verified && containerHref}
 				<ResourceNameLink
 					href={containerHref}
 					class="w-full truncate"
-					hitArea="line"
+					hitArea="cell"
 					onclick={(event) => {
 						event.preventDefault();
 						void verifyContainer(true);
 					}}
 				>
-					{#if loading}<LoadingSpinnerIcon
-							class="size-4 shrink-0 animate-spin text-muted-foreground"
-							aria-hidden="true"
-						/>{:else}<JobsIcon data-resource-icon="task" class="size-4 shrink-0 text-success" aria-hidden="true" />{/if}
-					<span class="truncate">{task.name || task.id}</span>
+					<TableIdentityCell
+						icon={loading ? LoadingSpinnerIcon : TasksIcon}
+						kind="task"
+						iconClass={loading ? 'animate-spin text-muted-foreground' : 'text-success'}
+						><span class="truncate">{task.name || task.id}</span></TableIdentityCell
+					>
 				</ResourceNameLink>
 			{:else if error}
-				<span class="flex w-full min-w-0 items-center gap-2 truncate font-medium text-warning/75" title={task.name || task.id}>
-					{#if loading}<LoadingSpinnerIcon
-							class="size-4 shrink-0 animate-spin text-muted-foreground"
-							aria-hidden="true"
-						/>{:else}<JobsIcon data-resource-icon="task" class="size-4 shrink-0 text-warning/75" aria-hidden="true" />{/if}
-					<span class="truncate">{task.name || task.id}</span>
-				</span>
+				<div class="flex w-full min-w-0 items-center gap-2 truncate font-medium text-warning/75" title={task.name || task.id}>
+					<TableIdentityCell
+						icon={loading ? LoadingSpinnerIcon : TasksIcon}
+						kind="task"
+						iconClass={loading ? 'animate-spin text-muted-foreground' : 'text-warning/75'}
+						><span class="truncate">{task.name || task.id}</span></TableIdentityCell
+					>
+				</div>
 			{:else}
-				<span class="flex w-full min-w-0 items-center gap-2 truncate font-medium text-primary-text" title={task.name || task.id}>
-					{#if loading}<LoadingSpinnerIcon
-							class="size-4 shrink-0 animate-spin text-muted-foreground"
-							aria-hidden="true"
-						/>{:else}<JobsIcon
-							data-resource-icon="task"
-							class="size-4 shrink-0 {task.currentState === 'failed' || task.currentState === 'rejected'
-								? 'text-destructive'
-								: 'text-muted-foreground'}"
-							aria-hidden="true"
-						/>{/if}
-					<span class="truncate">{task.name || task.id}</span>
-				</span>
+				<div class="flex w-full min-w-0 items-center gap-2 truncate font-medium text-primary-text" title={task.name || task.id}>
+					<TableIdentityCell
+						icon={loading ? LoadingSpinnerIcon : TasksIcon}
+						kind="task"
+						iconClass={loading ? 'animate-spin text-muted-foreground' : taskStatusClass}
+						><span class="truncate">{task.name || task.id}</span></TableIdentityCell
+					>
+				</div>
 			{/if}
 		</div>
 		{#if verified}

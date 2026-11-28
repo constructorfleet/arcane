@@ -1,3 +1,6 @@
+import { readFileSync, readdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
@@ -70,6 +73,22 @@ test('Overview is the single top-level destination; details and relationships ar
 	page
 }, testInfo) => {
 	await openActions(page);
+	const catalog = JSON.parse(
+		readFileSync(frontendSource + 'lib/icons/nerd-fonts.json', 'utf8')
+	) as {
+		icons: Record<string, { body: string }>;
+	};
+	for (const [name, glyph] of [
+		['View Details', 'md-information-outline'],
+		['Details', 'md-text-box-outline'],
+		['Related resources', 'md-link-variant']
+	]) {
+		const expectedPath = catalog.icons[glyph].body.match(/\sd="([^"]+)"/)?.[1];
+		expect(expectedPath, glyph).toBeDefined();
+		await expect(
+			page.getByRole('menuitem', { name, exact: true }).locator('svg').first().locator('path')
+		).toHaveAttribute('d', expectedPath!);
+	}
 	await expect(page.getByRole('menuitem', { name: 'View Details', exact: true })).toHaveCount(1);
 	await expect(page.getByRole('menuitem', { name: 'Overview', exact: true })).toHaveCount(0);
 	await expect(page.getByRole('menuitem', { name: 'Details', exact: true })).toBeVisible();
@@ -103,6 +122,11 @@ test('scoped related destinations preserve identity, return context and fragment
 		'/swarm/services/service-7?env=node-2&cluster=cluster-9&agents=node-2%2Cnode-3&prev=%2Fswarm%2Fstacks%2Fobservability%3Fenv%3Dmanager%26tab%3Dservices%26tablePage%3D2&tablePage=3&tab=tasks#resource'
 	);
 	await expect(tasks.locator('svg')).toHaveCount(1);
+	const rootSize = await page
+		.locator('html')
+		.evaluate((element) => parseFloat(getComputedStyle(element).fontSize));
+	await expect(tasks.locator('svg')).toHaveCSS('width', `${rootSize}px`);
+	await expect(tasks.locator('svg')).toHaveCSS('height', `${rootSize}px`);
 	const disabled = page.getByRole('menuitem', { name: 'Volumes', exact: true });
 	await expect(disabled).not.toHaveAttribute('href');
 	await expect(page.getByRole('menuitem', { name: 'Configuration', exact: true })).toHaveCount(0);
@@ -205,4 +229,90 @@ test('resource-specific details actions remain actionable in the Details group',
 	await expect(releaseNotes.locator('svg')).toHaveCount(1);
 	await releaseNotes.click();
 	await expect(page.getByRole('status')).toHaveText('Release notes requested');
+});
+
+const approvedResourceIcons = {
+	StacksIcon: 'md-layers',
+	NetworksIcon: 'md-graph',
+	ServicesIcon: 'fa-cubes',
+	TasksIcon: 'md-clipboard-play',
+	ContainersIcon: 'oct-container',
+	ImagesIcon: 'md-cube-scan',
+	PackagesIcon: 'fa-box',
+	ConfigsIcon: 'md-file-cog',
+	SecretsIcon: 'md-file-lock',
+	ClusterIcon: 'md-server-network',
+	NodesIcon: 'md-server',
+	ProjectsIcon: 'md-folder',
+	TemplateIcon: 'md-page-layout-body',
+	AgentIcon: 'md-satellite-variant',
+	VolumesIcon: 'md-harddisk'
+};
+
+const frontendSource = fileURLToPath(new URL('../../frontend/src/', import.meta.url));
+
+test('shared icon catalog preserves the approved distinct resource symbols', () => {
+	const exports = readFileSync(frontendSource + 'lib/icons/index.ts', 'utf8');
+	const catalog = JSON.parse(
+		readFileSync(frontendSource + 'lib/icons/nerd-fonts.json', 'utf8')
+	) as {
+		prefix: string;
+		icons: Record<string, { body: string; width: number; height: number }>;
+	};
+	expect(catalog.prefix).toBe('nerd');
+	const shapes = new Set<string>();
+	for (const [alias, glyph] of Object.entries(approvedResourceIcons)) {
+		expect(exports).toContain('default as ' + alias + " } from 'virtual:icons/nerd/" + glyph + "'");
+		expect(catalog.icons[glyph], alias).toBeDefined();
+		shapes.add(catalog.icons[glyph].body);
+	}
+	expect(shapes.size, 'each resource has a distinct approved silhouette').toBe(15);
+	const exportSources = [...exports.matchAll(/export \{ default as (\w+) \} from '([^']+)'/g)];
+	expect(exportSources.length).toBeGreaterThan(100);
+	for (const [, alias, source] of exportSources) {
+		if (alias === 'LoadingSpinnerIcon') {
+			expect(source).toBe('./loading-spinner.svelte');
+			continue;
+		}
+		expect(source, alias).toMatch(/^virtual:icons\/nerd\//);
+		const icon = catalog.icons[source.replace('virtual:icons/nerd/', '')];
+		expect(icon, alias).toBeDefined();
+		expect(icon.body).toContain('currentColor');
+		expect(icon.width).toBeGreaterThan(0);
+		expect(icon.height).toBeGreaterThan(0);
+	}
+});
+
+test('application icon imports cannot bypass the shared catalog', () => {
+	for (const relative of readdirSync(frontendSource, { recursive: true })) {
+		if (typeof relative !== 'string' || !/\.(svelte|ts)$/.test(relative)) continue;
+		if (relative === 'lib/icons/index.ts' || relative.includes('paraglide/')) continue;
+		const source = readFileSync(frontendSource + relative, 'utf8');
+		expect(source, relative).not.toMatch(/from\s*['"](?:virtual:icons\/|~icons\/|lucide|@lucide)/);
+	}
+});
+
+test('approved resource SVGs inherit color and the loading ring respects reduced motion', async ({
+	page
+}) => {
+	await page.goto('/?scenario=icons');
+	for (const alias of Object.keys(approvedResourceIcons)) {
+		const icon = page.getByTestId(alias);
+		await expect(icon).toBeVisible();
+		await expect(icon).toHaveCSS('color', 'rgb(230, 146, 58)');
+		await expect(icon).toHaveAttribute('aria-hidden', 'true');
+		await expect(icon.locator('path')).toHaveAttribute('fill', 'currentColor');
+	}
+	await expect(page.getByRole('status', { name: 'Loading…', exact: true })).toHaveCount(1);
+	await expect(page.getByRole('status')).toHaveAttribute('data-testid', 'accessible-loading');
+	await expect(page.getByRole('status', { includeHidden: true })).toHaveCount(2);
+	await expect(page.getByTestId('decorative-loading')).toHaveAttribute('aria-hidden', 'true');
+	const spinner = page.getByTestId('loading-ring');
+	await expect(spinner).toHaveCSS('animation-iteration-count', 'infinite');
+	await expect(spinner.locator('circle')).toHaveCount(1);
+	await expect(spinner.locator('path')).toHaveCount(0);
+	await page.emulateMedia({ reducedMotion: 'reduce' });
+	await expect(spinner).toHaveCSS('animation-name', 'none');
+	await page.emulateMedia({ reducedMotion: 'no-preference' });
+	await expect(spinner).toHaveCSS('animation-iteration-count', 'infinite');
 });

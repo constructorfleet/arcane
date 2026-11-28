@@ -19,18 +19,20 @@
 	import { useUrlTab } from '#lib/hooks/use-url-tab.svelte.js';
 	import {
 		VolumesIcon,
-		FileTextIcon,
-		SettingsIcon,
 		NetworksIcon,
-		TerminalIcon,
+		ConsoleIcon,
 		ContainersIcon,
-		StatsIcon,
 		CodeIcon,
 		InspectIcon,
 		HealthIcon,
-		LayoutListIcon
+		LayoutListIcon,
+		EditIcon,
+		ProjectsIcon,
+		OverviewIcon,
+		LogsIcon,
+		MetricsIcon,
+		ConfigurationIcon
 	} from '#lib/icons/index.js';
-	import { EditIcon, ProjectsIcon } from '#lib/icons/index.js';
 	import TabbedPageLayout from '#lib/layouts/tabbed-page-layout.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import { containerOwnershipQuery, containerDetailQuery } from '#lib/query/containers.js';
@@ -396,13 +398,13 @@
 	const urlTab = useUrlTab({
 		ready: () => !projectPending,
 		tabs: () => [
-			{ value: 'overview', label: m.common_overview(), icon: ContainersIcon },
-			{ value: 'stats', label: m.containers_nav_metrics(), icon: StatsIcon, visible: showStats },
+			{ value: 'overview', label: m.common_overview(), icon: OverviewIcon },
+			{ value: 'stats', label: m.containers_nav_metrics(), icon: MetricsIcon, visible: showStats },
 			{ value: 'processes', label: m.containers_processes_title(), icon: LayoutListIcon },
-			{ value: 'logs', label: m.common_logs(), icon: FileTextIcon, visible: canViewLogs },
-			{ value: 'shell', label: m.common_shell(), icon: TerminalIcon, visible: showShell },
+			{ value: 'logs', label: m.common_logs(), icon: LogsIcon, visible: canViewLogs },
+			{ value: 'shell', label: m.common_shell(), icon: ConsoleIcon, visible: showShell },
 			{ value: 'healthcheck', label: m.containers_nav_healthcheck(), icon: HealthIcon, visible: hasHealthcheck },
-			{ value: 'config', label: m.common_configuration(), icon: SettingsIcon, visible: showConfiguration },
+			{ value: 'config', label: m.common_configuration(), icon: ConfigurationIcon, visible: showConfiguration },
 			{ value: 'network', label: m.resource_networks_cap(), icon: NetworksIcon, visible: showNetworkTab },
 			{ value: 'storage', label: m.storage(), icon: VolumesIcon, visible: hasMounts },
 			{ value: 'compose', label: m.compose(), icon: CodeIcon, visible: showComposeTab },

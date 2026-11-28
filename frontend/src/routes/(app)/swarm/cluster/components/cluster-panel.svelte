@@ -10,7 +10,7 @@
 	import { ResponsiveDialog } from '#lib/components/ui/responsive-dialog/index.js';
 	import { Switch } from '#lib/components/ui/switch/index.js';
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
-	import { EyeOffIcon, EyeOnIcon, SettingsIcon, UsersIcon } from '#lib/icons/index.js';
+	import { EyeOffIcon, EyeOnIcon, SettingsIcon, NodesIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { swarmService } from '#lib/services/swarm-service.js';
@@ -503,7 +503,7 @@
 					</Card.Root>
 
 					<Card.Root class="flex h-full flex-col">
-						<Card.Header icon={UsersIcon} iconVariant="emerald">
+						<Card.Header icon={NodesIcon} iconVariant="emerald">
 							<div class="min-w-0">
 								<Card.Title>{m.swarm_cluster_join_title()}</Card.Title>
 								<Card.Description class="mt-1">{m.swarm_cluster_join_description()}</Card.Description>

@@ -13,13 +13,13 @@
 	import { BULK_FETCH_MAX_ITEMS, BULK_FETCH_PAGE_SIZE } from '#lib/constants/table-pagination.js';
 	import { useUrlTab } from '#lib/hooks/use-url-tab.svelte.js';
 	import {
-		ActivityIcon,
 		AlertIcon,
 		ImagesIcon,
 		InspectIcon,
 		SearchIcon,
 		ShieldAlertIcon,
-		ShieldCheckIcon
+		ShieldCheckIcon,
+		OverviewIcon
 	} from '#lib/icons/index.js';
 	import { ResourcePageLayout, type ActionButton } from '#lib/layouts/index.js';
 	import { m } from '#lib/paraglide/messages.js';
@@ -114,7 +114,7 @@
 		aliases: () => ({ ignored: 'vulnerabilities' })
 	});
 	const securityTabItems: TabItem[] = [
-		{ value: 'overview', label: m.common_overview(), icon: ActivityIcon },
+		{ value: 'overview', label: m.common_overview(), icon: OverviewIcon },
 		{ value: 'vulnerabilities', label: m.vuln_title(), icon: ShieldAlertIcon },
 		{ value: 'patches', label: m.patches(), icon: ShieldCheckIcon }
 	];

@@ -2,7 +2,8 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 
 import { installResourcePageAPI, resourcePage } from './fixtures/api.js';
-import { networkSummary, volume } from './fixtures/docker.js';
+import { expectIdentityRows, expectResourceNameIconSize } from './fixtures/icons.js';
+import { containerInspect, networkSummary, volume } from './fixtures/docker.js';
 import { contractNode } from './fixtures/node-projects.js';
 import {
 	config,
@@ -19,7 +20,12 @@ test.use({ baseURL: 'http://127.0.0.1:4176' });
 
 function responses(): Record<string, unknown> {
 	return {
-		'/swarm/status': { success: true, data: { enabled: true, clusterId: 'cluster-1' } },
+		'/swarm/status': {
+			success: true,
+			data: { enabled: true, clusterId: 'cluster-1', controlAvailable: true }
+		},
+		'/swarm/tasks': resourcePage([runtimeTask]),
+		'/containers/container-1': { success: true, data: containerInspect },
 		'/swarm/stacks': resourcePage([stackSummary]),
 		'/swarm/stacks/observability': { success: true, data: stackInspect },
 		'/swarm/stacks/observability/source': { success: true, data: stackSource },
@@ -34,10 +40,22 @@ function responses(): Record<string, unknown> {
 		'/swarm/configs/config-1': { success: true, data: config },
 		'/networks': resourcePage([networkSummary]),
 		'/volumes': resourcePage([volume]),
-		'/swarm/nodes': resourcePage([]),
+		'/swarm/nodes': resourcePage([
+			{
+				...contractNode,
+				id: 'node-1',
+				hostname: 'QA node',
+				agent: { ...contractNode.agent, reportedNodeId: 'node-1' }
+			}
+		]),
 		'/swarm/nodes/node-1': {
 			success: true,
-			data: { ...contractNode, id: 'node-1', hostname: 'QA node' }
+			data: {
+				...contractNode,
+				id: 'node-1',
+				hostname: 'QA node',
+				agent: { ...contractNode.agent, reportedNodeId: 'node-1' }
+			}
 		}
 	};
 }
@@ -89,18 +107,25 @@ test('actual Stack route defaults to Overview and offers every curated scoped re
 	await expect(
 		page.getByText('prometheus', { exact: true }).filter({ visible: true }).first()
 	).toBeVisible();
+	await expectIdentityRows(page, { names: ['prometheus'], glyph: 'fa-cubes', linked: true });
 	await page.getByRole('tab', { name: 'Tasks', exact: true }).click();
 	await expect(
 		page.getByText(runtimeTask.name, { exact: true }).filter({ visible: true }).first()
 	).toBeVisible();
-	for (const [tab, path, name] of [
-		['Networks', '/networks', networkSummary.name],
-		['Volumes', '/volumes', volume.name],
-		['Secrets', '/swarm/secrets', secret.spec.Name],
-		['Configs', '/swarm/configs', config.spec.Name]
+	await expectIdentityRows(page, {
+		names: [runtimeTask.name],
+		glyph: 'md-clipboard-play',
+		linked: true
+	});
+	for (const [tab, path, name, glyph] of [
+		['Networks', '/networks', networkSummary.name, 'md-graph'],
+		['Volumes', '/volumes', volume.name, 'md-harddisk'],
+		['Secrets', '/swarm/secrets', secret.spec.Name, 'md-file-lock'],
+		['Configs', '/swarm/configs', config.spec.Name, 'md-file-cog']
 	]) {
 		await page.getByRole('tab', { name: tab, exact: true }).click();
 		await expect(page.getByRole('link', { name, exact: true }).first()).toBeVisible();
+		await expectIdentityRows(page, { names: [name], glyph, linked: true });
 		await assertReadableLinks(page);
 		expect(api.requests.some((request) => request.path === path)).toBe(true);
 	}
@@ -160,6 +185,7 @@ for (const [kind, item, filter] of [
 		await expect(
 			page.getByRole('link', { name: item.spec.Name, exact: true }).first()
 		).toBeVisible();
+		await expectResourceNameIconSize(page);
 		if (!isMobile)
 			await expect(page.getByRole('columnheader', { name: 'Labels', exact: true })).toHaveCount(0);
 		await expect(page.getByText('automation-label-value-0', { exact: true })).toHaveCount(0);
@@ -175,6 +201,7 @@ for (const [kind, item, filter] of [
 		await expect(
 			page.getByText('prometheus', { exact: true }).filter({ visible: true }).first()
 		).toBeVisible();
+		await expectIdentityRows(page, { names: ['prometheus'], glyph: 'fa-cubes', linked: true });
 		expect(
 			api.requests.some(
 				(request) => request.path === '/swarm/services' && request.search[filter] === item.id
@@ -219,3 +246,27 @@ test('actual Stack metadata scopes warn when older service summaries omit refere
 	await expect(page.getByRole('alert').filter({ hasText: 'Unavailable' })).toBeVisible();
 	expect(api.mutations).toEqual([]);
 });
+
+for (const path of ['/swarm/services', '/swarm/stacks']) {
+	test(`actual ${path} list uses the shared resource name icon size`, async ({ page }) => {
+		await installResourcePageAPI(page, { responses: responses() });
+		await page.goto(path);
+		await expectResourceNameIconSize(page);
+	});
+}
+
+for (const [tab, name, glyph, linked] of [
+	['tasks', runtimeTask.name, 'md-clipboard-play', true],
+	['network', networkSummary.name, 'md-graph', true],
+	['storage', volume.name, 'md-harddisk', true],
+	['secrets', secret.spec.Name, 'md-file-lock', true],
+	['configs', config.spec.Name, 'md-file-cog', true]
+] as const) {
+	test(`Service ${tab} tab enforces every name row icon and shared navigation`, async ({
+		page
+	}) => {
+		await installResourcePageAPI(page, { responses: responses() });
+		await page.goto('/swarm/services/service-1?env=manager-a&tab=' + tab);
+		await expectIdentityRows(page, { names: [name], glyph, linked });
+	});
+}

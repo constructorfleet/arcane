@@ -3,7 +3,7 @@
 	import { createQuery } from '@tanstack/svelte-query';
 
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
-	import { LayersIcon } from '#lib/icons/index.js';
+	import { StacksIcon, ServicesIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { containerOwnershipQuery } from '#lib/query/containers.js';
 	import { hasPermission } from '#lib/utils/auth.js';
@@ -34,7 +34,7 @@
 							`${resolve('/(app)/swarm/services/[serviceId]', { serviceId: owner.serviceId })}?cluster=${encodeURIComponent(owner.manager.clusterId)}`,
 							owner.manager.id
 						)
-					)}><LayersIcon class="size-4" />{m.swarm_service()}</a
+					)}><ServicesIcon class="size-4" />{m.swarm_service()}</a
 				>{/snippet}</DropdownMenu.Item
 		>{/if}
 	{#if owner.stackName && hasPermission('swarm-stacks:read', owner.manager.id)}{@const stackName =
@@ -46,10 +46,10 @@
 							`${resolve('/(app)/swarm/stacks/[name]', { name: stackName })}?cluster=${encodeURIComponent(owner.manager.clusterId)}`,
 							owner.manager.id
 						)
-					)}><LayersIcon class="size-4" />{m.swarm_stack()}</a
+					)}><StacksIcon class="size-4" />{m.swarm_stack()}</a
 				>{/snippet}</DropdownMenu.Item
 		>{/if}
 {:else}<DropdownMenu.Item disabled
-		><LayersIcon class="size-4" /><span role="status">{ownership.isFetching ? m.common_loading() : m.common_unavailable()}</span
+		><StacksIcon class="size-4" /><span role="status">{ownership.isFetching ? m.common_loading() : m.common_unavailable()}</span
 		></DropdownMenu.Item
 	>{/if}

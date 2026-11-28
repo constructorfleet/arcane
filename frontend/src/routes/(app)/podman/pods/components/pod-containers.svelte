@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 
+	import ResourceNameLink from '#lib/components/arcane-table/resource-name-link.svelte';
+	import TableIdentityCell from '#lib/components/arcane-table/table-identity-cell.svelte';
 	import { PortBadge } from '#lib/components/badges/index.js';
 	import EmptyState from '#lib/components/states/empty-state.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
@@ -31,7 +33,7 @@
 		<EmptyState icon={ContainersIcon} title={m.podman_pod_no_containers()} />
 	{:else}
 		<div class="overflow-x-auto rounded-b-lg">
-			<Table.Root aria-label={m.containers()}>
+			<Table.Root contract="pod-containers" aria-label={m.containers()}>
 				<Table.Header>
 					<Table.Row>
 						<Table.Head scope="col">{m.common_name()}</Table.Head>
@@ -44,17 +46,18 @@
 				<Table.Body>
 					{#each members as member (member.id)}
 						<Table.Row>
-							<Table.Cell>
-								<div class="flex items-center gap-2">
-									<a
-										class="min-w-0 truncate font-medium hover:underline"
+							<Table.Cell data-column-id="name">
+								<TableIdentityCell icon={ContainersIcon} kind="container">
+									<ResourceNameLink
+										hitArea="cell"
+										class="min-w-0 truncate"
 										href={resolve(`/(app)/containers/[containerId]?env=${encodeURIComponent(envId)}`, { containerId: member.id })}
-										>{member.name}</a
+										>{member.name}</ResourceNameLink
 									>
 									{#if member.isInfra || member.id === pod.infraContainerId}
 										<Badge variant="gray" size="sm">{m.podman_pod_infra()}</Badge>
 									{/if}
-								</div>
+								</TableIdentityCell>
 							</Table.Cell>
 							<Table.Cell><span class="font-mono text-xs break-all">{member.image ?? ''}</span></Table.Cell>
 							<Table.Cell>

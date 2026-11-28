@@ -19,9 +19,9 @@
 	import { useHighlightedCode } from '#lib/hooks/use-highlighted-code.svelte.js';
 	import { useUrlTab } from '#lib/hooks/use-url-tab.svelte.js';
 	import {
-		ContainersIcon,
-		JobsIcon,
-		LayersIcon,
+		ServicesIcon,
+		TasksIcon,
+		StacksIcon,
 		TrashIcon,
 		EditIcon,
 		FileTextIcon,
@@ -29,7 +29,9 @@
 		PlayIcon,
 		NetworksIcon,
 		VolumesIcon,
-		InspectIcon
+		ConfigsIcon,
+		SecretsIcon,
+		OverviewIcon
 	} from '#lib/icons/index.js';
 	import type { ActionButton } from '#lib/layouts/index.js';
 	import TabbedPageLayout from '#lib/layouts/tabbed-page-layout.svelte';
@@ -113,18 +115,18 @@
 	const canReadStackSource = $derived(hasPermission('swarm-stacks:read', envId));
 	const canViewSource = $derived(canReadStackSource && sourceState !== 'forbidden');
 	const tabItems = $derived<TabItem[]>([
-		{ value: 'overview', label: m.common_overview(), icon: InspectIcon },
-		{ value: 'services', label: m.services(), icon: ContainersIcon },
-		{ value: 'tasks', label: m.tasks(), icon: JobsIcon },
+		{ value: 'overview', label: m.common_overview(), icon: OverviewIcon },
+		{ value: 'services', label: m.services(), icon: ServicesIcon },
+		{ value: 'tasks', label: m.tasks(), icon: TasksIcon },
 		...(hasPermission('networks:list', envId)
 			? [{ value: 'networks', label: m.resource_networks_cap(), icon: NetworksIcon }]
 			: []),
 		...(hasPermission('volumes:list', envId) ? [{ value: 'volumes', label: m.resource_volumes_cap(), icon: VolumesIcon }] : []),
 		...(hasPermission('swarm-secrets:list', envId)
-			? [{ value: 'secrets', label: m.swarm_secrets_title(), icon: FileTextIcon }]
+			? [{ value: 'secrets', label: m.swarm_secrets_title(), icon: SecretsIcon }]
 			: []),
 		...(hasPermission('swarm-configs:list', envId)
-			? [{ value: 'configs', label: m.swarm_configs_title(), icon: FileTextIcon }]
+			? [{ value: 'configs', label: m.swarm_configs_title(), icon: ConfigsIcon }]
 			: []),
 		...(canViewSource ? [{ value: 'source', label: m.source(), icon: FileTextIcon }] : [])
 	]);
@@ -329,7 +331,7 @@
 <TabbedPageLayout backUrl="/swarm/stacks" {tabItems} {selectedTab} onTabChange={urlTab.select}>
 	{#snippet headerInfo()}
 		<div class="flex min-h-9 min-w-0 items-center gap-2">
-			<LayersIcon class="size-5 shrink-0 text-primary" />
+			<StacksIcon class="size-5 shrink-0 text-primary" />
 			<h1 class="min-w-0 truncate font-semibold" title={stackName}>{stackName}</h1>
 		</div>
 	{/snippet}

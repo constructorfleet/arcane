@@ -3,6 +3,7 @@
 
 	import type { ActionButton } from '#lib/components/action-button-group/types.js';
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
+	import TableIdentityCell from '#lib/components/arcane-table/table-identity-cell.svelte';
 	import { TabBar, type TabItem } from '#lib/components/tab-bar/index.js';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import * as CodeBlock from '#lib/components/ui/code-block/index.js';
@@ -13,14 +14,14 @@
 	import {
 		ActivityIcon,
 		AlertIcon,
-		CpuIcon,
 		MemoryStickIcon,
 		ClockIcon,
 		ConnectionIcon,
 		DownloadIcon,
-		EnvironmentsIcon,
 		ArrowDownIcon,
-		LayersIcon
+		LayersIcon,
+		OverviewIcon,
+		LogsIcon
 	} from '#lib/icons/index.js';
 	import { SettingsPageLayout } from '#lib/layouts/index.js';
 	import type { SettingsStatCard } from '#lib/layouts/types.js';
@@ -118,16 +119,16 @@
 	const diagnosticsTabItems = $derived.by(
 		() =>
 			[
-				{ value: 'overview', label: m.common_overview(), icon: CpuIcon },
+				{ value: 'overview', label: m.common_overview(), icon: OverviewIcon },
 				{
 					value: 'connections',
 					label: m.diagnostics_tab_connections(),
 					icon: ConnectionIcon,
 					badge: totalConnections || undefined
 				},
-				{ value: 'actors', label: m.diagnostics_tab_actors(), icon: EnvironmentsIcon },
+				{ value: 'actors', label: m.diagnostics_tab_actors(), icon: ActivityIcon },
 				{ value: 'goroutines', label: m.goroutines(), icon: LayersIcon },
-				{ value: 'logs', label: m.common_logs(), icon: ActivityIcon },
+				{ value: 'logs', label: m.common_logs(), icon: LogsIcon },
 				{
 					value: 'profiling',
 					label: m.diagnostics_tab_profiling(),
@@ -469,7 +470,7 @@
 						</div>
 						{#if diag.websocket.connections?.length}
 							<div class="overflow-x-auto">
-								<Table.Root>
+								<Table.Root contract="diagnostic-connections">
 									<Table.Header>
 										<Table.Row>
 											<Table.Head>{m.diagnostics_conn_kind()}</Table.Head>
@@ -482,7 +483,11 @@
 									<Table.Body>
 										{#each diag.websocket.connections as c (c.id)}
 											<Table.Row>
-												<Table.Cell>{wsKindLabels[c.kind] ?? c.kind}</Table.Cell>
+												<Table.Cell data-column-id="kind"
+													><TableIdentityCell icon={ConnectionIcon} kind="connection"
+														><span>{wsKindLabels[c.kind] ?? c.kind}</span></TableIdentityCell
+													></Table.Cell
+												>
 												<Table.Cell><span class="font-mono text-xs text-muted-foreground">{c.resourceId || '—'}</span></Table.Cell
 												>
 												<Table.Cell><span class="font-mono text-xs text-muted-foreground">{c.clientIp || '—'}</span></Table.Cell>

@@ -30,13 +30,14 @@
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
 	import ResourceNameLink from '#lib/components/arcane-table/resource-name-link.svelte';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
+	import TableIdentityCell from '#lib/components/arcane-table/table-identity-cell.svelte';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import { EmptyState } from '#lib/components/states/index.js';
 	import { swarmEnvironmentsQueryOptions } from '#lib/components/swarm/swarm-environments.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { DEFAULT_NETWORK_NAMES } from '#lib/constants.js';
-	import { NetworksIcon, TrashIcon, LayersIcon, JobsIcon } from '#lib/icons/index.js';
+	import { NetworksIcon, TrashIcon, StacksIcon, ServicesIcon, TasksIcon, OverviewIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { networkService } from '#lib/services/network-service.js';
@@ -246,18 +247,20 @@
 
 {#snippet NameCell({ item }: { item: NetworkRow })}
 	<ResourceNameLink href={networkDetailHref(item)} hitArea="cell">
-		<NetworksIcon data-resource-icon="network" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-		<span class="truncate">{item.name}</span>
-	</ResourceNameLink>
+		<TableIdentityCell icon={NetworksIcon} kind="network">
+			<span class="truncate">{item.name}</span>
+		</TableIdentityCell></ResourceNameLink
+	>
 {/snippet}
 
 {#snippet IdCell({ item }: { item: NetworkRow })}
 	<span class="truncate font-mono text-sm">{String(item.id)}</span>
 {/snippet}
 
-{#snippet SourceCell({ item }: { item: NetworkRow })}{@const href = stackOwnerHref(item)}{#if href}<a
+{#snippet SourceCell({ item }: { item: NetworkRow })}{@const href = stackOwnerHref(item)}{#if href}<ResourceNameLink
+			hitArea="cell"
 			class="text-sm text-primary-text hover:underline"
-			{href}>{sourceText(item)}</a
+			{href}>{sourceText(item)}</ResourceNameLink
 		>{:else}<span class="text-sm text-muted-foreground">{sourceText(item)}</span>{/if}
 {/snippet}
 {#snippet DriverCell({ item }: { item: NetworkRow })}
@@ -336,17 +339,17 @@
 			disabled={isAnyLoading}
 			href={networkDetailHref(item)}
 			tabs={[
-				{ value: 'overview', label: m.common_overview() },
+				{ value: 'overview', label: m.common_overview(), icon: OverviewIcon },
 				{
 					value: 'owning-stack',
 					label: m.swarm_stack(),
-					icon: LayersIcon,
+					icon: StacksIcon,
 					related: true,
 					href: stackOwnerHref(item),
 					visible: !!stackOwnerHref(item)
 				},
-				{ value: 'services', label: m.services(), icon: LayersIcon, related: true, visible: item.scope === 'swarm' },
-				{ value: 'tasks', label: m.tasks(), icon: JobsIcon, related: true, visible: item.scope === 'swarm' }
+				{ value: 'services', label: m.services(), icon: ServicesIcon, related: true, visible: item.scope === 'swarm' },
+				{ value: 'tasks', label: m.tasks(), icon: TasksIcon, related: true, visible: item.scope === 'swarm' }
 			]}
 		/>
 
@@ -366,6 +369,7 @@
 {/snippet}
 
 <ArcaneTable
+	contract="networks"
 	persistKey={showEnvironment ? 'arcane-networks-table' : 'arcane-network-agent-scoped-table'}
 	items={networks}
 	bind:requestOptions

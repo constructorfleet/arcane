@@ -4,7 +4,7 @@
 
 	import { swarmEnvironmentsQueryOptions } from '#lib/components/swarm/swarm-environments.js';
 	import * as Alert from '#lib/components/ui/alert/index.js';
-	import { AlertIcon, UsersIcon } from '#lib/icons/index.js';
+	import { AlertIcon, NodesIcon } from '#lib/icons/index.js';
 	import { ResourcePageLayout, type StatCardConfig } from '#lib/layouts/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { swarmNodeListQuery } from '#lib/query/swarm.js';
@@ -59,7 +59,7 @@
 		{
 			title: m.swarm_nodes_total(),
 			value: totalNodes,
-			icon: UsersIcon,
+			icon: NodesIcon,
 			iconColor: 'text-info'
 		}
 	]);

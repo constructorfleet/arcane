@@ -14,7 +14,16 @@
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import { useUrlTab } from '#lib/hooks/use-url-tab.svelte.js';
-	import { AlertIcon, JobsIcon, LayersIcon, NetworksIcon, SettingsIcon, TagIcon, type IconType } from '#lib/icons/index.js';
+	import {
+		AlertIcon,
+		NetworksIcon,
+		SettingsIcon,
+		TagIcon,
+		type IconType,
+		ServicesIcon,
+		TasksIcon,
+		OverviewIcon
+	} from '#lib/icons/index.js';
 	import TabbedPageLayout from '#lib/layouts/tabbed-page-layout.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
@@ -115,9 +124,9 @@
 
 	const urlTab = useUrlTab({
 		tabs: () => [
-			{ value: 'overview', label: m.common_overview(), icon: NetworksIcon },
-			{ value: 'services', label: m.services(), icon: LayersIcon, visible: swarmScoped },
-			{ value: 'tasks', label: m.tasks(), icon: JobsIcon, visible: swarmScoped }
+			{ value: 'overview', label: m.common_overview(), icon: OverviewIcon },
+			{ value: 'services', label: m.services(), icon: ServicesIcon, visible: swarmScoped },
+			{ value: 'tasks', label: m.tasks(), icon: TasksIcon, visible: swarmScoped }
 		],
 		defaultTab: () => 'overview',
 		history: true

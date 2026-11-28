@@ -6,6 +6,7 @@
 	import type { ColumnSpec, MobileFieldVisibility, BulkAction } from '#lib/components/arcane-table/index.js';
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
+	import TableIdentityCell from '#lib/components/arcane-table/table-identity-cell.svelte';
 	import * as ArcaneTooltip from '#lib/components/arcane-tooltip/index.js';
 	import IfPermitted from '#lib/components/if-permitted.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
@@ -181,15 +182,17 @@
 </script>
 
 {#snippet UsernameCell({ item }: { item: User })}
-	<div class="flex flex-wrap items-center gap-2">
-		<span class="font-medium">{item.username}</span>
-		{#if item.ldapId}
-			<Badge variant="blue">{m.ldap()}</Badge>
-		{/if}
-		{#if item.disabled}
-			<Badge variant="gray">{m.common_disabled()}</Badge>
-		{/if}
-	</div>
+	<TableIdentityCell icon={UserIcon}>
+		<div class="flex flex-wrap items-center gap-2">
+			<span class="font-medium">{item.username}</span>
+			{#if item.ldapId}
+				<Badge variant="blue">{m.ldap()}</Badge>
+			{/if}
+			{#if item.disabled}
+				<Badge variant="gray">{m.common_disabled()}</Badge>
+			{/if}
+		</div>
+	</TableIdentityCell>
 {/snippet}
 
 {#snippet DisplayNameCell({ value }: { value: unknown })}
@@ -279,6 +282,7 @@
 {/snippet}
 
 <ArcaneTable
+	contract="users"
 	persistKey="arcane-users-table"
 	items={users}
 	bind:requestOptions

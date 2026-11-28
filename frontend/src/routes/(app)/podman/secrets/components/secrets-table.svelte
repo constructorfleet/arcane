@@ -6,10 +6,12 @@
 	import { environmentColumns } from '#lib/components/arcane-table/environment-column.js';
 	import type { ColumnSpec, MobileFieldVisibility } from '#lib/components/arcane-table/index.js';
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
+	import ResourceNameLink from '#lib/components/arcane-table/resource-name-link.svelte';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
+	import TableIdentityCell from '#lib/components/arcane-table/table-identity-cell.svelte';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
-	import { CalendarIcon, EditIcon, LockIcon, TrashIcon } from '#lib/icons/index.js';
+	import { SecretsIcon, CalendarIcon, EditIcon, LockIcon, TrashIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { podmanService } from '#lib/services/podman-service.js';
@@ -85,7 +87,9 @@
 </script>
 
 {#snippet NameCell({ item }: { item: SecretRow })}
-	<button type="button" class="font-medium hover:underline" onclick={() => onEdit(item)}>{item.spec.name}</button>
+	<TableIdentityCell icon={SecretsIcon}>
+		<ResourceNameLink hitArea="cell" onclick={() => onEdit(item)}>{item.spec.name}</ResourceNameLink>
+	</TableIdentityCell>
 {/snippet}
 
 {#snippet TimeCell({ value }: { value: unknown })}
@@ -95,7 +99,7 @@
 {#snippet SecretMobileCard({ item, mobileFieldVisibility }: { item: SecretRow; mobileFieldVisibility: MobileFieldVisibility })}
 	<UniversalMobileCard
 		{item}
-		icon={{ component: LockIcon, variant: 'purple' }}
+		icon={{ component: SecretsIcon, variant: 'purple' }}
 		title={(item: SecretRow) => item.spec.name}
 		subtitle={(item: SecretRow) => ((mobileFieldVisibility['id'] ?? false) ? item.id : null)}
 		fields={[
@@ -138,6 +142,7 @@
 {/snippet}
 
 <ArcaneTable
+	contract="podman-secrets"
 	persistKey="arcane-podman-secrets-table"
 	items={secrets}
 	bind:requestOptions

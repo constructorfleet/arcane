@@ -38,7 +38,14 @@ import {
 	MonitorIcon,
 	AgentIcon,
 	PaletteIcon,
-	ConnectionIcon
+	ConnectionIcon,
+	StacksIcon,
+	ServicesIcon,
+	TasksIcon,
+	NodesIcon,
+	ClusterIcon,
+	ConfigsIcon,
+	SecretsIcon
 } from '#lib/icons/index.js';
 import { m } from '#lib/paraglide/messages.js';
 import { environmentStore } from '#lib/stores/environment.store.svelte.js';
@@ -186,13 +193,13 @@ export const navigationItems: NavigationSections = {
 		}
 	],
 	swarmItems: [
-		{ title: 'Services', url: resolve('/(app)/swarm/services'), icon: ContainersIcon, accessSurfaceId: 'route.swarm.services' },
-		{ title: 'Nodes', url: resolve('/(app)/swarm/nodes'), icon: UsersIcon, accessSurfaceId: 'route.swarm.nodes' },
-		{ title: 'Tasks', url: resolve('/(app)/swarm/tasks'), icon: JobsIcon, accessSurfaceId: 'route.swarm.tasks' },
-		{ title: 'Stacks', url: resolve('/(app)/swarm/stacks'), icon: LayersIcon, accessSurfaceId: 'route.swarm.stacks' },
-		{ title: 'Cluster', url: resolve('/(app)/swarm/cluster'), icon: SettingsIcon, accessSurfaceId: 'route.swarm.cluster' },
-		{ title: 'Configs', url: resolve('/(app)/swarm/configs'), icon: TemplateIcon, accessSurfaceId: 'route.swarm.configs' },
-		{ title: 'Secrets', url: resolve('/(app)/swarm/secrets'), icon: LockIcon, accessSurfaceId: 'route.swarm.secrets' }
+		{ title: 'Services', url: resolve('/(app)/swarm/services'), icon: ServicesIcon, accessSurfaceId: 'route.swarm.services' },
+		{ title: 'Nodes', url: resolve('/(app)/swarm/nodes'), icon: NodesIcon, accessSurfaceId: 'route.swarm.nodes' },
+		{ title: 'Tasks', url: resolve('/(app)/swarm/tasks'), icon: TasksIcon, accessSurfaceId: 'route.swarm.tasks' },
+		{ title: 'Stacks', url: resolve('/(app)/swarm/stacks'), icon: StacksIcon, accessSurfaceId: 'route.swarm.stacks' },
+		{ title: 'Cluster', url: resolve('/(app)/swarm/cluster'), icon: ClusterIcon, accessSurfaceId: 'route.swarm.cluster' },
+		{ title: 'Configs', url: resolve('/(app)/swarm/configs'), icon: ConfigsIcon, accessSurfaceId: 'route.swarm.configs' },
+		{ title: 'Secrets', url: resolve('/(app)/swarm/secrets'), icon: SecretsIcon, accessSurfaceId: 'route.swarm.secrets' }
 	],
 	podmanItems: [
 		{ title: m.podman_pods_title(), url: resolve('/(app)/podman/pods'), icon: ContainersIcon, accessSurfaceId: 'route.podman' },

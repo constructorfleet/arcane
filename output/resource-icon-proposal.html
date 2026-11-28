@@ -1,0 +1,1464 @@
+<!doctype html>
+<!-- Embedded Nerd Fonts subset: The MIT License (MIT)
+
+Copyright (c) 2014 Ryan L McIntyre
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+ -->
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>HiveMind — complete icon approval</title>
+		<style>
+			@font-face {
+				font-family: Nerd;
+				src: url(data:font/woff2;base64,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)
+					format('woff2');
+				font-display: block;
+			}
+			* {
+				box-sizing: border-box;
+			}
+			body {
+				margin: 0;
+				background: #101113;
+				color: #f1f1f2;
+				font:
+					15px/1.5 system-ui,
+					sans-serif;
+			}
+			main {
+				max-width: 1600px;
+				margin: auto;
+				padding: 32px 40px 80px;
+			}
+			h1 {
+				font-size: 32px;
+				margin: 8px 0;
+			}
+			h2 {
+				font-size: 22px;
+				margin: 0 0 18px;
+			}
+			h3 {
+				font-size: 15px;
+				margin: 12px 0 6px;
+			}
+			.badge {
+				color: #ffb773;
+				background: #422d1d;
+				padding: 5px 12px;
+				border-radius: 6px;
+				font-weight: 600;
+			}
+			p {
+				color: #bfc2c8;
+				max-width: 1000px;
+			}
+			a {
+				color: #ffb773;
+			}
+			nav {
+				display: flex;
+				gap: 10px;
+				flex-wrap: wrap;
+				margin: 24px 0;
+			}
+			nav a {
+				padding: 7px 12px;
+				border: 1px solid #44464d;
+				border-radius: 6px;
+				text-decoration: none;
+			}
+			section {
+				margin: 36px 0;
+				scroll-margin-top: 16px;
+			}
+			.grid {
+				display: grid;
+				grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
+				gap: 14px;
+			}
+			article {
+				background: #1b1d21;
+				border: 1px solid #383b43;
+				border-radius: 10px;
+				padding: 20px;
+				text-align: center;
+				min-height: 170px;
+			}
+			.glyph {
+				font-family: Nerd !important;
+				font-weight: normal;
+				font-style: normal;
+				display: inline-block;
+				font-size: 30px;
+				line-height: 1.2;
+				vertical-align: middle;
+			}
+			.samples {
+				display: flex;
+				gap: 20px;
+				align-items: center;
+				justify-content: center;
+				min-height: 38px;
+			}
+			.small .glyph {
+				font-size: 18px;
+			}
+			code {
+				color: #d6d8de;
+				font-size: 12px;
+				display: block;
+				overflow-wrap: anywhere;
+			}
+			small {
+				display: block;
+				color: #9da3ad;
+				margin-top: 4px;
+			}
+			.context {
+				display: grid;
+				grid-template-columns: 210px minmax(350px, 1fr) 235px;
+				border: 1px solid #41444b;
+				border-radius: 10px;
+				overflow: hidden;
+			}
+			.sidebar,
+			.menu {
+				background: #1b1d21;
+				padding: 20px;
+			}
+			.sidebar div,
+			.menu div {
+				display: flex;
+				gap: 12px;
+				align-items: center;
+				padding: 9px 4px;
+			}
+			.context .glyph {
+				font-size: 18px;
+			}
+			.content {
+				padding: 24px;
+				background: #15171a;
+			}
+			.content h3 {
+				font-size: 23px;
+			}
+			.row {
+				border-top: 1px solid #393c44;
+				padding: 15px 0;
+				display: flex;
+				align-items: center;
+				gap: 12px;
+			}
+			.row strong {
+				color: #ffa563;
+			}
+			.row small {
+				margin: 0;
+			}
+			.ok {
+				color: #69cf91;
+			}
+			.warn {
+				color: #e7ba67;
+			}
+			.bad {
+				color: #f08080;
+			}
+			.unavailable {
+				color: #ab866c;
+			}
+			.menu hr {
+				border: 0;
+				border-top: 1px solid #41444b;
+			}
+			.sub {
+				padding-left: 25px !important;
+				color: #d3d6dc;
+			}
+			.note {
+				border-left: 3px solid #df9b5d;
+				padding: 10px 16px;
+				background: #211c18;
+			}
+			.swatches {
+				display: flex;
+				gap: 25px;
+				flex-wrap: wrap;
+			}
+			.swatches div {
+				display: flex;
+				gap: 10px;
+				align-items: center;
+			}
+			.swatches .glyph {
+				font-size: 23px;
+			}
+			button {
+				background: #252831;
+				border: 1px solid #555964;
+				border-radius: 6px;
+				color: white;
+				padding: 8px 14px;
+				cursor: pointer;
+			}
+			.light {
+				background: #f5f5f6;
+				color: #202124;
+			}
+			.light article,
+			.light .sidebar,
+			.light .menu {
+				background: #fff;
+				border-color: #c5c7cc;
+			}
+			.light p,
+			.light code,
+			.light small {
+				color: #535964;
+			}
+			.light .content {
+				background: #f1f2f4;
+			}
+			.light a {
+				color: #a34400;
+			}
+			.light .note {
+				background: #ffead9;
+			}
+			.light .sub {
+				color: #41444b;
+			}
+			@media (max-width: 850px) {
+				main {
+					padding: 24px 16px;
+				}
+				.context {
+					grid-template-columns: 1fr;
+				}
+				.sidebar {
+					display: none;
+				}
+			}
+			@media (prefers-reduced-motion: no-preference) {
+				.spin {
+					animation: spin 2s linear infinite;
+				}
+				@keyframes spin {
+					to {
+						transform: rotate(360deg);
+					}
+				}
+			}
+			.loading-ring {
+				display: inline-block;
+				width: 26px;
+				height: 26px;
+				border: 2px solid currentColor;
+				border-right-color: transparent;
+				border-radius: 50%;
+				vertical-align: middle;
+				animation: spin 0.85s linear infinite;
+			}
+			.small .loading-ring,
+			.swatches .loading-ring {
+				width: 18px;
+				height: 18px;
+			}
+			@keyframes spin {
+				to {
+					transform: rotate(360deg);
+				}
+			}
+			@media (prefers-reduced-motion: reduce) {
+				.loading-ring {
+					animation: none;
+				}
+			}
+			.content h3 .glyph,
+			.content .row .glyph {
+				font-size: 1.5rem;
+			}
+		</style>
+	</head>
+	<body>
+		<main>
+			<span class="badge">APPROVED • implementation in progress</span>
+			<h1>HiveMind: complete interface icon set</h1>
+			<p>
+				Your 15 resource selections, plus proposed icons for every current shared icon export,
+				action menus, navigation, detail tabs, and state indicators. Icons below are actual Nerd
+				Fonts glyphs, embedded in this page. Each sample shows 30px and 18px sizing.
+			</p>
+			<button onclick="document.body.classList.toggle('light')">Toggle light / dark preview</button>
+			<nav>
+				<a href="#group-0">Resources</a><a href="#group-1">Navigation & account</a
+				><a href="#group-2">Menus & resource actions</a
+				><a href="#group-3">Detail tabs & file operations</a
+				><a href="#group-4">Status, hardware & security</a><a href="#group-5">Navigation controls</a
+				><a href="#context">In context</a>
+			</nav>
+			<div class="note">
+				Resource list name icons use the Containers reference size of 1.5rem (21px at your current
+				font setting). Menu icons stay compact. Resource shapes are unique and consistent across
+				sidebar, page title, table, and related-resource menus. Shared actions retain the same
+				symbol wherever they occur. Application logos remain a separate catalog.
+			</div>
+			<section id="group-0">
+				<h2>Resources — your selections</h2>
+				<div class="grid">
+					<article data-alias="Stacks" data-glyph="md-layers">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰌨</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰌨</span></span>
+						</div>
+						<h3>Stacks</h3>
+						<code>nf-md-layers</code><small>U+F0328</small>
+					</article>
+					<article data-alias="Networks" data-glyph="md-graph">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󱁉</span
+							><span class="small"><span class="glyph" aria-hidden="true">󱁉</span></span>
+						</div>
+						<h3>Networks</h3>
+						<code>nf-md-graph</code><small>U+F1049</small>
+					</article>
+					<article data-alias="Services" data-glyph="fa-cubes">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true"></span
+							><span class="small"><span class="glyph" aria-hidden="true"></span></span>
+						</div>
+						<h3>Services</h3>
+						<code>nf-fa-cubes</code><small>U+F1B3</small>
+					</article>
+					<article data-alias="Tasks" data-glyph="md-clipboard_play">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰱙</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰱙</span></span>
+						</div>
+						<h3>Tasks</h3>
+						<code>nf-md-clipboard_play</code><small>U+F0C59</small>
+					</article>
+					<article data-alias="Containers" data-glyph="oct-container">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true"></span
+							><span class="small"><span class="glyph" aria-hidden="true"></span></span>
+						</div>
+						<h3>Containers</h3>
+						<code>nf-oct-container</code><small>U+F4B7</small>
+					</article>
+					<article data-alias="Images" data-glyph="md-cube_scan">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰮄</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰮄</span></span>
+						</div>
+						<h3>Images</h3>
+						<code>nf-md-cube_scan</code><small>U+F0B84</small>
+					</article>
+					<article data-alias="Packages" data-glyph="fa-box">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true"></span
+							><span class="small"><span class="glyph" aria-hidden="true"></span></span>
+						</div>
+						<h3>Packages</h3>
+						<code>nf-fa-box</code><small>U+ED75</small>
+					</article>
+					<article data-alias="Configs" data-glyph="md-file_cog">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󱁻</span
+							><span class="small"><span class="glyph" aria-hidden="true">󱁻</span></span>
+						</div>
+						<h3>Configs</h3>
+						<code>nf-md-file_cog</code><small>U+F107B</small>
+					</article>
+					<article data-alias="Secrets" data-glyph="md-file_lock">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰈡</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰈡</span></span>
+						</div>
+						<h3>Secrets</h3>
+						<code>nf-md-file_lock</code><small>U+F0221</small>
+					</article>
+					<article data-alias="Cluster" data-glyph="md-server_network">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰒍</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰒍</span></span>
+						</div>
+						<h3>Cluster</h3>
+						<code>nf-md-server_network</code><small>U+F048D</small>
+					</article>
+					<article data-alias="Nodes" data-glyph="md-server">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰒋</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰒋</span></span>
+						</div>
+						<h3>Nodes</h3>
+						<code>nf-md-server</code><small>U+F048B</small>
+					</article>
+					<article data-alias="Projects" data-glyph="md-folder">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰉋</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰉋</span></span>
+						</div>
+						<h3>Projects</h3>
+						<code>nf-md-folder</code><small>U+F024B</small>
+					</article>
+					<article data-alias="Templates" data-glyph="md-page_layout_body">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰛺</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰛺</span></span>
+						</div>
+						<h3>Templates</h3>
+						<code>nf-md-page_layout_body</code><small>U+F06FA</small>
+					</article>
+					<article data-alias="Agents" data-glyph="md-satellite_variant">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰑱</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰑱</span></span>
+						</div>
+						<h3>Agents</h3>
+						<code>nf-md-satellite_variant</code><small>U+F0471</small>
+					</article>
+					<article data-alias="Volumes" data-glyph="md-harddisk">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰋊</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰋊</span></span>
+						</div>
+						<h3>Volumes</h3>
+						<code>nf-md-harddisk</code><small>U+F02CA</small>
+					</article>
+				</div>
+			</section>
+			<section id="group-1">
+				<h2>Navigation & account</h2>
+				<div class="grid">
+					<article data-alias="Dashboard" data-glyph="md-view_dashboard">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰕮</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰕮</span></span>
+						</div>
+						<h3>Dashboard</h3>
+						<code>nf-md-view_dashboard</code><small>U+F056E</small>
+					</article>
+					<article data-alias="LayoutGrid" data-glyph="md-view_grid">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰕰</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰕰</span></span>
+						</div>
+						<h3>Layout Grid</h3>
+						<code>nf-md-view_grid</code><small>U+F0570</small>
+					</article>
+					<article data-alias="LayoutList" data-glyph="md-view_list">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰕲</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰕲</span></span>
+						</div>
+						<h3>Layout List</h3>
+						<code>nf-md-view_list</code><small>U+F0572</small>
+					</article>
+					<article data-alias="Security" data-glyph="md-shield_key">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰯄</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰯄</span></span>
+						</div>
+						<h3>Security</h3>
+						<code>nf-md-shield_key</code><small>U+F0BC4</small>
+					</article>
+					<article data-alias="Monitor" data-glyph="md-monitor">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰍹</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰍹</span></span>
+						</div>
+						<h3>Monitor</h3>
+						<code>nf-md-monitor</code><small>U+F0379</small>
+					</article>
+					<article data-alias="PinOn" data-glyph="md-pin">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰐃</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰐃</span></span>
+						</div>
+						<h3>Pin On</h3>
+						<code>nf-md-pin</code><small>U+F0403</small>
+					</article>
+					<article data-alias="PinOff" data-glyph="md-pin_off">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰐄</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰐄</span></span>
+						</div>
+						<h3>Pin Off</h3>
+						<code>nf-md-pin_off</code><small>U+F0404</small>
+					</article>
+					<article data-alias="ApiKey" data-glyph="md-key">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰌆</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰌆</span></span>
+						</div>
+						<h3>Api Key</h3>
+						<code>nf-md-key</code><small>U+F0306</small>
+					</article>
+					<article data-alias="Settings" data-glyph="md-cog">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰒓</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰒓</span></span>
+						</div>
+						<h3>Settings</h3>
+						<code>nf-md-cog</code><small>U+F0493</small>
+					</article>
+					<article data-alias="Notifications" data-glyph="md-bell">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰂚</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰂚</span></span>
+						</div>
+						<h3>Notifications</h3>
+						<code>nf-md-bell</code><small>U+F009A</small>
+					</article>
+					<article data-alias="User" data-glyph="md-account">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰀄</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰀄</span></span>
+						</div>
+						<h3>User</h3>
+						<code>nf-md-account</code><small>U+F0004</small>
+					</article>
+					<article data-alias="Users" data-glyph="md-account_group">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰡉</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰡉</span></span>
+						</div>
+						<h3>Users</h3>
+						<code>nf-md-account_group</code><small>U+F0849</small>
+					</article>
+					<article data-alias="Community" data-glyph="md-forum">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰊌</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰊌</span></span>
+						</div>
+						<h3>Community</h3>
+						<code>nf-md-forum</code><small>U+F028C</small>
+					</article>
+					<article data-alias="Moon" data-glyph="md-weather_night">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰖔</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰖔</span></span>
+						</div>
+						<h3>Moon</h3>
+						<code>nf-md-weather_night</code><small>U+F0594</small>
+					</article>
+					<article data-alias="Sun" data-glyph="md-white_balance_sunny">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰖨</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰖨</span></span>
+						</div>
+						<h3>Sun</h3>
+						<code>nf-md-white_balance_sunny</code><small>U+F05A8</small>
+					</article>
+					<article data-alias="Login" data-glyph="md-login">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰍂</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰍂</span></span>
+						</div>
+						<h3>Login</h3>
+						<code>nf-md-login</code><small>U+F0342</small>
+					</article>
+					<article data-alias="Logout" data-glyph="md-logout">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰍃</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰍃</span></span>
+						</div>
+						<h3>Logout</h3>
+						<code>nf-md-logout</code><small>U+F0343</small>
+					</article>
+					<article data-alias="OpenId" data-glyph="fa-openid">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true"></span
+							><span class="small"><span class="glyph" aria-hidden="true"></span></span>
+						</div>
+						<h3>Open Id</h3>
+						<code>nf-fa-openid</code><small>U+F19B</small>
+					</article>
+					<article data-alias="Language" data-glyph="md-translate">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰗊</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰗊</span></span>
+						</div>
+						<h3>Language</h3>
+						<code>nf-md-translate</code><small>U+F05CA</small>
+					</article>
+					<article data-alias="Events" data-glyph="md-calendar_text">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰃵</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰃵</span></span>
+						</div>
+						<h3>Events</h3>
+						<code>nf-md-calendar_text</code><small>U+F00F5</small>
+					</article>
+					<article data-alias="Activity" data-glyph="md-pulse">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰐰</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰐰</span></span>
+						</div>
+						<h3>Activity</h3>
+						<code>nf-md-pulse</code><small>U+F0430</small>
+					</article>
+					<article data-alias="AgentConnection" data-glyph="md-access_point">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰀃</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰀃</span></span>
+						</div>
+						<h3>Agent Connection</h3>
+						<code>nf-md-access_point</code><small>U+F0003</small>
+					</article>
+					<article data-alias="Registry" data-glyph="md-database">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰆼</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰆼</span></span>
+						</div>
+						<h3>Registry</h3>
+						<code>nf-md-database</code><small>U+F01BC</small>
+					</article>
+					<article data-alias="Variable" data-glyph="md-variable">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰫧</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰫧</span></span>
+						</div>
+						<h3>Variable</h3>
+						<code>nf-md-variable</code><small>U+F0AE7</small>
+					</article>
+					<article data-alias="GitBranch" data-glyph="md-source_branch">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰘬</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰘬</span></span>
+						</div>
+						<h3>Git Branch</h3>
+						<code>nf-md-source_branch</code><small>U+F062C</small>
+					</article>
+					<article data-alias="Backup" data-glyph="md-backup_restore">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰁯</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰁯</span></span>
+						</div>
+						<h3>Backup</h3>
+						<code>nf-md-backup_restore</code><small>U+F006F</small>
+					</article>
+					<article data-alias="CloudStorage" data-glyph="md-cloud">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰅟</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰅟</span></span>
+						</div>
+						<h3>Cloud Storage</h3>
+						<code>nf-md-cloud</code><small>U+F015F</small>
+					</article>
+					<article data-alias="Jobs" data-glyph="md-timer_outline">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰔛</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰔛</span></span>
+						</div>
+						<h3>Jobs</h3>
+						<code>nf-md-timer_outline</code><small>U+F051B</small>
+					</article>
+					<article data-alias="Hammer" data-glyph="md-hammer">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰣪</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰣪</span></span>
+						</div>
+						<h3>Hammer</h3>
+						<code>nf-md-hammer</code><small>U+F08EA</small>
+					</article>
+					<article data-alias="Globe" data-glyph="md-earth">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰇧</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰇧</span></span>
+						</div>
+						<h3>Globe</h3>
+						<code>nf-md-earth</code><small>U+F01E7</small>
+					</article>
+					<article data-alias="Palette" data-glyph="md-palette">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰏘</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰏘</span></span>
+						</div>
+						<h3>Palette</h3>
+						<code>nf-md-palette</code><small>U+F03D8</small>
+					</article>
+					<article data-alias="Tag" data-glyph="md-tag">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰓹</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰓹</span></span>
+						</div>
+						<h3>Tag</h3>
+						<code>nf-md-tag</code><small>U+F04F9</small>
+					</article>
+					<article data-alias="Hash" data-glyph="md-pound">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰐣</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰐣</span></span>
+						</div>
+						<h3>Hash</h3>
+						<code>nf-md-pound</code><small>U+F0423</small>
+					</article>
+					<article data-alias="VolumeUnused" data-glyph="md-harddisk_plus">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󱁋</span
+							><span class="small"><span class="glyph" aria-hidden="true">󱁋</span></span>
+						</div>
+						<h3>Volume Unused</h3>
+						<code>nf-md-harddisk_plus</code><small>U+F104B</small>
+					</article>
+					<article data-alias="LocalFolderComputer" data-glyph="md-folder_network">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰡰</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰡰</span></span>
+						</div>
+						<h3>Local Folder Computer</h3>
+						<code>nf-md-folder_network</code><small>U+F0870</small>
+					</article>
+				</div>
+			</section>
+			<section id="group-2">
+				<h2>Menus & resource actions</h2>
+				<div class="grid">
+					<article data-alias="ViewDetails" data-glyph="md-information_outline">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰋽</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰋽</span></span>
+						</div>
+						<h3>View Details</h3>
+						<code>nf-md-information_outline</code><small>U+F02FD</small>
+					</article>
+					<article data-alias="Details" data-glyph="md-text_box_outline">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰧭</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰧭</span></span>
+						</div>
+						<h3>Details</h3>
+						<code>nf-md-text_box_outline</code><small>U+F09ED</small>
+					</article>
+					<article data-alias="Related" data-glyph="md-link_variant">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰌹</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰌹</span></span>
+						</div>
+						<h3>Related</h3>
+						<code>nf-md-link_variant</code><small>U+F0339</small>
+					</article>
+					<article data-alias="Ellipsis" data-glyph="md-dots_vertical">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰇙</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰇙</span></span>
+						</div>
+						<h3>Ellipsis</h3>
+						<code>nf-md-dots_vertical</code><small>U+F01D9</small>
+					</article>
+					<article data-alias="Menu" data-glyph="md-menu">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰍜</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰍜</span></span>
+						</div>
+						<h3>Menu</h3>
+						<code>nf-md-menu</code><small>U+F035C</small>
+					</article>
+					<article data-alias="Play" data-glyph="md-play">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰐊</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰐊</span></span>
+						</div>
+						<h3>Play</h3>
+						<code>nf-md-play</code><small>U+F040A</small>
+					</article>
+					<article data-alias="Pause" data-glyph="md-pause">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰏤</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰏤</span></span>
+						</div>
+						<h3>Pause</h3>
+						<code>nf-md-pause</code><small>U+F03E4</small>
+					</article>
+					<article data-alias="Stop" data-glyph="md-stop">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰓛</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰓛</span></span>
+						</div>
+						<h3>Stop</h3>
+						<code>nf-md-stop</code><small>U+F04DB</small>
+					</article>
+					<article data-alias="Restart" data-glyph="md-restart">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰜉</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰜉</span></span>
+						</div>
+						<h3>Restart</h3>
+						<code>nf-md-restart</code><small>U+F0709</small>
+					</article>
+					<article data-alias="Redeploy" data-glyph="md-rocket_launch">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󱓞</span
+							><span class="small"><span class="glyph" aria-hidden="true">󱓞</span></span>
+						</div>
+						<h3>Redeploy</h3>
+						<code>nf-md-rocket_launch</code><small>U+F14DE</small>
+					</article>
+					<article data-alias="Update" data-glyph="md-update">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰚰</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰚰</span></span>
+						</div>
+						<h3>Update</h3>
+						<code>nf-md-update</code><small>U+F06B0</small>
+					</article>
+					<article data-alias="Zap" data-glyph="md-lightning_bolt">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󱐋</span
+							><span class="small"><span class="glyph" aria-hidden="true">󱐋</span></span>
+						</div>
+						<h3>Zap</h3>
+						<code>nf-md-lightning_bolt</code><small>U+F140B</small>
+					</article>
+					<article data-alias="Terminal" data-glyph="md-console">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰆍</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰆍</span></span>
+						</div>
+						<h3>Terminal</h3>
+						<code>nf-md-console</code><small>U+F018D</small>
+					</article>
+					<article data-alias="Add" data-glyph="md-plus">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰐕</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰐕</span></span>
+						</div>
+						<h3>Add</h3>
+						<code>nf-md-plus</code><small>U+F0415</small>
+					</article>
+					<article data-alias="Edit" data-glyph="md-pencil">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰏫</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰏫</span></span>
+						</div>
+						<h3>Edit</h3>
+						<code>nf-md-pencil</code><small>U+F03EB</small>
+					</article>
+					<article data-alias="Save" data-glyph="md-content_save">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰆓</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰆓</span></span>
+						</div>
+						<h3>Save</h3>
+						<code>nf-md-content_save</code><small>U+F0193</small>
+					</article>
+					<article data-alias="Trash" data-glyph="md-trash_can">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰩹</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰩹</span></span>
+						</div>
+						<h3>Trash</h3>
+						<code>nf-md-trash_can</code><small>U+F0A79</small>
+					</article>
+					<article data-alias="Broom" data-glyph="md-broom">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰃢</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰃢</span></span>
+						</div>
+						<h3>Broom</h3>
+						<code>nf-md-broom</code><small>U+F00E2</small>
+					</article>
+					<article data-alias="Copy" data-glyph="md-content_copy">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰆏</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰆏</span></span>
+						</div>
+						<h3>Copy</h3>
+						<code>nf-md-content_copy</code><small>U+F018F</small>
+					</article>
+					<article data-alias="Refresh" data-glyph="md-refresh">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰑐</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰑐</span></span>
+						</div>
+						<h3>Refresh</h3>
+						<code>nf-md-refresh</code><small>U+F0450</small>
+					</article>
+					<article data-alias="Reset" data-glyph="md-restore">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰦛</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰦛</span></span>
+						</div>
+						<h3>Reset</h3>
+						<code>nf-md-restore</code><small>U+F099B</small>
+					</article>
+					<article data-alias="Expand" data-glyph="md-fullscreen">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰊓</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰊓</span></span>
+						</div>
+						<h3>Expand</h3>
+						<code>nf-md-fullscreen</code><small>U+F0293</small>
+					</article>
+					<article data-alias="Search" data-glyph="md-magnify">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰍉</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰍉</span></span>
+						</div>
+						<h3>Search</h3>
+						<code>nf-md-magnify</code><small>U+F0349</small>
+					</article>
+					<article data-alias="Close" data-glyph="md-close">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰅖</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰅖</span></span>
+						</div>
+						<h3>Close</h3>
+						<code>nf-md-close</code><small>U+F0156</small>
+					</article>
+					<article data-alias="EyeOn" data-glyph="md-eye">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰈈</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰈈</span></span>
+						</div>
+						<h3>Eye On</h3>
+						<code>nf-md-eye</code><small>U+F0208</small>
+					</article>
+					<article data-alias="EyeOff" data-glyph="md-eye_off">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰈉</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰈉</span></span>
+						</div>
+						<h3>Eye Off</h3>
+						<code>nf-md-eye_off</code><small>U+F0209</small>
+					</article>
+					<article data-alias="Download" data-glyph="md-download">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰇚</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰇚</span></span>
+						</div>
+						<h3>Download</h3>
+						<code>nf-md-download</code><small>U+F01DA</small>
+					</article>
+					<article data-alias="Upload" data-glyph="md-upload">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰕒</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰕒</span></span>
+						</div>
+						<h3>Upload</h3>
+						<code>nf-md-upload</code><small>U+F0552</small>
+					</article>
+					<article data-alias="Forbidden" data-glyph="md-cancel">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰜺</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰜺</span></span>
+						</div>
+						<h3>Forbidden</h3>
+						<code>nf-md-cancel</code><small>U+F073A</small>
+					</article>
+					<article data-alias="ExternalLink" data-glyph="md-open_in_new">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰏌</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰏌</span></span>
+						</div>
+						<h3>External Link</h3>
+						<code>nf-md-open_in_new</code><small>U+F03CC</small>
+					</article>
+					<article data-alias="BookOpen" data-glyph="md-book_open_variant">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󱓷</span
+							><span class="small"><span class="glyph" aria-hidden="true">󱓷</span></span>
+						</div>
+						<h3>Book Open</h3>
+						<code>nf-md-book_open_variant</code><small>U+F14F7</small>
+					</article>
+					<article data-alias="SendEmail" data-glyph="md-email_send">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󱃜</span
+							><span class="small"><span class="glyph" aria-hidden="true">󱃜</span></span>
+						</div>
+						<h3>Send Email</h3>
+						<code>nf-md-email_send</code><small>U+F10DC</small>
+					</article>
+					<article data-alias="Filter" data-glyph="md-filter">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰈲</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰈲</span></span>
+						</div>
+						<h3>Filter</h3>
+						<code>nf-md-filter</code><small>U+F0232</small>
+					</article>
+					<article data-alias="FolderX" data-glyph="md-folder_remove">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰉘</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰉘</span></span>
+						</div>
+						<h3>Folder X</h3>
+						<code>nf-md-folder_remove</code><small>U+F0258</small>
+					</article>
+					<article data-alias="Inspect" data-glyph="md-file_find">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰈞</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰈞</span></span>
+						</div>
+						<h3>Inspect</h3>
+						<code>nf-md-file_find</code><small>U+F021E</small>
+					</article>
+					<article data-alias="Calendar" data-glyph="md-calendar">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰃭</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰃭</span></span>
+						</div>
+						<h3>Calendar</h3>
+						<code>nf-md-calendar</code><small>U+F00ED</small>
+					</article>
+					<article data-alias="Test" data-glyph="md-test_tube">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰙨</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰙨</span></span>
+						</div>
+						<h3>Test</h3>
+						<code>nf-md-test_tube</code><small>U+F0668</small>
+					</article>
+				</div>
+			</section>
+			<section id="group-3">
+				<h2>Detail tabs & file operations</h2>
+				<div class="grid">
+					<article data-alias="Overview" data-glyph="md-information_outline">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰋽</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰋽</span></span>
+						</div>
+						<h3>Overview</h3>
+						<code>nf-md-information_outline</code><small>U+F02FD</small>
+					</article>
+					<article data-alias="Logs" data-glyph="md-text_box_outline">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰧭</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰧭</span></span>
+						</div>
+						<h3>Logs</h3>
+						<code>nf-md-text_box_outline</code><small>U+F09ED</small>
+					</article>
+					<article data-alias="Metrics" data-glyph="md-chart_line">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰄪</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰄪</span></span>
+						</div>
+						<h3>Metrics</h3>
+						<code>nf-md-chart_line</code><small>U+F012A</small>
+					</article>
+					<article data-alias="Console" data-glyph="md-console">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰆍</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰆍</span></span>
+						</div>
+						<h3>Console</h3>
+						<code>nf-md-console</code><small>U+F018D</small>
+					</article>
+					<article data-alias="Configuration" data-glyph="md-tune">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰘮</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰘮</span></span>
+						</div>
+						<h3>Configuration</h3>
+						<code>nf-md-tune</code><small>U+F062E</small>
+					</article>
+					<article data-alias="FileText" data-glyph="md-file_document">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰈙</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰈙</span></span>
+						</div>
+						<h3>File Text</h3>
+						<code>nf-md-file_document</code><small>U+F0219</small>
+					</article>
+					<article data-alias="FolderOpen" data-glyph="md-folder_open">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰝰</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰝰</span></span>
+						</div>
+						<h3>Folder Open</h3>
+						<code>nf-md-folder_open</code><small>U+F0770</small>
+					</article>
+					<article data-alias="CreateFile" data-glyph="md-file_plus">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰝒</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰝒</span></span>
+						</div>
+						<h3>Create File</h3>
+						<code>nf-md-file_plus</code><small>U+F0752</small>
+					</article>
+					<article data-alias="CreateFolder" data-glyph="md-folder_plus">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰉗</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰉗</span></span>
+						</div>
+						<h3>Create Folder</h3>
+						<code>nf-md-folder_plus</code><small>U+F0257</small>
+					</article>
+					<article data-alias="FolderMove" data-glyph="md-folder_move">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰉒</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰉒</span></span>
+						</div>
+						<h3>Folder Move</h3>
+						<code>nf-md-folder_move</code><small>U+F0252</small>
+					</article>
+					<article data-alias="Code" data-glyph="md-code_braces">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰅩</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰅩</span></span>
+						</div>
+						<h3>Code</h3>
+						<code>nf-md-code_braces</code><small>U+F0169</small>
+					</article>
+				</div>
+			</section>
+			<section id="group-4">
+				<h2>Status, hardware & security</h2>
+				<div class="grid">
+					<article data-alias="Alert" data-glyph="md-alert">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰀦</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰀦</span></span>
+						</div>
+						<h3>Alert</h3>
+						<code>nf-md-alert</code><small>U+F0026</small>
+					</article>
+					<article data-alias="Info" data-glyph="md-information">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰋼</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰋼</span></span>
+						</div>
+						<h3>Info</h3>
+						<code>nf-md-information</code><small>U+F02FC</small>
+					</article>
+					<article data-alias="ErrorNotFound" data-glyph="md-file_question">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰡯</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰡯</span></span>
+						</div>
+						<h3>Error Not Found</h3>
+						<code>nf-md-file_question</code><small>U+F086F</small>
+					</article>
+					<article data-alias="Check" data-glyph="md-check">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰄬</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰄬</span></span>
+						</div>
+						<h3>Check</h3>
+						<code>nf-md-check</code><small>U+F012C</small>
+					</article>
+					<article data-alias="Success" data-glyph="md-check_circle">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰗠</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰗠</span></span>
+						</div>
+						<h3>Success</h3>
+						<code>nf-md-check_circle</code><small>U+F05E0</small>
+					</article>
+					<article data-alias="VerifiedCheck" data-glyph="md-check_decagram">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰞑</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰞑</span></span>
+						</div>
+						<h3>Verified Check</h3>
+						<code>nf-md-check_decagram</code><small>U+F0791</small>
+					</article>
+					<article data-alias="LoadingSpinner" data-glyph="md-loading">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰝲</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰝲</span></span>
+						</div>
+						<h3>Loading Spinner</h3>
+						<code>CSS rotating ring</code><small>Animation utility • no font glyph</small>
+					</article>
+					<article data-alias="Clock" data-glyph="md-clock_outline">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰅐</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰅐</span></span>
+						</div>
+						<h3>Clock</h3>
+						<code>nf-md-clock_outline</code><small>U+F0150</small>
+					</article>
+					<article data-alias="Health" data-glyph="md-heart_pulse">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰗶</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰗶</span></span>
+						</div>
+						<h3>Health</h3>
+						<code>nf-md-heart_pulse</code><small>U+F05F6</small>
+					</article>
+					<article data-alias="Connection" data-glyph="md-connection">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󱘖</span
+							><span class="small"><span class="glyph" aria-hidden="true">󱘖</span></span>
+						</div>
+						<h3>Connection</h3>
+						<code>nf-md-connection</code><small>U+F1616</small>
+					</article>
+					<article data-alias="Cpu" data-glyph="md-chip">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰘚</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰘚</span></span>
+						</div>
+						<h3>Cpu</h3>
+						<code>nf-md-chip</code><small>U+F061A</small>
+					</article>
+					<article data-alias="MemoryStick" data-glyph="md-memory">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰍛</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰍛</span></span>
+						</div>
+						<h3>Memory Stick</h3>
+						<code>nf-md-memory</code><small>U+F035B</small>
+					</article>
+					<article data-alias="Gpu" data-glyph="md-expansion_card">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰢮</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰢮</span></span>
+						</div>
+						<h3>Gpu</h3>
+						<code>nf-md-expansion_card</code><small>U+F08AE</small>
+					</article>
+					<article data-alias="Stats" data-glyph="md-chart_bar">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰄨</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰄨</span></span>
+						</div>
+						<h3>Stats</h3>
+						<code>nf-md-chart_bar</code><small>U+F0128</small>
+					</article>
+					<article data-alias="Lock" data-glyph="md-lock">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰌾</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰌾</span></span>
+						</div>
+						<h3>Lock</h3>
+						<code>nf-md-lock</code><small>U+F033E</small>
+					</article>
+					<article data-alias="ShieldCheck" data-glyph="md-shield_check">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰕥</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰕥</span></span>
+						</div>
+						<h3>Shield Check</h3>
+						<code>nf-md-shield_check</code><small>U+F0565</small>
+					</article>
+					<article data-alias="ShieldAlert" data-glyph="md-shield_alert">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰻌</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰻌</span></span>
+						</div>
+						<h3>Shield Alert</h3>
+						<code>nf-md-shield_alert</code><small>U+F0ECC</small>
+					</article>
+					<article data-alias="ShieldX" data-glyph="md-shield_remove">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰫜</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰫜</span></span>
+						</div>
+						<h3>Shield X</h3>
+						<code>nf-md-shield_remove</code><small>U+F0ADC</small>
+					</article>
+					<article data-alias="Github" data-glyph="fa-github">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true"></span
+							><span class="small"><span class="glyph" aria-hidden="true"></span></span>
+						</div>
+						<h3>Github</h3>
+						<code>nf-fa-github</code><small>U+F09B</small>
+					</article>
+					<article data-alias="DockerBrand" data-glyph="md-docker">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰡨</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰡨</span></span>
+						</div>
+						<h3>Docker Brand</h3>
+						<code>nf-md-docker</code><small>U+F0868</small>
+					</article>
+				</div>
+			</section>
+			<section id="group-5">
+				<h2>Navigation controls</h2>
+				<div class="grid">
+					<article data-alias="ArrowDown" data-glyph="md-chevron_down">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰅀</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰅀</span></span>
+						</div>
+						<h3>Arrow Down</h3>
+						<code>nf-md-chevron_down</code><small>U+F0140</small>
+					</article>
+					<article data-alias="ArrowUp" data-glyph="md-chevron_up">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰅃</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰅃</span></span>
+						</div>
+						<h3>Arrow Up</h3>
+						<code>nf-md-chevron_up</code><small>U+F0143</small>
+					</article>
+					<article data-alias="ArrowLeft" data-glyph="md-chevron_left">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰅁</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰅁</span></span>
+						</div>
+						<h3>Arrow Left</h3>
+						<code>nf-md-chevron_left</code><small>U+F0141</small>
+					</article>
+					<article data-alias="ArrowRight" data-glyph="md-chevron_right">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰅂</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰅂</span></span>
+						</div>
+						<h3>Arrow Right</h3>
+						<code>nf-md-chevron_right</code><small>U+F0142</small>
+					</article>
+					<article data-alias="DoubleArrowLeft" data-glyph="md-chevron_double_left">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰄽</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰄽</span></span>
+						</div>
+						<h3>Double Arrow Left</h3>
+						<code>nf-md-chevron_double_left</code><small>U+F013D</small>
+					</article>
+					<article data-alias="DoubleArrowRight" data-glyph="md-chevron_double_right">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰄾</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰄾</span></span>
+						</div>
+						<h3>Double Arrow Right</h3>
+						<code>nf-md-chevron_double_right</code><small>U+F013E</small>
+					</article>
+					<article data-alias="ArrowsUpDown" data-glyph="md-swap_vertical">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰓢</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰓢</span></span>
+						</div>
+						<h3>Arrows Up Down</h3>
+						<code>nf-md-swap_vertical</code><small>U+F04E2</small>
+					</article>
+					<article data-alias="CircleArrowUp" data-glyph="md-arrow_up_circle">
+						<div class="samples">
+							<span class="glyph" aria-hidden="true">󰳡</span
+							><span class="small"><span class="glyph" aria-hidden="true">󰳡</span></span>
+						</div>
+						<h3>Circle Arrow Up</h3>
+						<code>nf-md-arrow_up_circle</code><small>U+F0CE1</small>
+					</article>
+				</div>
+			</section>
+			<section id="context">
+				<h2>Menu and page context</h2>
+				<div class="context">
+					<aside class="sidebar">
+						<strong>HiveMind</strong>
+						<div><span class="glyph" aria-hidden="true">󰕮</span> Dashboard</div>
+						<div><span class="glyph" aria-hidden="true">󰒍</span> Cluster</div>
+						<div><span class="glyph" aria-hidden="true">󰒋</span> Nodes</div>
+						<div><span class="glyph" aria-hidden="true">󰌨</span> Stacks</div>
+						<div><span class="glyph" aria-hidden="true"></span> Services</div>
+						<div><span class="glyph" aria-hidden="true">󰱙</span> Tasks</div>
+						<div><span class="glyph" aria-hidden="true"></span> Containers</div>
+						<div><span class="glyph" aria-hidden="true">󰮄</span> Images</div>
+						<div><span class="glyph" aria-hidden="true">󱁉</span> Networks</div>
+						<div><span class="glyph" aria-hidden="true">󰋊</span> Volumes</div>
+						<div><span class="glyph" aria-hidden="true">󰑱</span> Agents</div>
+					</aside>
+					<div class="content">
+						<h3><span class="glyph" aria-hidden="true"></span> Services</h3>
+						<p>
+							Resource glyphs retain their shape; status changes color and is also shown in text.
+						</p>
+						<div class="row">
+							<span class="glyph ok" aria-hidden="true"></span>
+							<div>
+								<strong>checkout-api</strong><small>5 / 5 running • image: checkout:v4</small>
+							</div>
+						</div>
+						<div class="row">
+							<span class="glyph bad" aria-hidden="true"></span>
+							<div><strong>worker</strong><small>3 / 5 running</small></div>
+						</div>
+						<div class="row">
+							<span class="glyph unavailable" aria-hidden="true">󰱙</span>
+							<div>
+								<strong class="unavailable" style="color: #ab866c">checkout-api.2.old</strong
+								><small>Container unavailable • no link</small>
+							</div>
+						</div>
+						<h3><span class="glyph" aria-hidden="true">󰌨</span> storefront</h3>
+						<p>
+							<span class="glyph" aria-hidden="true">󰋽</span> Overview &nbsp;
+							<span class="glyph" aria-hidden="true"></span> Services &nbsp;
+							<span class="glyph" aria-hidden="true">󰱙</span> Tasks
+						</p>
+						<div class="swatches">
+							<div><span class="glyph ok" aria-hidden="true">󰄬</span> Healthy</div>
+							<div><span class="glyph warn" aria-hidden="true">󰀦</span> Warning</div>
+							<div><span class="glyph bad" aria-hidden="true">󰻌</span> Vulnerable</div>
+							<div><span class="loading-ring" aria-hidden="true"></span> Verifying</div>
+						</div>
+					</div>
+					<aside class="menu">
+						<strong>Service actions</strong>
+						<div><span class="glyph" aria-hidden="true">󰋽</span> View details</div>
+						<div>
+							<span class="glyph" aria-hidden="true">󰧭</span> Details
+							<span class="glyph" aria-hidden="true">󰅂</span>
+						</div>
+						<div class="sub"><span class="glyph" aria-hidden="true">󰧭</span> Logs</div>
+						<div class="sub"><span class="glyph" aria-hidden="true">󰈞</span> Inspect</div>
+						<div>
+							<span class="glyph" aria-hidden="true">󰌹</span> Related
+							<span class="glyph" aria-hidden="true">󰅂</span>
+						</div>
+						<div class="sub"><span class="glyph" aria-hidden="true">󰱙</span> Tasks</div>
+						<div class="sub"><span class="glyph" aria-hidden="true">󰋊</span> Volumes</div>
+						<div class="sub"><span class="glyph" aria-hidden="true">󱁉</span> Networks</div>
+						<hr />
+						<div><span class="glyph" aria-hidden="true">󱓞</span> Deploy</div>
+						<div><span class="glyph" aria-hidden="true">󰏫</span> Edit</div>
+						<hr />
+						<div class="bad"><span class="glyph" aria-hidden="true">󰩹</span> Remove</div>
+					</aside>
+				</div>
+				<p>
+					Preview menus illustrate icon placement, not new actions or navigation. Related
+					destinations remain the resource’s scoped tabs. View details opens Overview; Details
+					contains additional views without duplicating Related links.
+				</p>
+			</section>
+			<section>
+				<h2>Coverage and review boundaries</h2>
+				<p>
+					126 proposed entries cover all 112 current shared exports plus explicit resource and menu
+					roles. Existing aliases converge where their semantics match: Environments / Agent →
+					Agents; Template → Templates; Layers → Stacks; Move to folder → Folder move. Check,
+					success, and verified remain distinct states. Approval applies to shapes and their
+					consistent reuse; runtime status still requires text and accessible names.
+				</p>
+				<p>
+					Source:
+					<a href="https://github.com/ryanoasis/nerd-fonts/releases/tag/v3.5.1">Nerd Fonts v3.5.1</a
+					>. Resource mappings match your revised screenshot. No application icons have been changed
+					by this proposal.
+				</p>
+			</section>
+		</main>
+	</body>
+</html>

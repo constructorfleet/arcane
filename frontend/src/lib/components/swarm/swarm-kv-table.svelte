@@ -10,9 +10,10 @@
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
 	import ResourceNameLink from '#lib/components/arcane-table/resource-name-link.svelte';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
+	import TableIdentityCell from '#lib/components/arcane-table/table-identity-cell.svelte';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
-	import { CalendarIcon, EditIcon, FileTextIcon, LockIcon, TrashIcon } from '#lib/icons/index.js';
+	import { CalendarIcon, EditIcon, TrashIcon, OverviewIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { swarmService } from '#lib/services/swarm-service.js';
@@ -137,24 +138,24 @@
 </script>
 
 {#snippet NameCell({ item }: { item: KvRow })}
-	{@const ResourceIcon = resource.kind === 'secrets' ? LockIcon : FileTextIcon}
-	{#if hasPermission(resource.permissions.read, item.environmentId)}<ResourceNameLink
-			class="w-full truncate"
-			title={item.spec.Name}
-			href={detailHref(item)}
-			hitArea="cell"
-			><ResourceIcon data-resource-icon={resource.kind} class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />{item
-				.spec.Name}</ResourceNameLink
-		>{:else}{item.spec.Name}{/if}
+	<TableIdentityCell icon={resource.icon} kind={resource.kind}>
+		{#if hasPermission(resource.permissions.read, item.environmentId)}<ResourceNameLink
+				class="w-full truncate"
+				title={item.spec.Name}
+				href={detailHref(item)}
+				hitArea="cell">{item.spec.Name}</ResourceNameLink
+			>{:else}<span>{item.spec.Name}</span>{/if}
+	</TableIdentityCell>
 {/snippet}
 
 {#snippet OwnerCell({ item }: { item: KvRow })}
 	{@const owner = item.spec.Labels?.['com.docker.stack.namespace']}
-	{#if owner && hasPermission('swarm-stacks:read', item.environmentId)}<a
+	{#if owner && hasPermission('swarm-stacks:read', item.environmentId)}<ResourceNameLink
+			hitArea="cell"
 			class="block max-w-40 truncate text-primary-text hover:underline"
 			title={owner}
 			href={resourceDetailHref(environmentHref(resolve('/(app)/swarm/stacks/[name]', { name: owner }), item.environmentId))}
-			>{owner}</a
+			>{owner}</ResourceNameLink
 		>{:else}{owner ?? m.common_unknown()}{/if}
 {/snippet}
 {#snippet UsedByCell({ item }: { item: KvRow })}{usageCount(item) ?? m.unavailable()}{/snippet}
@@ -193,7 +194,7 @@
 		{#if hasPermission(resource.permissions.read, item.environmentId)}<DetailLinksMenu
 				href={detailHref(item)}
 				tabs={[
-					{ value: 'overview', label: m.common_overview() },
+					{ value: 'overview', label: m.common_overview(), icon: OverviewIcon },
 					{
 						value: 'services',
 						label: m.services(),
@@ -231,6 +232,7 @@
 {/snippet}
 
 <ArcaneTable
+	contract="swarm-metadata"
 	persistKey={resource.persistKey}
 	{items}
 	bind:requestOptions

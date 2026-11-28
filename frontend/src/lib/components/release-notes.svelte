@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { m } from '#lib/paraglide/messages.js';
 
+	import { renderReleaseNotesTables } from './release-notes-tables.js';
+
 	let { markdown }: { markdown: string } = $props();
 
 	// marked and DOMPurify load on first render so they stay out of the app shell bundle.
@@ -25,10 +27,12 @@
 {#await renderMarkdown then render}
 	{@const html = render(markdown)}
 	{#if html}
-		<div class="release-notes text-sm leading-relaxed">
-			<!-- eslint-disable-next-line svelte/no-at-html-tags -->
-			{@html html}
-		</div>
+		{#key html}
+			<div class="release-notes text-sm leading-relaxed" {@attach renderReleaseNotesTables}>
+				<!-- eslint-disable-next-line svelte/no-at-html-tags -->
+				{@html html}
+			</div>
+		{/key}
 	{/if}
 {:catch}
 	<p class="text-sm text-destructive">{m.release_notes_load_failed()}</p>
@@ -127,21 +131,6 @@
 	}
 	.release-notes :global(blockquote > :last-child) {
 		margin-bottom: 0;
-	}
-	.release-notes :global(table) {
-		display: block;
-		max-width: 100%;
-		overflow-x: auto;
-		border-collapse: collapse;
-		margin: 0 0 0.75rem;
-	}
-	.release-notes :global(th),
-	.release-notes :global(td) {
-		border: 1px solid var(--border);
-		padding: 0.375rem 0.8rem;
-	}
-	.release-notes :global(th) {
-		font-weight: 600;
 	}
 	.release-notes :global(img) {
 		max-width: 100%;

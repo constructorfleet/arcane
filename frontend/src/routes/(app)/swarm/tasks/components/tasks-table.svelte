@@ -7,12 +7,13 @@
 	import { environmentColumns } from '#lib/components/arcane-table/environment-column.js';
 	import type { ColumnSpec, FilterOption, MobileFieldVisibility } from '#lib/components/arcane-table/index.js';
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
+	import ResourceNameLink from '#lib/components/arcane-table/resource-name-link.svelte';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
 	import { confirmForceUpdateService } from '#lib/components/swarm/force-update-service.js';
 	import SwarmTaskContainer from '#lib/components/swarm/swarm-task-container.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
-	import { JobsIcon, ConnectionIcon, RestartIcon, InspectIcon, EditIcon, LayersIcon } from '#lib/icons/index.js';
+	import { ConnectionIcon, RestartIcon, EditIcon, StacksIcon, ServicesIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { SwarmTaskSummary } from '#lib/types/swarm.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
@@ -22,7 +23,7 @@
 	import { environmentHref, type EnvironmentPage, type EnvironmentRow } from '#lib/utils/environments.js';
 	import { formatRelativeTime } from '#lib/utils/formatting.js';
 	import { resourceTableHref } from '#lib/utils/resource-navigation.js';
-	import { getSwarmTaskIconVariant, getSwarmTaskStateVariant } from '#lib/utils/swarm-tasks.js';
+	import { getSwarmTaskStateVariant } from '#lib/utils/swarm-tasks.js';
 
 	let {
 		tasks,
@@ -138,7 +139,8 @@
 
 {#snippet ServiceCell({ item }: { item: TaskRow })}
 	{#if item.serviceId && item.serviceName && hasPermission('swarm-services:read', item.environmentId)}
-		<a
+		<ResourceNameLink
+			hitArea="cell"
 			class="text-primary hover:underline"
 			href={resourceTableHref(
 				environmentHref(
@@ -146,7 +148,7 @@
 					item.environmentId
 				),
 				requestOptions.pagination?.page
-			)}>{item.serviceName}</a
+			)}>{item.serviceName}</ResourceNameLink
 		>
 	{:else}
 		{item.serviceName}
@@ -259,7 +261,7 @@
 						{
 							value: 'service',
 							label: m.swarm_view_service(),
-							icon: InspectIcon,
+							icon: ServicesIcon,
 							related: true,
 							visible: !!item.serviceId && canReadService,
 							href: resourceTableHref(
@@ -273,7 +275,7 @@
 						{
 							value: 'stack',
 							label: m.swarm_stack(),
-							icon: LayersIcon,
+							icon: StacksIcon,
 							related: true,
 							visible: !!item.stackName && hasPermission('swarm-stacks:read', item.environmentId),
 							href: item.stackName
@@ -323,12 +325,8 @@
 	<UniversalMobileCard
 		{item}
 		class={serviceScoped ? 'my-1 rounded-lg border border-border bg-card p-3' : undefined}
-		icon={() => ({
-			component: JobsIcon,
-			variant: getSwarmTaskIconVariant(item.currentState)
-		})}
 		title={(item: TaskRow) => item.name || item.id.slice(0, 12)}
-		titleContent={MobileTaskTitle}
+		identityContent={MobileTaskTitle}
 		subtitle={(item: TaskRow) => (serviceScoped && item.name && item.name !== item.id ? item.id.slice(0, 12) : null)}
 		badges={[
 			(item: TaskRow) =>
@@ -369,6 +367,7 @@
 {/snippet}
 
 <ArcaneTable
+	contract="tasks"
 	{persistKey}
 	items={namedTasks}
 	bind:requestOptions

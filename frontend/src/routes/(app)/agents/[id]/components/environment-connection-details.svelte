@@ -3,7 +3,7 @@
 
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as Collapsible from '#lib/components/ui/collapsible/index.js';
-	import { ArrowDownIcon, EnvironmentsIcon, type IconType, LockIcon, AgentIcon, ShieldCheckIcon } from '#lib/icons/index.js';
+	import { ArrowDownIcon, DashboardIcon, type IconType, LockIcon, AgentIcon, ShieldCheckIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { Environment, EnvironmentStatus } from '#lib/types/environment.js';
 	import { cn } from '#lib/utils.js';
@@ -181,7 +181,7 @@
 	</div>
 
 	<div class="flow-agent flex items-start gap-3">
-		{@render endpoint(EnvironmentsIcon, window.location.host)}
+		{@render endpoint(DashboardIcon, window.location.host)}
 		<div class={cn('flow-track flow-track-manager mt-4 min-w-6 flex-1', live && 'flow-track-live')}></div>
 		<div class="flex shrink-0 flex-col items-center gap-1.5">
 			<div class="flex size-9 items-center justify-center rounded-md border border-border">

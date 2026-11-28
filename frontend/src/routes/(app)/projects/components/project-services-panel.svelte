@@ -5,21 +5,13 @@
 	import { toast } from 'svelte-sonner';
 
 	import ActionMenuItem from '#lib/components/arcane-table/cells/action-menu-item.svelte';
+	import ResourceNameLink from '#lib/components/arcane-table/resource-name-link.svelte';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
+	import TableIdentityCell from '#lib/components/arcane-table/table-identity-cell.svelte';
 	import { PortBadge } from '#lib/components/badges/index.js';
-	import IconImage from '#lib/components/icon-image.svelte';
 	import ImageUpdateItem from '#lib/components/image-update-item.svelte';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
-	import {
-		PlayIcon,
-		StopIcon,
-		RefreshIcon,
-		TrashIcon,
-		InspectIcon,
-		LayersIcon,
-		ContainersIcon,
-		HealthIcon
-	} from '#lib/icons/index.js';
+	import { PlayIcon, StopIcon, RefreshIcon, TrashIcon, InspectIcon, ServicesIcon, HealthIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { projectService } from '#lib/services/project-service.js';
 	import type { ImageUpdateResponse } from '#lib/types/imageupdate.js';
@@ -157,7 +149,7 @@
 
 <div class="flex h-full min-h-0 flex-col">
 	<div class="flex h-10 shrink-0 items-center gap-2 px-2">
-		<LayersIcon class="size-4 text-muted-foreground" />
+		<ServicesIcon class="size-4 text-muted-foreground" />
 		<span class="text-sm font-medium">{m.services()}</span>
 	</div>
 	<div class="min-h-0 flex-1 space-y-0.5 overflow-y-auto">
@@ -221,28 +213,29 @@
 						<span class="size-9 shrink-0" aria-hidden="true"></span>
 					{/if}
 					<span class={cn('size-2 shrink-0 rounded-full', statusDotClass(item.status))} title={item.status}></span>
-					<IconImage
-						src={getThemedIconUrl(item, mode.current)}
-						alt={item.name}
-						fallback={ContainersIcon}
-						class="size-4"
-						containerClass="size-5 bg-transparent ring-0"
-					/>
-					{#if item.containerId}
-						{@const containerId = item.containerId}
-						<button
-							type="button"
-							class="min-w-0 flex-1 truncate text-left text-sm hover:underline"
-							title={item.containerName || item.name}
-							onclick={() => goto(resolve(`/(app)/containers/[containerId]?${containerQuery}`, { containerId }))}
-						>
-							{item.name}
-						</button>
-					{:else}
-						<span class="min-w-0 flex-1 truncate text-sm text-muted-foreground" title={m.compose_service_not_created()}>
-							{item.name}
-						</span>
-					{/if}
+					<TableIdentityCell
+						icon={ServicesIcon}
+						kind="service"
+						imageUrl={getThemedIconUrl(item, mode.current)}
+						iconContainerClass="size-8 bg-transparent ring-0"
+						class="flex-1"
+					>
+						{#if item.containerId}
+							{@const containerId = item.containerId}
+							<ResourceNameLink
+								class="min-w-0 flex-1 truncate text-left"
+								hitArea="line"
+								title={item.containerName || item.name}
+								href={resolve(`/(app)/containers/[containerId]?${containerQuery}`, { containerId })}
+							>
+								{item.name}
+							</ResourceNameLink>
+						{:else}
+							<span class="min-w-0 flex-1 truncate text-sm text-muted-foreground" title={m.compose_service_not_created()}>
+								{item.name}
+							</span>
+						{/if}
+					</TableIdentityCell>
 					{#if item.health}
 						<HealthIcon class={cn('size-3.5 shrink-0', healthClass(item.health))} />
 					{/if}

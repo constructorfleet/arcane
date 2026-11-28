@@ -3,9 +3,10 @@
 	import { mode } from 'mode-watcher';
 	import type { Snippet } from 'svelte';
 
-	import IconImage from '#lib/components/icon-image.svelte';
+	import ResourceNameLink from '#lib/components/arcane-table/resource-name-link.svelte';
+	import TableIdentityCell from '#lib/components/arcane-table/table-identity-cell.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
-	import { FolderOpenIcon, GlobeIcon } from '#lib/icons/index.js';
+	import { TemplateIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { Template } from '#lib/types/template.js';
 	import { getThemedIconUrl } from '#lib/utils/docker.js';
@@ -29,24 +30,26 @@
 		<div class="relative z-10 shrink-0">
 			{@render actions()}
 		</div>
-		<IconImage
-			src={getThemedIconUrl(template.metadata, mode.current) ?? template.metadata?.iconUrl}
-			alt={template.name}
-			fallback={template.isRemote ? GlobeIcon : FolderOpenIcon}
-			class="size-5"
-			containerClass="size-9"
-		/>
-		<div class="min-w-0 flex-1">
-			<a
-				href={resourceDetailHref(resolve('/(app)/projects/templates/[id]', { id: template.id }))}
-				class="block truncate font-medium after:absolute after:inset-0 hover:underline"
-			>
-				{template.name}
-			</a>
-			<p class="truncate text-xs text-muted-foreground">
-				{template.isRemote ? m.templates_remote() : m.local()} · {registryName}
-			</p>
-		</div>
+		<TableIdentityCell
+			icon={TemplateIcon}
+			kind="template"
+			imageUrl={getThemedIconUrl(template.metadata, mode.current) ?? template.metadata?.iconUrl}
+			imageAlt={template.name}
+			iconContainerClass="size-9"
+		>
+			<div class="min-w-0 flex-1">
+				<ResourceNameLink
+					hitArea="line"
+					href={resourceDetailHref(resolve('/(app)/projects/templates/[id]', { id: template.id }))}
+					class="static block truncate after:absolute after:inset-0"
+				>
+					{template.name}
+				</ResourceNameLink>
+				<p class="truncate text-xs text-muted-foreground">
+					{template.isRemote ? m.templates_remote() : m.local()} · {registryName}
+				</p>
+			</div>
+		</TableIdentityCell>
 	</div>
 
 	{#if template.description}

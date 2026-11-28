@@ -107,7 +107,7 @@
 			<DetailSection title={m.swarm_service_form_mounts()} icon={VolumesIcon}>
 				{#if mounts.length > 0}
 					<div class="overflow-x-auto rounded-lg border">
-						<Table.Root aria-label={m.swarm_service_form_mounts()}>
+						<Table.Root contract="pod-mounts" aria-label={m.swarm_service_form_mounts()}>
 							<Table.Header>
 								<Table.Row>
 									<Table.Head scope="col">{m.common_type()}</Table.Head>
@@ -142,7 +142,7 @@
 		{#if devices.length > 0}
 			<DetailSection title={m.podman_pod_devices()} icon={HammerIcon}>
 				<div class="overflow-x-auto rounded-lg border">
-					<Table.Root aria-label={m.podman_pod_devices()}>
+					<Table.Root contract="pod-devices" aria-label={m.podman_pod_devices()}>
 						<Table.Header>
 							<Table.Row>
 								<Table.Head scope="col">{m.podman_pod_device_host_path()}</Table.Head>

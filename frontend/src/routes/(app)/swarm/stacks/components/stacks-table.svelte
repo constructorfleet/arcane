@@ -11,20 +11,25 @@
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
 	import ResourceNameLink from '#lib/components/arcane-table/resource-name-link.svelte';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
+	import TableIdentityCell from '#lib/components/arcane-table/table-identity-cell.svelte';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import IfPermitted from '#lib/components/if-permitted.svelte';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import {
-		LayersIcon,
+		StacksIcon,
 		EditIcon,
-		ContainersIcon,
+		ServicesIcon,
 		TrashIcon,
 		StopIcon,
 		PlayIcon,
 		FileTextIcon,
 		NetworksIcon,
 		VolumesIcon,
-		JobsIcon
+		TasksIcon,
+		ConfigsIcon,
+		SecretsIcon,
+		OverviewIcon,
+		CalendarIcon
 	} from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
@@ -123,21 +128,24 @@
 
 {#snippet NameCell({ item }: { item: StackRow })}
 	<ResourceNameLink href={stackHref(item)} hitArea="cell">
-		<LayersIcon data-resource-icon="stack" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-		{item.name}
-	</ResourceNameLink>
+		<TableIdentityCell icon={StacksIcon} kind="stack">
+			{item.name}
+		</TableIdentityCell></ResourceNameLink
+	>
 {/snippet}
 
-{#snippet ServicesCell({ item }: { item: StackRow })}<a
+{#snippet ServicesCell({ item }: { item: StackRow })}<ResourceNameLink
+		hitArea="cell"
 		href={stackHref(item, 'services')}
-		class="text-primary-text hover:underline">{item.services}</a
+		class="text-primary-text hover:underline">{item.services}</ResourceNameLink
 	>{/snippet}
-{#snippet TasksCell({ item }: { item: StackRow })}<a
+{#snippet TasksCell({ item }: { item: StackRow })}<ResourceNameLink
+		hitArea="cell"
 		href={stackHref(item, 'tasks')}
-		class="font-mono hover:underline"
-		class:text-success={!!item.desiredTasks && item.runningTasks != null && item.runningTasks >= item.desiredTasks}
-		class:text-destructive={!!item.desiredTasks && item.runningTasks != null && item.runningTasks < item.desiredTasks}
-		>{item.runningTasks ?? m.unavailable()} / {item.desiredTasks ?? m.unavailable()}</a
+		class="font-mono {item.desiredTasks && item.runningTasks != null && item.runningTasks >= item.desiredTasks
+			? 'text-success'
+			: ''} {item.desiredTasks && item.runningTasks != null && item.runningTasks < item.desiredTasks ? 'text-destructive' : ''}"
+		>{item.runningTasks ?? m.unavailable()} / {item.desiredTasks ?? m.unavailable()}</ResourceNameLink
 	>{/snippet}
 {#snippet SourceCell({ item }: { item: StackRow })}{item.hasSource ? m.saved_compose() : m.not_imported()}{/snippet}
 {#snippet DeploymentOwnerCell()}{m.common_unknown()}{/snippet}
@@ -160,24 +168,25 @@
 	<UniversalMobileCard
 		{item}
 		icon={() => ({
-			component: LayersIcon,
+			component: StacksIcon,
 			variant: 'purple'
 		})}
 		title={(item: StackRow) => item.name}
+		href={stackHref}
 		subtitle={(item: StackRow) =>
 			(mobileFieldVisibility['createdAt'] ?? true) ? formatRelativeTime(item.createdAt) || m.common_unknown() : null}
 		fields={[
 			{
 				label: m.services(),
 				getValue: (item: StackRow) => String(item.services),
-				icon: LayersIcon,
+				icon: ServicesIcon,
 				iconVariant: 'gray' as const,
 				show: mobileFieldVisibility['services'] ?? true
 			},
 			{
 				label: m.common_updated(),
 				getValue: (item: StackRow) => formatRelativeTime(item.updatedAt) || m.common_unknown(),
-				icon: LayersIcon,
+				icon: CalendarIcon,
 				iconVariant: 'gray' as const,
 				show: mobileFieldVisibility['updatedAt'] ?? false
 			}
@@ -191,15 +200,15 @@
 		<DetailLinksMenu
 			href={stackHref(item)}
 			tabs={[
-				{ value: 'overview', label: m.common_overview() },
+				{ value: 'overview', label: m.common_overview(), icon: OverviewIcon },
 				{
 					value: 'source',
 					label: m.source(),
 					icon: FileTextIcon,
 					visible: hasPermission('swarm-stacks:read', item.environmentId)
 				},
-				{ value: 'services', label: m.services(), icon: ContainersIcon, related: true, visible: item.services > 0 },
-				{ value: 'tasks', label: m.tasks(), icon: JobsIcon, related: true, visible: item.services > 0 },
+				{ value: 'services', label: m.services(), icon: ServicesIcon, related: true, visible: item.services > 0 },
+				{ value: 'tasks', label: m.tasks(), icon: TasksIcon, related: true, visible: item.services > 0 },
 				{
 					value: 'networks',
 					label: m.resource_networks_cap(),
@@ -217,14 +226,14 @@
 				{
 					value: 'secrets',
 					label: m.swarm_secrets_title(),
-					icon: FileTextIcon,
+					icon: SecretsIcon,
 					related: true,
 					visible: hasPermission('swarm-secrets:list', item.environmentId)
 				},
 				{
 					value: 'configs',
 					label: m.swarm_configs_title(),
-					icon: FileTextIcon,
+					icon: ConfigsIcon,
 					related: true,
 					visible: hasPermission('swarm-configs:list', item.environmentId)
 				}
@@ -258,6 +267,7 @@
 {/snippet}
 
 <ArcaneTable
+	contract="stacks"
 	persistKey="arcane-swarm-stacks-table"
 	items={stacks}
 	bind:requestOptions

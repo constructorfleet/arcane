@@ -14,7 +14,7 @@
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { IsMobile } from '#lib/hooks/is-mobile.svelte.js';
-	import { AddIcon, AlertIcon, InspectIcon, LayoutGridIcon, LayoutListIcon, ResetIcon } from '#lib/icons/index.js';
+	import { AddIcon, AlertIcon, LayoutGridIcon, LayoutListIcon, ResetIcon, ViewDetailsIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { containerListQuery } from '#lib/query/containers.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
@@ -526,7 +526,7 @@
 			iconOnly: true,
 			label: m.common_view_details(),
 			onclick: () => void goto(resolve('/(app)/agents/[id]', { id: item.environment.id })),
-			icon: InspectIcon
+			icon: ViewDetailsIcon
 		});
 
 		if (canPruneInEnvironment(item.environment.id)) {

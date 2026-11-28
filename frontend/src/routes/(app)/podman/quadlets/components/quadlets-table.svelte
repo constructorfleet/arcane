@@ -8,10 +8,12 @@
 	import { environmentColumns } from '#lib/components/arcane-table/environment-column.js';
 	import type { ColumnSpec, MobileFieldVisibility } from '#lib/components/arcane-table/index.js';
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
+	import ResourceNameLink from '#lib/components/arcane-table/resource-name-link.svelte';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
+	import TableIdentityCell from '#lib/components/arcane-table/table-identity-cell.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
-	import { FileTextIcon, TrashIcon } from '#lib/icons/index.js';
+	import { FileTextIcon, TrashIcon, OverviewIcon, LogsIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
@@ -76,17 +78,20 @@
 </script>
 
 {#snippet NameCell({ item }: { item: QuadletRow })}
-	<div class="flex items-center gap-2">
-		<a
-			class="font-medium hover:underline"
-			href={resolve(`/(app)/podman/quadlets/[name]?env=${encodeURIComponent(item.environmentId)}`, {
-				name: encodeURIComponent(item.name)
-			})}>{item.name}</a
-		>
-		{#if item.template}
-			<Badge variant="gray" size="sm">{m.podman_quadlet_template()}</Badge>
-		{/if}
-	</div>
+	<TableIdentityCell icon={FileTextIcon}>
+		<div class="flex items-center gap-2">
+			<ResourceNameLink
+				hitArea="cell"
+				class="font-medium hover:underline"
+				href={resolve(`/(app)/podman/quadlets/[name]?env=${encodeURIComponent(item.environmentId)}`, {
+					name: encodeURIComponent(item.name)
+				})}>{item.name}</ResourceNameLink
+			>
+			{#if item.template}
+				<Badge variant="gray" size="sm">{m.podman_quadlet_template()}</Badge>
+			{/if}
+		</div>
+	</TableIdentityCell>
 {/snippet}
 
 {#snippet TypeCell({ item }: { item: QuadletRow })}
@@ -151,10 +156,10 @@
 				name: encodeURIComponent(item.name)
 			})}
 			tabs={[
-				{ value: 'overview', label: m.common_overview() },
+				{ value: 'overview', label: m.common_overview(), icon: OverviewIcon },
 				{ value: 'files', label: m.podman_quadlet_files() },
 				{ value: 'containers', label: m.containers(), related: true },
-				{ value: 'logs', label: m.common_logs(), visible: hasPermission('containers:logs', item.environmentId) }
+				{ value: 'logs', label: m.common_logs(), icon: LogsIcon, visible: hasPermission('containers:logs', item.environmentId) }
 			]}
 		/>
 
@@ -189,6 +194,7 @@
 {/snippet}
 
 <ArcaneTable
+	contract="quadlets"
 	persistKey="arcane-podman-quadlets-table"
 	items={rows}
 	bind:requestOptions

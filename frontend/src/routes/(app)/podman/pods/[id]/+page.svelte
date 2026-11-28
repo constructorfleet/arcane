@@ -14,12 +14,12 @@
 	import {
 		AlertIcon,
 		ContainersIcon,
-		InfoIcon,
 		InspectIcon,
 		LayoutListIcon,
 		NetworksIcon,
-		StatsIcon,
-		CpuIcon
+		CpuIcon,
+		OverviewIcon,
+		MetricsIcon
 	} from '#lib/icons/index.js';
 	import TabbedPageLayout from '#lib/layouts/tabbed-page-layout.svelte';
 	import { m } from '#lib/paraglide/messages.js';
@@ -97,11 +97,11 @@
 
 	const urlTab = useUrlTab({
 		tabs: () => [
-			{ value: 'overview', label: m.common_overview(), icon: InfoIcon },
+			{ value: 'overview', label: m.common_overview(), icon: OverviewIcon },
 			{ value: 'containers', label: m.containers(), icon: ContainersIcon },
 			{ value: 'network', label: m.resource_networks_cap(), icon: NetworksIcon },
 			{ value: 'resources', label: m.common_resources(), icon: CpuIcon },
-			{ value: 'stats', label: m.containers_nav_metrics(), icon: StatsIcon },
+			{ value: 'stats', label: m.containers_nav_metrics(), icon: MetricsIcon },
 			{ value: 'processes', label: m.containers_processes_title(), icon: LayoutListIcon },
 			{ value: 'inspect', label: m.common_inspect(), icon: InspectIcon }
 		],

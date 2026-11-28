@@ -4,10 +4,12 @@
 	import { slide } from 'svelte/transition';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
+	import TableIdentityCell from '#lib/components/arcane-table/table-identity-cell.svelte';
 	import SearchInput from '#lib/components/form/search-input.svelte';
 	import * as Alert from '#lib/components/ui/alert/index.js';
+	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
-	import { ArrowRightIcon } from '#lib/icons/index.js';
+	import { ArrowRightIcon, CodeIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { diagnosticsService } from '#lib/services/diagnostics-service.js';
 	import type { GoroutineGroup, GoroutineProfile } from '#lib/types/system.js';
@@ -20,6 +22,7 @@
 	let error = $state<string | null>(null);
 	let query = $state('');
 	const expanded = new SvelteSet<string>();
+	const panelId = $props.id();
 
 	// The backend groups by identical stack, so the frames identify a group across refreshes.
 	const groups = $derived(
@@ -91,7 +94,7 @@
 		<p class="py-8 text-sm text-muted-foreground">{m.common_loading()}</p>
 	{:else if filtered.length}
 		<div class="overflow-x-auto">
-			<Table.Root>
+			<Table.Root contract="diagnostic-goroutines">
 				<Table.Header>
 					<Table.Row variant="static">
 						<Table.Head variant="expander"></Table.Head>
@@ -100,22 +103,38 @@
 					</Table.Row>
 				</Table.Header>
 				<Table.Body>
-					{#each filtered as { key, group } (key)}
+					{#each filtered as { key, group }, groupIndex (key)}
 						{@const open = expanded.has(key)}
-						<Table.Row data-expanded={open ? true : undefined} onclick={() => toggle(key)}>
+						{@const detailsId = `${panelId}-${groupIndex}`}
+						<Table.Row class="cursor-pointer" data-expanded={open ? true : undefined} onclick={() => toggle(key)}>
 							<Table.Cell variant="expander">
-								<ArrowRightIcon
-									class={cn('size-4 text-muted-foreground transition-transform duration-200', open && 'rotate-90')}
-									aria-hidden="true"
-								/>
+								<Button
+									variant="ghost"
+									size="icon"
+									aria-label={open ? m.table_collapse_row() : m.table_expand_row()}
+									aria-expanded={open}
+									aria-controls={open ? detailsId : undefined}
+									onclick={(event) => {
+										event.stopPropagation();
+										toggle(key);
+									}}
+									><ArrowRightIcon
+										class={cn('size-4 text-muted-foreground transition-transform duration-200', open && 'rotate-90')}
+										aria-hidden="true"
+									/></Button
+								>
 							</Table.Cell>
 							<Table.Cell><span class="font-semibold tabular-nums">{group.count}</span></Table.Cell>
-							<Table.Cell><span class="font-mono text-xs break-all">{group.label}</span></Table.Cell>
+							<Table.Cell data-column-id="label"
+								><TableIdentityCell icon={CodeIcon} kind="goroutine"
+									><span class="font-mono text-xs break-all">{group.label}</span></TableIdentityCell
+								></Table.Cell
+							>
 						</Table.Row>
 						{#if open}
 							<Table.Row variant="detail">
 								<Table.Cell colspan={3} variant="flush">
-									<ol transition:slide={{ duration: 200 }} class="space-y-1.5 px-6 py-4 font-mono text-2xs">
+									<ol id={detailsId} transition:slide={{ duration: 200 }} class="space-y-1.5 px-6 py-4 font-mono text-2xs">
 										{#each group.frames as frame, index (`${index}:${frame.file}:${frame.line}`)}
 											<li>
 												<div class="break-all">{frame.function}</div>

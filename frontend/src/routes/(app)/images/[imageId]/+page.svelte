@@ -24,7 +24,9 @@
 		LayersIcon,
 		ShieldCheckIcon,
 		InspectIcon,
-		FileTextIcon
+		FileTextIcon,
+		ServicesIcon,
+		OverviewIcon
 	} from '#lib/icons/index.js';
 	import TabbedPageLayout from '#lib/layouts/tabbed-page-layout.svelte';
 	import { m } from '#lib/paraglide/messages.js';
@@ -64,9 +66,9 @@
 
 	const urlTab = useUrlTab({
 		tabs: () => [
-			{ value: 'overview', label: m.common_overview(), icon: ImagesIcon },
+			{ value: 'overview', label: m.common_overview(), icon: OverviewIcon },
 			{ value: 'containers', label: m.containers(), icon: ContainersIcon },
-			{ value: 'services', label: m.services(), icon: LayersIcon },
+			{ value: 'services', label: m.services(), icon: ServicesIcon },
 			{ value: 'history', label: m.images_history_title(), icon: LayersIcon },
 			{ value: 'attestations', label: m.images_attestations_title(), icon: InspectIcon },
 			{ value: 'hardened', label: m.docker_hardened_image(), icon: ShieldCheckIcon, visible: !!image?.hardened },

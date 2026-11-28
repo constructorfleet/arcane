@@ -6,7 +6,15 @@
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import { useUrlTab } from '#lib/hooks/use-url-tab.svelte.js';
-	import { AgentConnectionIcon, ContainersIcon, CpuIcon, LayersIcon, UsersIcon, JobsIcon } from '#lib/icons/index.js';
+	import {
+		AgentConnectionIcon,
+		ContainersIcon,
+		CpuIcon,
+		LayersIcon,
+		NodesIcon,
+		TasksIcon,
+		OverviewIcon
+	} from '#lib/icons/index.js';
 	import TabbedPageLayout from '#lib/layouts/tabbed-page-layout.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
@@ -36,8 +44,8 @@
 			readableEnvironments('system:read', agentId).length > 0
 	);
 	const tabItems = $derived([
-		{ value: 'overview', label: m.common_overview(), icon: UsersIcon },
-		{ value: 'tasks', label: m.tasks(), icon: JobsIcon },
+		{ value: 'overview', label: m.common_overview(), icon: OverviewIcon },
+		{ value: 'tasks', label: m.tasks(), icon: TasksIcon },
 		{ value: 'host', label: m.swarm_node_hardware_host(), icon: CpuIcon },
 		{ value: 'docker', label: m.engine(), icon: ContainersIcon },
 		{ value: 'resources', label: m.swarm_node_local_resources_tab(), icon: LayersIcon },
@@ -66,7 +74,7 @@
 >
 	{#snippet headerInfo()}
 		<div class="flex min-h-9 items-center gap-2">
-			<UsersIcon class="size-5 shrink-0 text-primary" />
+			<NodesIcon class="size-5 shrink-0 text-primary" />
 			<h1 class="shrink-0 font-semibold">{node.hostname}</h1>
 		</div>
 	{/snippet}

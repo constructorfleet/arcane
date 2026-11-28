@@ -9,7 +9,7 @@
 	import * as Card from '#lib/components/ui/card/index.js';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import { useUrlTab } from '#lib/hooks/use-url-tab.svelte.js';
-	import { InspectIcon, LayersIcon } from '#lib/icons/index.js';
+	import { ServicesIcon, OverviewIcon } from '#lib/icons/index.js';
 	import TabbedPageLayout from '#lib/layouts/tabbed-page-layout.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import { swarmService } from '#lib/services/swarm-service.js';
@@ -28,8 +28,8 @@
 	const canListServices = $derived(hasPermission('swarm-services:list', environmentId));
 	const tabs = useUrlTab({
 		tabs: () => [
-			{ value: 'overview', label: m.common_overview(), icon: InspectIcon },
-			{ value: 'services', label: m.services(), icon: LayersIcon, visible: canListServices }
+			{ value: 'overview', label: m.common_overview(), icon: OverviewIcon },
+			{ value: 'services', label: m.services(), icon: ServicesIcon, visible: canListServices }
 		],
 		defaultTab: () => 'overview',
 		history: true

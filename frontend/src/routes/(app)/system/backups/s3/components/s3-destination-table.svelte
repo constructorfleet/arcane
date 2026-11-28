@@ -8,9 +8,10 @@
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
 	import type { ColumnSpec, MobileFieldVisibility } from '#lib/components/arcane-table/index.js';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
+	import TableIdentityCell from '#lib/components/arcane-table/table-identity-cell.svelte';
 	import IfPermitted from '#lib/components/if-permitted.svelte';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
-	import { EditIcon, AgentIcon, ClockIcon, GlobeIcon, TestIcon } from '#lib/icons/index.js';
+	import { EditIcon, CloudStorageIcon, ClockIcon, GlobeIcon, TestIcon } from '#lib/icons/index.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { s3DestinationService } from '#lib/services/s3-destination-service.js';
 	import type { S3Destination } from '#lib/types/backup.js';
@@ -128,7 +129,9 @@
 </script>
 
 {#snippet NameCell({ item }: { item: S3Destination })}
-	<span class="font-medium">{item.name}</span>
+	<TableIdentityCell icon={CloudStorageIcon}>
+		<span class="font-medium">{item.name}</span>
+	</TableIdentityCell>
 {/snippet}
 
 {#snippet EndpointCell({ item }: { item: S3Destination })}
@@ -168,13 +171,13 @@
 {#snippet MobileCard({ item, mobileFieldVisibility }: { item: S3Destination; mobileFieldVisibility: MobileFieldVisibility })}
 	<UniversalMobileCard
 		{item}
-		icon={{ component: AgentIcon, variant: 'blue' }}
+		icon={{ component: CloudStorageIcon, variant: 'blue' }}
 		title={(item) => item.name}
 		fields={[
 			{
 				label: m.backups_s3_bucket_label(),
 				getValue: (item) => item.bucket,
-				icon: AgentIcon,
+				icon: CloudStorageIcon,
 				iconVariant: 'gray',
 				show: mobileFieldVisibility['bucket'] ?? true
 			},
@@ -195,7 +198,7 @@
 			{
 				label: m.backups_s3_prefix_label(),
 				getValue: (item) => item.prefix || '-',
-				icon: AgentIcon,
+				icon: CloudStorageIcon,
 				iconVariant: 'gray',
 				show: mobileFieldVisibility['prefix'] ?? false
 			}
@@ -210,6 +213,7 @@
 {/snippet}
 
 <ArcaneTable
+	contract="backup-destinations"
 	{emptyState}
 	persistKey="arcane-s3-destinations-table"
 	items={destinations}

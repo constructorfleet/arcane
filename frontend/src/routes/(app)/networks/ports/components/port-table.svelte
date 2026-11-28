@@ -5,6 +5,8 @@
 	import { environmentColumns } from '#lib/components/arcane-table/environment-column.js';
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
 	import type { ColumnSpec, MobileFieldVisibility } from '#lib/components/arcane-table/index.js';
+	import ResourceNameLink from '#lib/components/arcane-table/resource-name-link.svelte';
+	import TableIdentityCell from '#lib/components/arcane-table/table-identity-cell.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { ContainersIcon, ConnectionIcon, GlobeIcon, HashIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
@@ -83,14 +85,17 @@
 {/snippet}
 
 {#snippet ContainerCell({ item }: { item: PortRow })}
-	<a
-		class="font-medium hover:underline"
-		href={resolve(`/(app)/containers/[containerId]?env=${encodeURIComponent(item.environmentId)}`, {
-			containerId: item.containerId
-		})}
-	>
-		{item.containerName}
-	</a>
+	<TableIdentityCell icon={ContainersIcon}>
+		<ResourceNameLink
+			hitArea="cell"
+			class="font-medium hover:underline"
+			href={resolve(`/(app)/containers/[containerId]?env=${encodeURIComponent(item.environmentId)}`, {
+				containerId: item.containerId
+			})}
+		>
+			{item.containerName}
+		</ResourceNameLink>
+	</TableIdentityCell>
 {/snippet}
 
 {#snippet HostIpCell({ item }: { item: PortRow })}
@@ -107,7 +112,7 @@
 	<UniversalMobileCard
 		{item}
 		icon={(item: PortMapping) => ({
-			component: item.isPublished ? ConnectionIcon : HashIcon,
+			component: ContainersIcon,
 			variant: item.isPublished ? 'blue' : 'gray'
 		})}
 		title={(item: PortMapping) => mappingTitle(item)}
@@ -161,6 +166,7 @@
 {/snippet}
 
 <ArcaneTable
+	contract="published-ports"
 	persistKey="arcane-ports-table"
 	items={ports}
 	bind:requestOptions

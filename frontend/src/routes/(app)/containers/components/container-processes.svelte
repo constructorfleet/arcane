@@ -2,12 +2,13 @@
 	import { createQuery } from '@tanstack/svelte-query';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
+	import TableIdentityCell from '#lib/components/arcane-table/table-identity-cell.svelte';
 	import EmptyState from '#lib/components/states/empty-state.svelte';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import Spinner from '#lib/components/ui/spinner/spinner.svelte';
 	import * as Table from '#lib/components/ui/table/index.js';
 	import MonoCell from '#lib/components/vulnerability/mono-cell.svelte';
-	import { LayoutListIcon } from '#lib/icons/index.js';
+	import { LayoutListIcon, TerminalIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { containerService } from '#lib/services/container-service.js';
@@ -72,7 +73,7 @@
 		<EmptyState icon={LayoutListIcon} title={m.containers_processes_empty()} />
 	{:else}
 		<div class="overflow-x-auto rounded-b-lg">
-			<Table.Root aria-label={m.containers_processes_title()}>
+			<Table.Root contract="container-processes" aria-label={m.containers_processes_title()}>
 				<Table.Header>
 					<Table.Row>
 						{#each withOccurrenceKeys(titles) as title (title.key)}
@@ -83,8 +84,15 @@
 				<Table.Body>
 					{#each processes as cells (pidIndex >= 0 ? cells[pidIndex] : cells)}
 						<Table.Row>
-							{#each withOccurrenceKeys(cells) as cell (cell.key)}
-								<Table.Cell><MonoCell value={cell.value} /></Table.Cell>
+							{#each withOccurrenceKeys(cells) as cell, index (cell.key)}
+								{#if index === pidIndex || (pidIndex < 0 && index === 0)}
+									<Table.Cell data-column-id="pid"
+										><TableIdentityCell icon={TerminalIcon} kind="process"><MonoCell value={cell.value} /></TableIdentityCell
+										></Table.Cell
+									>
+								{:else}
+									<Table.Cell><MonoCell value={cell.value} /></Table.Cell>
+								{/if}
 							{/each}
 						</Table.Row>
 					{/each}

@@ -5,6 +5,7 @@
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import RelatedResourceTable from '#lib/components/resource-detail/related-resource-table.svelte';
 	import * as Card from '#lib/components/ui/card/index.js';
+	import { VolumesIcon, LocalFolderComputerIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { containerService } from '#lib/services/container-service.js';
 	import { swarmService } from '#lib/services/swarm-service.js';
@@ -131,6 +132,7 @@
 <Card.Root
 	><Card.Header><Card.Title>{m.resource_volumes_cap()}</Card.Title></Card.Header><Card.Content>
 		<RelatedResourceTable
+			icon={VolumesIcon}
 			persistKey="arcane-swarm-service-storage-table"
 			columns={[
 				m.common_type(),
@@ -148,6 +150,7 @@
 	<Card.Root
 		><Card.Header><Card.Title>{m.common_mounts()}</Card.Title></Card.Header><Card.Content>
 			<RelatedResourceTable
+				icon={LocalFolderComputerIcon}
 				persistKey="arcane-swarm-service-nonvolume-mounts"
 				columns={[
 					m.common_type(),

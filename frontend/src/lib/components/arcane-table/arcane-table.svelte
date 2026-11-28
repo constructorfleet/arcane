@@ -55,10 +55,12 @@
 		restoreTableRequestOptions,
 		toFilterMap
 	} from './arcane-table.utils';
+	import { tableContracts, type TableContractId } from './table-contracts.js';
 	import TableEmpty from './table-empty.svelte';
 	import { arcaneTableFeatures, type ArcaneColumnDef, type ArcaneRow, type ArcaneTable } from './table-features';
 
 	let {
+		contract,
 		items,
 		requestOptions = $bindable(),
 		withoutSearch = $bindable(),
@@ -98,6 +100,7 @@
 		expandedRowContent,
 		emptyState
 	}: {
+		contract: TableContractId;
 		items: Paginated<TData> & { failedEnvironments?: EnvironmentFailure[]; excludedEnvironments?: EnvironmentRef[] };
 		requestOptions: SearchPaginationSortRequest;
 		withoutSearch?: boolean;
@@ -820,7 +823,12 @@
 {#if customTableView}
 	{@render customTableView({ table, renderPagination: PaginationSnippet, mobileFieldsForOptions, onToggleMobileField })}
 {:else}
-	<div {@attach mobilePageScroll ? undefined : fitToViewport} class={shellClass}>
+	<div
+		{@attach mobilePageScroll ? undefined : fitToViewport}
+		class={shellClass}
+		data-table-contract={contract}
+		data-table-kind={tableContracts[contract].kind}
+	>
 		{#if !withoutSearch}
 			<div class={toolbarWrapClass}>
 				<DataTableToolbar
@@ -934,6 +942,7 @@
 				class="isolate h-full min-h-0 flex-1 overflow-auto"
 			>
 				<ArcaneTableDesktopView
+					{contract}
 					{rowIndex}
 					{table}
 					{selectedIdSet}

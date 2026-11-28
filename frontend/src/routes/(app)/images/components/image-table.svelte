@@ -12,6 +12,7 @@
 	import type { ColumnSpec, MobileFieldVisibility, BulkAction } from '#lib/components/arcane-table/index.js';
 	import ResourceNameLink from '#lib/components/arcane-table/resource-name-link.svelte';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
+	import TableIdentityCell from '#lib/components/arcane-table/table-identity-cell.svelte';
 	import { HardenedImageBadge } from '#lib/components/badges/index.js';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import ImageReleaseNotesDialog from '#lib/components/dialogs/image-release-notes-dialog.svelte';
@@ -37,7 +38,9 @@
 		RefreshIcon,
 		UploadIcon,
 		FileTextIcon,
-		LayersIcon
+		LayersIcon,
+		ServicesIcon,
+		OverviewIcon
 	} from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
@@ -381,12 +384,13 @@
 	<div class="flex min-w-max flex-col items-start gap-1">
 		{#if item.repo && item.repo !== '<none>'}
 			<ResourceNameLink class="w-full max-w-full flex-nowrap whitespace-nowrap" href={imageHref(item)} hitArea="cell"
-				><ImagesIcon data-resource-icon="image" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span
-					class="whitespace-nowrap">{item.repo}</span
+				><TableIdentityCell icon={ImagesIcon} kind="image"><span class="whitespace-nowrap">{item.repo}</span></TableIdentityCell
 				></ResourceNameLink
 			>
 		{:else}
-			<span class="text-muted-foreground italic">{m.images_untagged()}</span>
+			<TableIdentityCell icon={ImagesIcon} kind="image"
+				><span class="text-muted-foreground italic">{m.images_untagged()}</span></TableIdentityCell
+			>
 		{/if}
 		{#if item.hardened}
 			<HardenedImageBadge info={item.hardened} />
@@ -692,7 +696,7 @@
 		href={imageHref(item)}
 		details={releaseTag && hasPermission('image-updates:read', envId) ? releaseNotes : undefined}
 		tabs={[
-			{ value: 'overview', label: m.common_overview(), visible: hasPermission('images:read', envId) },
+			{ value: 'overview', label: m.common_overview(), icon: OverviewIcon, visible: hasPermission('images:read', envId) },
 			{
 				value: 'containers',
 				label: m.containers(),
@@ -700,7 +704,7 @@
 				related: true,
 				visible: hasPermission('images:read', envId)
 			},
-			{ value: 'services', label: m.services(), icon: LayersIcon, related: true, visible: hasPermission('images:read', envId) },
+			{ value: 'services', label: m.services(), icon: ServicesIcon, related: true, visible: hasPermission('images:read', envId) },
 			{ value: 'history', label: m.images_history_title(), icon: LayersIcon, visible: hasPermission('images:read', envId) },
 			{
 				value: 'attestations',
@@ -820,6 +824,7 @@
 {/snippet}
 
 <ArcaneTable
+	contract="images"
 	persistKey={repositoryLibrary ? 'arcane-image-table' : 'arcane-image-agent-scoped-table'}
 	selectionDisabled={repositoryLibrary}
 	items={images}

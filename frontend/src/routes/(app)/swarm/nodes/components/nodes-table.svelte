@@ -9,12 +9,12 @@
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
 	import ResourceNameLink from '#lib/components/arcane-table/resource-name-link.svelte';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
+	import TableIdentityCell from '#lib/components/arcane-table/table-identity-cell.svelte';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import {
-		UsersIcon,
-		EnvironmentsIcon,
+		NodesIcon,
 		ArrowUpIcon,
 		ArrowDownIcon,
 		StopIcon,
@@ -23,9 +23,10 @@
 		NetworksIcon,
 		ContainersIcon,
 		VolumesIcon,
-		JobsIcon,
+		TasksIcon,
 		TrashIcon,
-		AgentConnectionIcon
+		AgentConnectionIcon,
+		OverviewIcon
 	} from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
@@ -355,19 +356,12 @@
 				: item.status === 'unknown'
 					? 'text-warning'
 					: 'text-muted-foreground'}
-	{#if href}<ResourceNameLink {href} hitArea="cell" class="w-full truncate"
-			>{@render NodeIcon({ iconClass })}<span class="truncate">{item.hostname}</span></ResourceNameLink
-		>{:else}<div class="flex min-w-0 items-center gap-2">
-			<EnvironmentsIcon data-resource-icon="node" class="size-4 shrink-0 {iconClass}" aria-hidden="true" />
-			<span class="truncate">{item.hostname}</span>
-		</div>{/if}
+	<TableIdentityCell icon={NodesIcon} kind="node" {iconClass}>
+		{#if href}<ResourceNameLink {href} hitArea="cell" class="w-full truncate"
+				><span class="truncate">{item.hostname}</span></ResourceNameLink
+			>{:else}<span class="truncate">{item.hostname}</span>{/if}
+	</TableIdentityCell>
 {/snippet}
-
-{#snippet NodeIcon({ iconClass }: { iconClass: string })}<EnvironmentsIcon
-		data-resource-icon="node"
-		class="size-4 shrink-0 {iconClass}"
-		aria-hidden="true"
-	/>{/snippet}
 
 {#snippet RunningTasksCell({ value }: { value: unknown })}{typeof value === 'number' ? value : m.unavailable()}{/snippet}
 
@@ -411,7 +405,7 @@
 	<UniversalMobileCard
 		{item}
 		icon={() => ({
-			component: UsersIcon,
+			component: NodesIcon,
 			variant: item.role === 'manager' ? 'purple' : 'blue'
 		})}
 		title={(item: NodeRow) => item.hostname}
@@ -434,14 +428,14 @@
 				getValue: (item: NodeRow) => item,
 				type: 'component',
 				component: MobileRole,
-				icon: EnvironmentsIcon,
+				icon: NodesIcon,
 				iconVariant: 'gray' as const,
 				show: mobileFieldVisibility['role'] ?? true
 			},
 			{
 				label: m.scheduling(),
 				getValue: (item: NodeRow) => capitalizeFirstLetter(item.availability),
-				icon: EnvironmentsIcon,
+				icon: NodesIcon,
 				iconVariant: 'gray' as const,
 				show: mobileFieldVisibility['availability'] ?? true
 			},
@@ -464,11 +458,11 @@
 			<DetailLinksMenu
 				href={detailsHref}
 				tabs={[
-					{ value: 'overview', label: m.common_overview() },
-					{ value: 'host', label: m.swarm_node_hardware_host(), icon: EnvironmentsIcon },
+					{ value: 'overview', label: m.common_overview(), icon: OverviewIcon },
+					{ value: 'host', label: m.swarm_node_hardware_host(), icon: NodesIcon },
 					{ value: 'docker', label: m.engine(), icon: ContainersIcon },
 					{ value: 'agent', label: m.agent(), icon: AgentConnectionIcon },
-					{ value: 'tasks', label: m.tasks(), icon: JobsIcon, related: true },
+					{ value: 'tasks', label: m.tasks(), icon: TasksIcon, related: true },
 					...nodeResourceViews.map((view) => ({
 						value: view.id,
 						label: view.label,
@@ -521,6 +515,7 @@
 {/snippet}
 
 <ArcaneTable
+	contract="nodes"
 	persistKey="arcane-swarm-nodes-table"
 	items={nodes}
 	bind:requestOptions

@@ -16,7 +16,7 @@
 	import * as Select from '#lib/components/ui/select/index.js';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import { useUrlTab } from '#lib/hooks/use-url-tab.svelte.js';
-	import { AlertIcon, CodeIcon, ContainersIcon, FileTextIcon, InfoIcon } from '#lib/icons/index.js';
+	import { AlertIcon, CodeIcon, ContainersIcon, InfoIcon, OverviewIcon, LogsIcon } from '#lib/icons/index.js';
 	import TabbedPageLayout from '#lib/layouts/tabbed-page-layout.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
@@ -76,10 +76,10 @@
 
 	const urlTab = useUrlTab({
 		tabs: () => [
-			{ value: 'overview', label: m.common_overview(), icon: InfoIcon },
+			{ value: 'overview', label: m.common_overview(), icon: OverviewIcon },
 			{ value: 'files', label: m.podman_quadlet_files(), icon: CodeIcon },
 			{ value: 'containers', label: m.containers(), icon: ContainersIcon },
-			{ value: 'logs', label: m.common_logs(), icon: FileTextIcon, visible: canViewLogs && containers.length > 0 }
+			{ value: 'logs', label: m.common_logs(), icon: LogsIcon, visible: canViewLogs && containers.length > 0 }
 		],
 		defaultTab: () => 'overview'
 	});

@@ -11,23 +11,27 @@
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
 	import ResourceNameLink from '#lib/components/arcane-table/resource-name-link.svelte';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
+	import TableIdentityCell from '#lib/components/arcane-table/table-identity-cell.svelte';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import IfPermitted from '#lib/components/if-permitted.svelte';
 	import { confirmForceUpdateService } from '#lib/components/swarm/force-update-service.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import {
-		ContainersIcon,
+		ServicesIcon,
 		GlobeIcon,
 		TrashIcon,
 		NetworksIcon,
-		SettingsIcon,
-		FileTextIcon,
 		RestartIcon,
 		EditIcon,
 		VolumesIcon,
-		LayersIcon,
-		UpdateIcon
+		StacksIcon,
+		TasksIcon,
+		ConfigsIcon,
+		SecretsIcon,
+		OverviewIcon,
+		LogsIcon,
+		ConfigurationIcon
 	} from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { swarmService } from '#lib/services/swarm-service.js';
@@ -163,13 +167,14 @@
 		hitArea="cell"
 		title={item.name}
 	>
-		<UpdateIcon
-			data-resource-icon="service"
-			class="size-4 shrink-0 {healthy ? 'text-success' : degraded ? 'text-destructive' : 'text-muted-foreground'}"
-			aria-hidden="true"
-		/>
-		<span class="truncate">{getShortName(item.name, item.stackName)}</span>
-	</ResourceNameLink>
+		<TableIdentityCell
+			icon={ServicesIcon}
+			kind="service"
+			iconClass={healthy ? 'text-success' : degraded ? 'text-destructive' : 'text-muted-foreground'}
+		>
+			<span class="truncate">{getShortName(item.name, item.stackName)}</span>
+		</TableIdentityCell></ResourceNameLink
+	>
 {/snippet}
 
 {#snippet ModeCell({ value }: { value: unknown })}
@@ -180,13 +185,14 @@
 
 {#snippet StackCell({ item }: { item: ServiceRow })}
 	{#if item.stackName && hasPermission('swarm-stacks:read', item.environmentId)}
-		<a
+		<ResourceNameLink
+			hitArea="cell"
 			class="block max-w-40 truncate text-sm text-primary-text hover:underline"
 			title={item.stackName}
 			href={resourceTableHref(
 				environmentHref(resolve('/(app)/swarm/stacks/[name]', { name: item.stackName }), item.environmentId),
 				requestOptions.pagination?.page
-			)}>{item.stackName}</a
+			)}>{item.stackName}</ResourceNameLink
 		>
 	{:else}
 		<span class="block max-w-40 truncate text-sm text-muted-foreground" title={item.stackName}
@@ -252,10 +258,15 @@
 	<UniversalMobileCard
 		{item}
 		icon={() => ({
-			component: ContainersIcon,
+			component: ServicesIcon,
 			variant: modeIconVariant(item.mode)
 		})}
 		title={(item: ServiceRow) => getShortName(item.name, item.stackName)}
+		href={(item: ServiceRow) =>
+			resourceTableHref(
+				environmentHref(resolve('/(app)/swarm/services/[serviceId]', { serviceId: item.id }), item.environmentId),
+				requestOptions.pagination?.page
+			)}
 		badges={[
 			(item: ServiceRow) =>
 				(mobileFieldVisibility['mode'] ?? true)
@@ -304,35 +315,35 @@
 					requestOptions.pagination?.page
 				)}
 				tabs={[
-					{ value: 'overview', label: m.common_overview() },
-					{ value: 'config', label: m.common_configuration(), icon: SettingsIcon },
+					{ value: 'overview', label: m.common_overview(), icon: OverviewIcon },
+					{ value: 'config', label: m.common_configuration(), icon: ConfigurationIcon },
 					{
 						value: 'logs',
 						label: m.common_logs(),
-						icon: FileTextIcon,
+						icon: LogsIcon,
 						visible: hasPermission('swarm-services:logs', item.environmentId)
 					},
-					{ value: 'tasks', label: m.tasks(), icon: ContainersIcon, related: true },
+					{ value: 'tasks', label: m.tasks(), icon: TasksIcon, related: true },
 					{ value: 'network', label: m.resource_networks_cap(), icon: NetworksIcon, related: true },
 					{ value: 'storage', label: m.resource_volumes_cap(), icon: VolumesIcon, related: true },
 					{
 						value: 'secrets',
 						label: m.swarm_secrets_title(),
-						icon: FileTextIcon,
+						icon: SecretsIcon,
 						related: true,
 						visible: hasPermission('swarm-secrets:list', item.environmentId)
 					},
 					{
 						value: 'configs',
 						label: m.swarm_configs_title(),
-						icon: FileTextIcon,
+						icon: ConfigsIcon,
 						related: true,
 						visible: hasPermission('swarm-configs:list', item.environmentId)
 					},
 					{
 						value: 'owner-stack',
 						label: m.swarm_stack(),
-						icon: LayersIcon,
+						icon: StacksIcon,
 						related: true,
 						visible: !!item.stackName && hasPermission('swarm-stacks:read', item.environmentId),
 						href: resourceTableHref(
@@ -355,7 +366,7 @@
 				</DropdownMenu.Item>
 				{#if isSwarmServiceModeScalable(item.mode)}
 					<DropdownMenu.Item onclick={() => openService(item, 'scale')}>
-						<LayersIcon class="size-4" />
+						<ServicesIcon class="size-4" />
 						{m.swarm_service_scale()}
 					</DropdownMenu.Item>
 				{/if}
@@ -384,6 +395,7 @@
 {/snippet}
 
 <ArcaneTable
+	contract="services"
 	{persistKey}
 	items={services}
 	bind:requestOptions

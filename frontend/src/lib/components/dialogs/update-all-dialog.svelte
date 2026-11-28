@@ -4,11 +4,13 @@
 	import type { Attachment } from 'svelte/attachments';
 	import { slide } from 'svelte/transition';
 
+	import TableIdentityCell from '#lib/components/arcane-table/table-identity-cell.svelte';
 	import ReleaseNotes from '#lib/components/release-notes.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import Spinner from '#lib/components/ui/spinner/spinner.svelte';
-	import { SuccessIcon, AlertIcon, ArrowRightIcon, ExternalLinkIcon } from '#lib/icons/index.js';
+	import * as Table from '#lib/components/ui/table/index.js';
+	import { SuccessIcon, AlertIcon, ArrowRightIcon, ExternalLinkIcon, NodesIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { APIError } from '#lib/services/api-service.js';
@@ -398,36 +400,36 @@
 					</button>
 					{#if planOpen}
 						<div class="max-h-56 overflow-y-auto px-6 pb-1" transition:slide={{ duration: 200 }}>
-							<table class="w-full text-sm">
-								<thead>
-									<tr class="text-left text-xs text-muted-foreground">
-										<th class="pb-2 font-normal">{m.swarm_node()}</th>
-										<th class="pb-2 text-right font-normal">{m.common_version()}</th>
-									</tr>
-								</thead>
-								<tbody>
+							<Table.Root contract="agent-update-plan" class="w-full">
+								<Table.Header>
+									<Table.Row class="text-left">
+										<Table.Head>{m.swarm_node()}</Table.Head>
+										<Table.Head class="text-right">{m.common_version()}</Table.Head>
+									</Table.Row>
+								</Table.Header>
+								<Table.Body>
 									{#each planEnvironments as { env, version } (env.id)}
-										<tr class="border-t border-border/50">
-											<td class="py-2.5">
-												<span class="flex items-center gap-1.5">
+										<Table.Row>
+											<Table.Cell data-column-id="name">
+												<TableIdentityCell icon={NodesIcon} kind="node">
 													<span class="truncate">{env.name}</span>
 													{#if env.id === MANAGER_ENVIRONMENT_ID}
 														<span class="shrink-0 rounded-xl border px-1 text-3xs text-muted-foreground">{m.manager()}</span>
 													{/if}
-												</span>
-											</td>
-											<td class="py-2.5 text-right text-xs text-muted-foreground tabular-nums">
+												</TableIdentityCell>
+											</Table.Cell>
+											<Table.Cell class="text-right">
 												{version.displayVersion || version.currentVersion || version.currentTag}
 												{#if version.newestVersion}
 													→ {version.newestVersion}
 												{:else if version.newestDigest}
 													· {(version.currentDigest ?? '').slice(0, 19)} → {version.newestDigest.slice(0, 19)}
 												{/if}
-											</td>
-										</tr>
+											</Table.Cell>
+										</Table.Row>
 									{/each}
-								</tbody>
-							</table>
+								</Table.Body>
+							</Table.Root>
 						</div>
 					{/if}
 				</div>

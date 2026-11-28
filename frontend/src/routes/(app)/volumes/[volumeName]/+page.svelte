@@ -30,7 +30,7 @@
 	import { useEnvironmentSettings } from '#lib/hooks/use-environment-settings.svelte.js';
 	import { useUrlTab } from '#lib/hooks/use-url-tab.svelte.js';
 	import { useWorkspaceFolders } from '#lib/hooks/use-workspace-folders.svelte.js';
-	import { VolumesIcon, TagIcon, InfoIcon, ContainersIcon, FileTextIcon, AlertIcon } from '#lib/icons/index.js';
+	import { VolumesIcon, TagIcon, InfoIcon, ContainersIcon, FileTextIcon, AlertIcon, OverviewIcon } from '#lib/icons/index.js';
 	import TabbedPageLayout from '#lib/layouts/tabbed-page-layout.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
@@ -103,7 +103,7 @@
 	const createdDate = $derived(volume?.createdAt ? formatDateTimeShort(volume.createdAt) : m.common_unknown());
 
 	const tabItems = $derived([
-		{ value: 'overview', label: m.common_overview() },
+		{ value: 'overview', label: m.common_overview(), icon: OverviewIcon },
 		{ value: 'containers', label: m.containers() },
 		{ value: 'services', label: m.services() },
 		{ value: 'workspace', label: m.workspace() },

@@ -11,9 +11,11 @@
 <script lang="ts">
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
 	import { UniversalMobileCard, type ColumnSpec, type MobileFieldVisibility } from '#lib/components/arcane-table/index.js';
+	import ResourceNameLink from '#lib/components/arcane-table/resource-name-link.svelte';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
+	import TableIdentityCell from '#lib/components/arcane-table/table-identity-cell.svelte';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
-	import { InspectIcon, LayersIcon, ExternalLinkIcon, type IconType } from '#lib/icons/index.js';
+	import { InspectIcon, type IconType, ViewDetailsIcon, RelatedIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PaginationResponse } from '#lib/types/base.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
@@ -24,7 +26,7 @@
 		pagination,
 		requestOptions = $bindable({ pagination: { page: 1, limit: 10 } }),
 		persistKey,
-		icon = LayersIcon,
+		icon,
 		empty = m.resource_related_empty(),
 		loading = false,
 		refreshError,
@@ -35,7 +37,7 @@
 		pagination?: PaginationResponse;
 		requestOptions?: SearchPaginationSortRequest;
 		persistKey?: string;
-		icon?: IconType;
+		icon: IconType;
 		empty?: string;
 		loading?: boolean;
 		refreshError?: unknown;
@@ -77,10 +79,13 @@
 </script>
 
 {#snippet NameCell({ item }: { item: RelatedResourceRow })}
+	{@const ResourceIcon = icon}
 	{#if item.href}
-		<a href={item.href} class="text-primary-text hover:underline">{item.name}</a>
+		<ResourceNameLink href={item.href} hitArea="cell" title={item.name}
+			><TableIdentityCell icon={ResourceIcon}>{item.name}</TableIdentityCell></ResourceNameLink
+		>
 	{:else}
-		{item.name}
+		<div class="inline-flex items-center gap-2"><TableIdentityCell icon={ResourceIcon}>{item.name}</TableIdentityCell></div>
 	{/if}
 {/snippet}
 
@@ -99,12 +104,12 @@
 		]}
 		<RowActionsMenu name={item.name}>
 			{#if item.href}<DropdownMenu.Item
-					>{#snippet child({ props })}<a {...props} href={item.href}><InspectIcon />{m.common_view_details()}</a
+					>{#snippet child({ props })}<a {...props} href={item.href}><ViewDetailsIcon />{m.common_view_details()}</a
 						>{/snippet}</DropdownMenu.Item
 				>{/if}
 			{#if actions.length}
 				<DropdownMenu.Sub
-					><DropdownMenu.SubTrigger><ExternalLinkIcon />{m.related_resources()}</DropdownMenu.SubTrigger><DropdownMenu.SubContent>
+					><DropdownMenu.SubTrigger><RelatedIcon />{m.related_resources()}</DropdownMenu.SubTrigger><DropdownMenu.SubContent>
 						{#each actions as action (action.href ?? action.label)}<DropdownMenu.Item disabled={!action.href}
 								>{#snippet child({ props })}<a {...props} href={action.href}><InspectIcon />{action.label}</a
 									>{/snippet}</DropdownMenu.Item
@@ -132,6 +137,7 @@
 {/snippet}
 
 <ArcaneTable
+	contract="related-resources"
 	{items}
 	{persistKey}
 	bind:requestOptions
