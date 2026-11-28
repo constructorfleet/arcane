@@ -7,6 +7,7 @@
 	import DetailLinksMenu from '#lib/components/arcane-table/detail-links-menu.svelte';
 	import type { ColumnSpec, MobileFieldVisibility } from '#lib/components/arcane-table/index.js';
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
+	import ResourceNameLink from '#lib/components/arcane-table/resource-name-link.svelte';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
@@ -346,12 +347,27 @@
 
 {#snippet HostnameCell({ item }: { item: NodeRow })}
 	{@const href = nodeDetailsHref(item)}
-	{#if href}
-		<a {href} class="font-medium hover:underline">{item.hostname}</a>
-	{:else}
-		{item.hostname}
-	{/if}
+	{@const iconClass =
+		item.status === 'ready'
+			? 'text-success'
+			: item.status === 'down'
+				? 'text-destructive'
+				: item.status === 'unknown'
+					? 'text-warning'
+					: 'text-muted-foreground'}
+	{#if href}<ResourceNameLink {href} hitArea="cell" class="w-full truncate"
+			>{@render NodeIcon({ iconClass })}<span class="truncate">{item.hostname}</span></ResourceNameLink
+		>{:else}<div class="flex min-w-0 items-center gap-2">
+			<EnvironmentsIcon data-resource-icon="node" class="size-4 shrink-0 {iconClass}" aria-hidden="true" />
+			<span class="truncate">{item.hostname}</span>
+		</div>{/if}
 {/snippet}
+
+{#snippet NodeIcon({ iconClass }: { iconClass: string })}<EnvironmentsIcon
+		data-resource-icon="node"
+		class="size-4 shrink-0 {iconClass}"
+		aria-hidden="true"
+	/>{/snippet}
 
 {#snippet RunningTasksCell({ value }: { value: unknown })}{typeof value === 'number' ? value : m.unavailable()}{/snippet}
 

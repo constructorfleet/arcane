@@ -896,6 +896,10 @@ input:autofill:active {
 	}
 }
 
+@utility resource-name-responsive-width {
+	max-width: clamp(10rem, 18vw, 20rem);
+}
+
 @utility stretched-link {
 	&::after {
 		content: '';

@@ -11,6 +11,7 @@
 	import { environmentColumns } from '#lib/components/arcane-table/environment-column.js';
 	import type { ColumnSpec, MobileFieldVisibility, BulkAction } from '#lib/components/arcane-table/index.js';
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
+	import ResourceNameLink from '#lib/components/arcane-table/resource-name-link.svelte';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
 	import * as ArcaneTooltip from '#lib/components/arcane-tooltip/index.js';
 	import IconImage from '#lib/components/icon-image.svelte';
@@ -299,7 +300,7 @@
 </script>
 
 {#snippet NameCell({ item }: { item: ProjectRow })}
-	<div class="flex items-center gap-2">
+	<div data-resource-icon="project" class="flex min-w-0 items-center gap-2">
 		<IconImage
 			src={getThemedIconUrl(item, mode.current)}
 			alt={item.name}
@@ -307,12 +308,12 @@
 			class="size-6"
 			containerClass="size-8"
 		/>
-		<a
-			class="font-medium hover:underline"
+		<ResourceNameLink
+			class="min-w-0 flex-1 truncate"
 			href={resourceTableHref(
 				resolve(`/(app)/projects/[projectId]?env=${encodeURIComponent(item.environmentId)}&tab=overview`, { projectId: item.id }),
 				requestOptions.pagination?.page
-			)}>{item.name}</a
+			)}>{item.name}</ResourceNameLink
 		>
 		{#if item.isArchived}
 			<span class="rounded-xl bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground"

@@ -9,6 +9,7 @@
 	import { environmentColumns } from '#lib/components/arcane-table/environment-column.js';
 	import type { ColumnSpec, MobileFieldVisibility } from '#lib/components/arcane-table/index.js';
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
+	import ResourceNameLink from '#lib/components/arcane-table/resource-name-link.svelte';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import IfPermitted from '#lib/components/if-permitted.svelte';
@@ -25,7 +26,8 @@
 		RestartIcon,
 		EditIcon,
 		VolumesIcon,
-		LayersIcon
+		LayersIcon,
+		UpdateIcon
 	} from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { swarmService } from '#lib/services/swarm-service.js';
@@ -148,16 +150,26 @@
 </script>
 
 {#snippet NameCell({ item }: { item: ServiceRow })}
-	<a
+	{@const healthy = item.mode.endsWith('job')
+		? item.replicas > 0 && item.completedReplicas != null && item.completedReplicas >= item.replicas
+		: item.statusObserved !== false && item.replicas > 0 && item.runningReplicas >= item.replicas}
+	{@const degraded =
+		!item.mode.endsWith('job') && item.statusObserved !== false && item.replicas > 0 && item.runningReplicas < item.replicas}
+	<ResourceNameLink
 		href={resourceTableHref(
 			environmentHref(resolve('/(app)/swarm/services/[serviceId]', { serviceId: item.id }), item.environmentId),
 			requestOptions.pagination?.page
 		)}
-		class="block max-w-56 truncate text-sm font-medium text-primary-text hover:underline"
+		hitArea="cell"
 		title={item.name}
 	>
-		{getShortName(item.name, item.stackName)}
-	</a>
+		<UpdateIcon
+			data-resource-icon="service"
+			class="size-4 shrink-0 {healthy ? 'text-success' : degraded ? 'text-destructive' : 'text-muted-foreground'}"
+			aria-hidden="true"
+		/>
+		<span class="truncate">{getShortName(item.name, item.stackName)}</span>
+	</ResourceNameLink>
 {/snippet}
 
 {#snippet ModeCell({ value }: { value: unknown })}

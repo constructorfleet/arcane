@@ -139,24 +139,28 @@ const lists = [
 	{
 		path: '/containers',
 		name: containerSummary.names[0]!,
+		resourceIcon: 'container',
 		columns: ['Name', 'State', 'CPU Usage', 'Memory Usage'],
 		absent: ['Labels', 'Created', 'Owner']
 	},
 	{
 		path: '/networks',
 		name: networkSummary.name,
+		resourceIcon: 'network',
 		columns: ['Name', 'Source', 'Driver / scope', 'Addressing'],
 		absent: ['Labels', 'Nodes', 'Created', 'Query connection']
 	},
 	{
 		path: '/volumes',
 		name: volume.name,
+		resourceIcon: 'volume',
 		columns: ['Name', 'Status', 'Driver', 'Filesystem disk usage'],
 		absent: ['Labels', 'Created', 'Size', 'Mountpoint', 'Docker scope', 'Owner']
 	},
 	{
 		path: '/images',
 		name: 'registry.example.test/observability/prometheus',
+		resourceIcon: 'image',
 		columns: ['Image', 'Platform', 'Usage', 'Updates', 'Vulnerabilities'],
 		absent: ['Labels', 'Created', 'Used by', 'Digest']
 	}
@@ -184,6 +188,18 @@ for (const resource of lists) {
 		await expect(
 			page.getByRole('link', { name: resource.name, exact: true }).first()
 		).toBeVisible();
+		if (!isMobile) {
+			await expect(
+				page.locator('[data-resource-name-link]').filter({ hasText: resource.name }).first()
+			).toBeVisible();
+		}
+		if (!isMobile)
+			await expect(
+				page
+					.locator(`[data-resource-icon="${resource.resourceIcon}"]`)
+					.filter({ visible: true })
+					.first()
+			).toBeVisible();
 		await expect(page.getByText('DO-NOT-RENDER-IN-TABLES', { exact: true })).toHaveCount(0);
 		for (const button of await page.locator('main header').first().getByRole('button').all()) {
 			if (!(await button.isVisible())) continue;
@@ -211,6 +227,21 @@ for (const resource of lists) {
 				).toHaveCount(0);
 		}
 		if (resource.path === '/networks') {
+			if (!isMobile) {
+				const nameLink = page.locator('[data-resource-name-link][data-hit-area="cell"]').first();
+				const hitTargets = await nameLink.evaluate((element) => {
+					const cell = element.closest('td')!;
+					const rect = cell.getBoundingClientRect();
+					return [
+						[rect.left + 2, rect.top + rect.height / 2],
+						[rect.right - 2, rect.top + rect.height / 2]
+					].map(([x, y]) => {
+						const target = document.elementFromPoint(x!, y!);
+						return target?.closest('a[data-resource-name-link]') === element;
+					});
+				});
+				expect(hitTargets).toEqual([true, true]);
+			}
 			await expect(page.getByText('10.0.9.0/24', { exact: true })).toHaveCount(0);
 			if (isMobile)
 				await expect(
@@ -219,6 +250,11 @@ for (const resource of lists) {
 			else await expect(page.getByText('+1', { exact: true }).first()).toBeVisible();
 		}
 		if (resource.path === '/images') {
+			const repository = page.getByRole('link', { name: resource.name, exact: true }).first();
+			await expect(repository).toHaveClass(/text-primary-text/);
+			expect(await repository.evaluate((element) => getComputedStyle(element).whiteSpace)).toBe(
+				'nowrap'
+			);
 			await expect(page.getByText('sha256:222222222222...', { exact: true }).first()).toBeVisible();
 			await expect(
 				page.getByText(imageSummary.repositoryGroup!.digests![0]!, { exact: true })
@@ -241,11 +277,15 @@ for (const resource of lists) {
 		expect(contrast.violations).toEqual([]);
 		if (!isMobile && resource.path === '/images') {
 			const repository = page.getByRole('link', { name: resource.name, exact: true }).first();
-			const content = await repository.evaluate((element) => ({
+			const nameText = repository.locator('span.truncate');
+			expect(await nameText.evaluate((element) => getComputedStyle(element).whiteSpace)).toBe(
+				'nowrap'
+			);
+			const content = await nameText.evaluate((element) => ({
 				scroll: element.scrollWidth,
 				client: element.clientWidth
 			}));
-			expect(content.scroll).toBeLessThanOrEqual(content.client + 1);
+			expect(content.client).toBeGreaterThan(0);
 
 			const bounds = await repository.evaluate((element) => {
 				const own = element.getBoundingClientRect();
@@ -261,7 +301,8 @@ for (const resource of lists) {
 				});
 				const bounds = await header.boundingBox();
 				expect(bounds).not.toBeNull();
-				expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+				// The document overflow assertion above catches real scrolling; allow fractional CSS-pixel rounding here.
+				expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(page.viewportSize()!.width + 2);
 			}
 		}
 

@@ -1570,7 +1570,9 @@ test.describe('Project Detail Page', () => {
 		}
 	});
 
-	test('should apply the auto-start preference to stopped projects', async ({ page }) => {
+	test('should auto-start project logs by default and honor the global opt-out', async ({
+		page
+	}) => {
 		test.slow();
 
 		const projectName = `test-log-autostart-${Date.now()}`;
@@ -1584,24 +1586,24 @@ test.describe('Project Detail Page', () => {
 			await page.waitForLoadState('load');
 
 			const logViewer = page.getByRole('log');
-			await page.waitForTimeout(2000);
 			await expect(
 				logViewer,
-				'With auto-start disabled the viewer must wait for Start'
-			).toHaveAttribute('data-is-streaming', 'false');
+				'Logs should start automatically with the default preference'
+			).toHaveAttribute('data-is-streaming', 'true', { timeout: 15000 });
+			await expect(logViewer).toContainText(created.marker, { timeout: 20000 });
 
-			// PersistedState JSON-serializes values, so the stored form is the quoted string "true".
+			// PersistedState JSON-serializes values, so the stored form is the quoted string "false".
 			await page.evaluate(() =>
-				localStorage.setItem('arcane_log_auto_start', JSON.stringify('true'))
+				localStorage.setItem('arcane_log_auto_start', JSON.stringify('false'))
 			);
 			await page.reload();
 			await page.waitForLoadState('load');
 
 			const reloadedViewer = page.getByRole('log');
-			await expect(reloadedViewer).toHaveAttribute('data-is-streaming', 'true', {
-				timeout: 15000
-			});
-			await expect(reloadedViewer).toContainText(created.marker, { timeout: 20000 });
+			await expect(
+				reloadedViewer,
+				'The persisted opt-out should keep the stream stopped'
+			).toHaveAttribute('data-is-streaming', 'false', { timeout: 15000 });
 		} finally {
 			await destroyProjectByIdViaAPI(page, projectId);
 		}

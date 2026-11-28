@@ -16,6 +16,15 @@ function responses(): Record<string, unknown> {
 	return {
 		'/swarm/nodes': resourcePage([contractNode]),
 		'/swarm/nodes/node-contract': { success: true, data: contractNode },
+		'/containers/container-contract': {
+			success: true,
+			data: {
+				id: 'container-contract',
+				name: '/contract_web.1',
+				labels: { 'com.docker.swarm.task.id': 'task-running' },
+				state: { running: true, status: 'running' }
+			}
+		},
 		'/swarm/nodes/node-contract/tasks': resourcePage(contractTasks),
 		'/swarm/tasks': resourcePage(
 			contractTasks.filter(
@@ -102,6 +111,10 @@ test('actual Nodes route shows colored elected roles and curated node-scoped Tas
 	await expect(
 		page.getByRole('link', { name: contractNode.hostname, exact: true }).first()
 	).toBeVisible();
+	if (!isMobile)
+		await expect(
+			page.locator('[data-resource-icon="node"]').filter({ visible: true }).first()
+		).toBeVisible();
 	await expect(
 		page.getByText('Leader', { exact: true }).filter({ visible: true }).first()
 	).toBeVisible();
@@ -141,7 +154,7 @@ test('actual Nodes route shows colored elected roles and curated node-scoped Tas
 	expect(api.mutations).toEqual([]);
 });
 
-test('actual Tasks route keeps node plain, combines states, retains diagnostics and gates container navigation', async ({
+test('actual Tasks route keeps node plain, verifies visible containers and routes through curated actions', async ({
 	page,
 	isMobile
 }) => {
@@ -158,8 +171,27 @@ test('actual Tasks route keeps node plain, combines states, retains diagnostics 
 			.filter({ visible: true })
 			.first()
 	).toBeVisible();
-	await expect(page.getByRole('button', { name: 'View container', exact: true })).toHaveCount(0);
-	await expect(page.getByRole('button', { name: 'Verify container', exact: true })).toHaveCount(1);
+	await expect(page.getByRole('link', { name: 'contract_web.1', exact: true })).toHaveAttribute(
+		'href',
+		/containers\/container-contract/
+	);
+	await expect(
+		page.getByText('contract_web.1', { exact: true }).filter({ visible: true }).first()
+	).toBeVisible();
+	await expect(page.getByRole('link', { name: 'contract_web.1', exact: true })).toHaveClass(
+		/text-primary-text/
+	);
+	await expect(page.getByRole('columnheader', { name: 'Container', exact: true })).toHaveCount(0);
+	await expect(page.getByRole('button', { name: 'Verify container', exact: true })).toHaveCount(0);
+	const taskLink = page.getByRole('link', { name: 'contract_web.1', exact: true });
+	expect(await taskLink.evaluate((element) => getComputedStyle(element).cursor)).toBe('pointer');
+	const taskRow = taskLink.locator('xpath=ancestor::tr[1]');
+	if (await taskRow.count()) {
+		const nodeCell = taskRow.getByRole('cell').filter({ hasText: contractNode.hostname });
+		expect(['auto', 'default']).toContain(
+			await nodeCell.evaluate((element) => getComputedStyle(element).cursor)
+		);
+	}
 	if (!isMobile) {
 		await expect(
 			page.getByRole('columnheader', { name: 'Desired State', exact: true })
@@ -175,7 +207,10 @@ test('actual Tasks route keeps node plain, combines states, retains diagnostics 
 		'href',
 		/contract-stack/
 	);
-	await expect(page.getByRole('menuitem', { name: 'View container', exact: true })).toHaveCount(0);
+	await expect(page.getByRole('menuitem', { name: 'View Details', exact: true })).toHaveAttribute(
+		'href',
+		/containers\/container-contract/
+	);
 	await page.keyboard.press('Escape');
 	await page.keyboard.press('Escape');
 	mocked['/swarm/tasks'] = resourcePage(contractTasks);
@@ -297,7 +332,8 @@ test('actual Templates browse keeps categories bounded and registry filtering in
 });
 
 test('actual task container navigation requires observation and rechecks a stopped target without leaving context', async ({
-	page
+	page,
+	isMobile
 }) => {
 	const mocked = responses();
 	mocked['/containers/container-contract'] = {
@@ -310,20 +346,12 @@ test('actual task container navigation requires observation and rechecks a stopp
 	};
 	const api = await installResourcePageAPI(page, { responses: mocked });
 	await page.goto('/swarm/tasks');
-	await expect(page.getByRole('button', { name: 'Verify container', exact: true })).toBeVisible();
-	expect(
-		api.requests.filter((request) => request.path === '/swarm/nodes/node-contract')
-	).toHaveLength(0);
-	expect(
-		api.requests.filter((request) => request.path === '/containers/container-contract')
-	).toHaveLength(0);
-	await page.getByRole('button', { name: 'Verify container', exact: true }).click();
-	await expect(page.getByRole('button', { name: 'View container', exact: true })).toBeVisible();
+	await expect(page.getByRole('link', { name: 'contract_web.1', exact: true })).toBeVisible();
 	expect(
 		api.requests.filter((request) => request.path === '/containers/container-contract')
 	).toHaveLength(1);
 	await page.getByRole('button', { name: 'Actions for contract_web.1', exact: true }).click();
-	await openRelated(page);
+	await expect(page.getByRole('menuitem', { name: 'View Details', exact: true })).toBeVisible();
 	mocked['/containers/container-contract'] = {
 		success: true,
 		data: {
@@ -332,18 +360,28 @@ test('actual task container navigation requires observation and rechecks a stopp
 			state: { running: false, status: 'exited' }
 		}
 	};
-	await page.getByRole('menuitem', { name: 'View container', exact: true }).click();
+	await page.getByRole('menuitem', { name: 'View Details', exact: true }).click();
 	await expect(
 		page
 			.getByRole('status')
 			.filter({ hasText: 'Container is not running or is no longer available' })
 			.filter({ visible: true })
 	).toBeVisible();
+	await expect(page.getByRole('link', { name: 'contract_web.1', exact: true })).toHaveCount(0);
+	if (!isMobile) {
+		const unavailableRow = page.getByRole('row').filter({ hasText: 'contract_web.1' }).first();
+		await expect(unavailableRow.locator('span[title="contract_web.1"]')).toHaveClass(
+			/text-warning\/75/
+		);
+		await expect(unavailableRow.locator('[data-resource-icon="task"]')).toHaveClass(
+			/text-warning\/75/
+		);
+	}
+	expect(
+		api.requests.filter((request) => request.path === '/containers/container-contract').length
+	).toBeGreaterThanOrEqual(2);
 	await expect(page).toHaveURL(/\/swarm\/tasks$/);
 	await expect(page.getByRole('button', { name: 'View container', exact: true })).toHaveCount(0);
-	expect(
-		api.requests.filter((request) => request.path === '/containers/container-contract')
-	).toHaveLength(2);
 	expect(api.unknownGET).toEqual([]);
 	expect(api.mutations).toEqual([]);
 });

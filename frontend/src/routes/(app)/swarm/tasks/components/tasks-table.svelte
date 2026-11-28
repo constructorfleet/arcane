@@ -116,7 +116,6 @@
 			hidden: true,
 			filterOptions: stateFilters
 		},
-		{ id: 'container', title: m.container(), cell: ContainerCell },
 		...serviceColumns
 	] satisfies ColumnSpec<TaskRow>[]);
 
@@ -129,23 +128,13 @@
 
 	let mobileFieldVisibility = $state<Record<string, boolean>>({});
 	let verifiedContainers = $state<Record<string, boolean>>({});
+	let verifiedContainerNames = $state<Record<string, string>>({});
+	let verifiedContainerEnvironments = $state<Record<string, string>>({});
 	let containerErrors = $state<Record<string, string>>({});
 	function containerKey(item: TaskRow) {
 		return [item.environmentId, item.id, item.nodeId, item.containerId, item.currentState, item.updatedAt].join(':');
 	}
 </script>
-
-{#snippet ContainerCell({ item }: { item: TaskRow })}
-	<SwarmTaskContainer
-		task={item}
-		environmentId={item.environmentId}
-		tablePage={requestOptions.pagination?.page}
-		verified={verifiedContainers[containerKey(item)] ?? false}
-		onVerified={(verified) => (verifiedContainers[containerKey(item)] = verified)}
-		unavailable={containerErrors[containerKey(item)]}
-		onUnavailable={(error) => (containerErrors[containerKey(item)] = error)}
-	/>
-{/snippet}
 
 {#snippet ServiceCell({ item }: { item: TaskRow })}
 	{#if item.serviceId && item.serviceName && hasPermission('swarm-services:read', item.environmentId)}
@@ -189,7 +178,21 @@
 
 {#snippet TaskNameCell({ item }: { item: TaskRow })}
 	<div title={item.id}>
-		{#if item.name}<div class="truncate font-medium text-foreground" title={item.name}>{item.name}</div>{/if}
+		<SwarmTaskContainer
+			task={item}
+			environmentId={item.environmentId}
+			tablePage={requestOptions.pagination?.page}
+			verified={verifiedContainers[containerKey(item)] ?? false}
+			verifiedName={verifiedContainerNames[containerKey(item)] ?? ''}
+			verifiedEnvironmentId={verifiedContainerEnvironments[containerKey(item)] ?? ''}
+			onVerified={(verified, name, targetEnvironmentId) => {
+				verifiedContainers[containerKey(item)] = verified;
+				verifiedContainerNames[containerKey(item)] = name ?? '';
+				verifiedContainerEnvironments[containerKey(item)] = targetEnvironmentId ?? '';
+			}}
+			unavailable={containerErrors[containerKey(item)]}
+			onUnavailable={(error) => (containerErrors[containerKey(item)] = error)}
+		/>
 		{#if !item.name || (serviceScoped && item.name !== item.id)}
 			<div class="font-mono text-xs text-muted-foreground">{item.id.slice(0, 12)}</div>
 		{/if}
@@ -217,64 +220,76 @@
 {/snippet}
 
 {#snippet TaskActions({ item }: { item: TaskRow })}
-	{#snippet VerifiedContainer()}<SwarmTaskContainer
+	{#snippet TaskContainerDetails()}<SwarmTaskContainer
 			task={item}
 			environmentId={item.environmentId}
 			tablePage={requestOptions.pagination?.page}
 			verified={verifiedContainers[containerKey(item)] ?? false}
-			onVerified={(verified) => (verifiedContainers[containerKey(item)] = verified)}
+			verifiedName={verifiedContainerNames[containerKey(item)] ?? ''}
+			verifiedEnvironmentId={verifiedContainerEnvironments[containerKey(item)] ?? ''}
+			onVerified={(verified, name, targetEnvironmentId) => {
+				verifiedContainers[containerKey(item)] = verified;
+				verifiedContainerNames[containerKey(item)] = name ?? '';
+				verifiedContainerEnvironments[containerKey(item)] = targetEnvironmentId ?? '';
+			}}
 			unavailable={containerErrors[containerKey(item)]}
 			onUnavailable={(error) => (containerErrors[containerKey(item)] = error)}
 			menu
 		/>{/snippet}
 	{@const canReadService = hasPermission('swarm-services:read', item.environmentId)}
 	{@const canUpdateService = hasPermission('swarm-services:update', item.environmentId)}
-	{#if item.serviceId && (canReadService || (canReadService && canUpdateService) || (item.desiredState === 'running' && canUpdateService))}
-		{@const href = resourceTableHref(
-			environmentHref(
-				resolve('/(app)/swarm/services/[serviceId]', { serviceId: item.serviceId }) + '?tab=overview',
-				item.environmentId
-			),
-			requestOptions.pagination?.page
-		)}
+	{@const canReadStack = !!item.stackName && hasPermission('swarm-stacks:read', item.environmentId)}
+	{@const canReadContainer = !!item.containerId && hasPermission('containers:read', item.environmentId)}
+	{#if (item.serviceId && (canReadService || (item.desiredState === 'running' && canUpdateService))) || canReadStack || canReadContainer}
+		{@const href = item.serviceId
+			? resourceTableHref(
+					environmentHref(
+						resolve('/(app)/swarm/services/[serviceId]', { serviceId: item.serviceId }) + '?tab=overview',
+						item.environmentId
+					),
+					requestOptions.pagination?.page
+				)
+			: ''}
 		<RowActionsMenu name={item.name || item.id}>
-			<DetailLinksMenu
-				{href}
-				related={verifiedContainers[containerKey(item)] ? VerifiedContainer : undefined}
-				tabs={[
-					{
-						value: 'service',
-						label: m.swarm_view_service(),
-						icon: InspectIcon,
-						related: true,
-						visible: canReadService,
-						href: resourceTableHref(
-							environmentHref(
-								resolve('/(app)/swarm/services/[serviceId]', { serviceId: item.serviceId }) + '?tab=overview',
-								item.environmentId
-							),
-							requestOptions.pagination?.page
-						)
-					},
-					{
-						value: 'stack',
-						label: m.swarm_stack(),
-						icon: LayersIcon,
-						related: true,
-						visible: !!item.stackName && hasPermission('swarm-stacks:read', item.environmentId),
-						href: item.stackName
-							? resourceTableHref(
-									environmentHref(
-										resolve('/(app)/swarm/stacks/[name]', { name: item.stackName }) + '?tab=overview',
-										item.environmentId
-									),
-									requestOptions.pagination?.page
-								)
-							: undefined
-					}
-				]}
-			/>
-			{#if canReadService}
+			{@render TaskContainerDetails()}
+			{#if item.serviceId || canReadStack}
+				<DetailLinksMenu
+					{href}
+					tabs={[
+						{
+							value: 'service',
+							label: m.swarm_view_service(),
+							icon: InspectIcon,
+							related: true,
+							visible: !!item.serviceId && canReadService,
+							href: resourceTableHref(
+								environmentHref(
+									resolve('/(app)/swarm/services/[serviceId]', { serviceId: item.serviceId }) + '?tab=overview',
+									item.environmentId
+								),
+								requestOptions.pagination?.page
+							)
+						},
+						{
+							value: 'stack',
+							label: m.swarm_stack(),
+							icon: LayersIcon,
+							related: true,
+							visible: !!item.stackName && hasPermission('swarm-stacks:read', item.environmentId),
+							href: item.stackName
+								? resourceTableHref(
+										environmentHref(
+											resolve('/(app)/swarm/stacks/[name]', { name: item.stackName }) + '?tab=overview',
+											item.environmentId
+										),
+										requestOptions.pagination?.page
+									)
+								: undefined
+						}
+					]}
+				/>
+			{/if}
+			{#if item.serviceId && canReadService}
 				{#if canUpdateService}
 					<DropdownMenu.Item onclick={() => goto(href, { state: { swarmServiceAction: 'edit' } })}>
 						<EditIcon class="size-4" />
@@ -282,7 +297,7 @@
 					</DropdownMenu.Item>
 				{/if}
 			{/if}
-			{#if item.desiredState === 'running' && canUpdateService}
+			{#if item.serviceId && item.desiredState === 'running' && canUpdateService}
 				<DropdownMenu.Item
 					onclick={() =>
 						confirmForceUpdateService({
@@ -300,6 +315,10 @@
 	{/if}
 {/snippet}
 
+{#snippet MobileTaskTitle(item: TaskRow)}
+	{@render TaskNameCell({ item })}
+{/snippet}
+
 {#snippet TaskMobileCardSnippet({ item, mobileFieldVisibility }: { item: TaskRow; mobileFieldVisibility: MobileFieldVisibility })}
 	<UniversalMobileCard
 		{item}
@@ -309,6 +328,7 @@
 			variant: getSwarmTaskIconVariant(item.currentState)
 		})}
 		title={(item: TaskRow) => item.name || item.id.slice(0, 12)}
+		titleContent={MobileTaskTitle}
 		subtitle={(item: TaskRow) => (serviceScoped && item.name && item.name !== item.id ? item.id.slice(0, 12) : null)}
 		badges={[
 			(item: TaskRow) =>
@@ -345,13 +365,7 @@
 				show: mobileFieldVisibility['desiredState'] ?? true
 			}
 		]}
-	>
-		{@render ContainerCell({ item })}
-		{#if item.mixedImageVersions}<p class="mt-1 text-sm text-destructive">{m.mixed_image_versions()}</p>{/if}
-		{#if item.error}
-			<p class="mt-1 text-sm wrap-anywhere text-destructive">{item.error}</p>
-		{/if}
-	</UniversalMobileCard>
+	/>
 {/snippet}
 
 <ArcaneTable

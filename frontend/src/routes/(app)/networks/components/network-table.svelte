@@ -28,6 +28,7 @@
 	import { environmentColumns } from '#lib/components/arcane-table/environment-column.js';
 	import type { ColumnSpec, BulkAction } from '#lib/components/arcane-table/index.js';
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
+	import ResourceNameLink from '#lib/components/arcane-table/resource-name-link.svelte';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import { EmptyState } from '#lib/components/states/index.js';
@@ -244,7 +245,10 @@
 </script>
 
 {#snippet NameCell({ item }: { item: NetworkRow })}
-	<a class="font-medium hover:underline" href={networkDetailHref(item)}>{item.name}</a>
+	<ResourceNameLink href={networkDetailHref(item)} hitArea="cell">
+		<NetworksIcon data-resource-icon="network" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+		<span class="truncate">{item.name}</span>
+	</ResourceNameLink>
 {/snippet}
 
 {#snippet IdCell({ item }: { item: NetworkRow })}

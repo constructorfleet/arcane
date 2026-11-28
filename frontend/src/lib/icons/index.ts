@@ -60,7 +60,7 @@ export { default as ProjectsIcon } from 'virtual:icons/solar/library-bold';
 export { default as EnvironmentsIcon } from 'virtual:icons/solar/server-2-bold';
 export { default as ContainersIcon } from 'virtual:icons/solar/box-bold';
 export { default as ImagesIcon } from 'virtual:icons/solar/three-squares-bold';
-export { default as NetworksIcon } from 'virtual:icons/solar/translation-bold';
+export { default as NetworksIcon } from 'virtual:icons/solar/share-circle-bold';
 export { default as VolumesIcon } from 'virtual:icons/solar/ssd-round-bold';
 export { default as EventsIcon } from 'virtual:icons/material-symbols/event-list';
 export { default as ActivityIcon } from 'virtual:icons/solar/soundwave-bold';

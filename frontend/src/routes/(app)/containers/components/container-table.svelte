@@ -15,6 +15,7 @@
 	import { environmentColumns } from '#lib/components/arcane-table/environment-column.js';
 	import type { ColumnSpec, BulkAction } from '#lib/components/arcane-table/index.js';
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
+	import ResourceNameLink from '#lib/components/arcane-table/resource-name-link.svelte';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
 	import { PortBadge } from '#lib/components/badges/index.js';
 	import IconImage from '#lib/components/icon-image.svelte';
@@ -758,7 +759,7 @@
 		containerId: item.id
 	})}
 	{#if view === 'grid'}
-		<div class="flex min-w-0 items-center gap-3">
+		<div data-resource-icon="container" class="flex min-w-0 items-center gap-3">
 			<IconImage
 				src={iconUrl}
 				alt=""
@@ -768,7 +769,9 @@
 			/>
 			<div class="flex min-w-0 flex-col">
 				<div class="flex min-w-0 items-center gap-2">
-					<ResourceName name={displayName} {href} />
+					<ResourceNameLink {href} class="font-medium" hitArea="line"
+						><span class="truncate">{displayName}</span></ResourceNameLink
+					>
 					{@render NameBadges(item)}
 				</div>
 				{#if projectLabel}
@@ -779,7 +782,7 @@
 			</div>
 		</div>
 	{:else}
-		<div class="flex w-full min-w-0 items-center gap-2">
+		<div data-resource-icon="container" class="flex w-full min-w-0 items-center gap-2">
 			<IconImage
 				src={iconUrl}
 				alt=""
@@ -789,7 +792,9 @@
 			/>
 			<div class="flex min-w-0 flex-1 flex-col">
 				<div class="flex min-w-0 items-center gap-2">
-					<ResourceName name={displayName} {href} class="font-medium" />
+					<ResourceNameLink {href} class="w-full font-medium" hitArea="line"
+						><span class="truncate">{displayName}</span></ResourceNameLink
+					>
 					{@render NameBadges(item)}
 					{#if projectLabel}
 						<Badge variant="gray" size="sm" class="max-w-40" title={projectLabel}>
@@ -800,7 +805,7 @@
 					{/if}
 				</div>
 				<a
-					class="block w-0 min-w-full truncate font-mono text-xs text-primary-text hover:underline"
+					class="block w-0 min-w-full truncate font-mono text-xs text-foreground hover:underline"
 					title={item.image}
 					href={resolve(`/(app)/images/[imageId]?env=${encodeURIComponent(item.environmentId)}`, { imageId: item.imageId })}
 					>{item.image}</a

@@ -2,7 +2,7 @@ import { PersistedState } from 'runed';
 
 export class UseLogPreferences {
 	selectedTail = new PersistedState('arcane_log_tail_lines', '100');
-	autoStart = new PersistedState('arcane_log_auto_start', 'false');
+	autoStart = new PersistedState('arcane_log_auto_start', 'true');
 	parsedJson = new PersistedState('arcane_log_json_parsing_v3', 'false');
 	streamLabels = new PersistedState('arcane_log_show_stream_labels', 'true');
 	timestamps = new PersistedState('arcane_log_show_timestamps', 'true');

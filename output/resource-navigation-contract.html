@@ -121,6 +121,52 @@
 		color: var(--link);
 		text-align: left;
 		border-radius: 0;
+		width: 100%;
+		cursor: pointer;
+	}
+	#resource-design .text-link:hover {
+		text-decoration: underline;
+		text-underline-offset: 3px;
+	}
+	#resource-design .text-link:focus-visible {
+		outline: 2px solid var(--link);
+		outline-offset: 2px;
+	}
+	#resource-design .resource-name-cell {
+		display: flex;
+		min-width: 0;
+		align-items: flex-start;
+		gap: 7px;
+	}
+	#resource-design .resource-name-cell > .symbol {
+		margin-top: 1px;
+	}
+	#resource-design .resource-name-cell .stacked {
+		min-width: 0;
+	}
+	#resource-design .resource-name-cell .secondary {
+		color: var(--fg);
+	}
+	#resource-design .resource-name-cell .warning {
+		color: #c97831;
+	}
+	#resource-design .resource-name-cell .muted {
+		color: var(--muted);
+	}
+	#resource-design .resource-name-cell .success {
+		color: #18864b;
+	}
+	#resource-design .resource-name-cell .neutral {
+		color: var(--muted);
+	}
+	#resource-design .resource-name-cell.success > .symbol {
+		color: #18864b;
+	}
+	#resource-design .resource-name-cell.warning > .symbol {
+		color: #c97831;
+	}
+	#resource-design .resource-name-cell.neutral > .symbol {
+		color: var(--muted);
 	}
 	#resource-design table {
 		border-collapse: collapse;
@@ -582,8 +628,38 @@
 			shell: 'terminal',
 			logs: 'file-text'
 		};
+		const resourceNameIcons = {
+			stacks: 'layers',
+			services: 'server',
+			tasks: 'list',
+			containers: 'box',
+			images: 'package',
+			networks: 'network',
+			volumes: 'database',
+			nodes: 'server-cog',
+			secrets: 'key-round',
+			configs: 'file-text',
+			projects: 'folder',
+			templates: 'layout-template'
+		};
+		Object.assign(lucideNames, {
+			box: 'box',
+			package: 'package',
+			'server-cog': 'server-cog',
+			folder: 'folder',
+			'layout-template': 'layout-template'
+		});
 		function icon(kind) {
 			return `<i class="symbol" data-lucide="${lucideNames[kind] || 'circle'}" aria-hidden="true">${glyphs[kind] || '•'}</i>`;
+		}
+		function nameCell(resource, row) {
+			const tone =
+				resource === 'tasks' && row.key !== 'task-api-1'
+					? 'warning'
+					: resource === 'services'
+						? 'success'
+						: 'neutral';
+			return `<span class="resource-name-cell ${tone}">${icon(resourceNameIcons[resource])}<span class="resource-name-value">${row.fields.name}</span></span>`;
 		}
 		const resources = {
 			stacks: {
@@ -809,14 +885,7 @@
 			const map = {
 				tasks: [
 					item('Owning service', 'services', 'Overview', 'store_api', 'layers'),
-					item('Owning stack', 'stacks', 'Overview', 'store', 'layers'),
-					item(
-						'Open container',
-						'containers',
-						'Overview',
-						'Verified running task container on swarm03; omit when unavailable',
-						'server'
-					)
+					item('Owning stack', 'stacks', 'Overview', 'store', 'layers')
 				],
 				services: [
 					item('Owning stack', 'stacks', 'Overview', 'store', 'layers'),
@@ -974,9 +1043,12 @@
 		}
 		function rowMenu(resource) {
 			const r = current();
-			const overview = r.tabs.includes('Overview')
-				? `<button type="button" data-go="${route(resource, 'Overview')}">${icon('eye')}View details</button>`
-				: '';
+			const overview =
+				resource === 'tasks'
+					? `<button type="button" data-go="${route('containers', 'Overview')}">${icon('eye')}View Details</button>`
+					: r.tabs.includes('Overview')
+						? `<button type="button" data-go="${route(resource, 'Overview')}">${icon('eye')}View details</button>`
+						: '';
 			return `<div class="menu-area"><div class="menu" aria-label="Actions for ${escape(r.name)}">${overview}${detailsMenu(resource)}${relatedMenu(resource)}${r.ops.map((x) => button(x, x.includes('Edit') ? 'edit' : x === 'Down' || x === 'Stop' ? 'stop' : x.includes('Restart') ? 'restart' : 'refresh')).join('')}${r.danger ? `<hr>${button(r.danger, 'delete', 'preview', 'danger')}` : ''}</div></div>`;
 		}
 		function table(headers, rows) {
@@ -1191,10 +1263,10 @@
 					'name',
 					'Task',
 					'default',
-					'Task identity with slot; errors beneath when present',
+					'Orange task name links to verified container Overview; verified container name beneath in white; availability state beneath while unresolved',
 					'Task ID, service identity and slot',
 					'Sort/filter name',
-					'Keep errors visible without a separate wide column.'
+					'Keep errors visible without a separate wide column; automatic verification begins as a row enters view.'
 				],
 				[
 					'service',
@@ -1222,15 +1294,6 @@
 					'Task current and desired states',
 					'Sort/filter both underlying states',
 					'Combine display, preserve both meanings and mismatch visibility.'
-				],
-				[
-					'container',
-					'Container',
-					'default',
-					'Open container only when verified running and authorized; otherwise plain state',
-					'Task/container identity + verified node binding + current container observation + permission',
-					'No cross-node name lookup',
-					'Never offer navigation using a historical ID or task state alone.'
 				],
 				[
 					'updated',
@@ -2150,7 +2213,7 @@
 			services:
 				'Keep Stack. Stack repository and tag/digest in Image. Replicas carry health color and text. 5/5 is healthy; 4/5 through 0/5 are degraded. 0/0 is scaled to zero, not healthy. Job modes need completion-aware status.',
 			tasks:
-				'Hide Desired: Shutdown / Current: Shutdown history in the main list; keep it in Service Tasks. Retiring running and failed/rejected tasks remain visible. Node is plain text. Combine Current and Desired in State. Open container requires a verified running, authorized target; otherwise show plain availability text. Keep original errors visible.',
+				'Hide Desired: Shutdown / Current: Shutdown history in the main list; keep it in Service Tasks. Retiring running and failed/rejected tasks remain visible. Node is plain text. Combine Current and Desired in State. Verify eligible containers automatically when rows enter view. Show task name plus verified container name in Name; task name links to Overview only after exact node/task/container verification and authorization. Unavailable targets use muted amber name/icon and inline state. View Details is a top-level action for that same container Overview; owning Service and Stack live under Related resources.',
 			secrets:
 				'Prefer Source / owner and Used by. Labels belong in details and supported filters only; never offer a Labels column. Created, ID and secret Driver remain selectable.',
 			configs:
@@ -2274,29 +2337,35 @@
 				case 'tasks':
 					return [
 						row('task-api-1', {
-							name: link('store_api.1', 'services', 'Tasks'),
+							name: stacked(
+								link('store_api.1', 'containers', 'Overview'),
+								'<span class="container-name">store_api.1.k7m2</span>'
+							),
 							service: link('store_api', 'services', 'Overview'),
 							node,
 							state: stacked(tag('Running'), 'Desired: running'),
-							container: link('k7m2…', 'containers'),
 							image: stacked('nginx', 'stable'),
 							error: 'None'
 						}),
 						row('task-retiring', {
-							name: 'store_api.3',
+							name: stacked(
+								'<span class="warning">store_api.3</span>',
+								'<span class="muted">Unverified · retiring task</span>'
+							),
 							service: link('store_api', 'services', 'Overview'),
 							node: 'swarm05',
 							state: stacked(tag('Running'), 'Desired: shutdown · retiring'),
-							container: link('old1…', 'containers'),
 							image: stacked('nginx', 'previous running digest'),
 							error: 'None'
 						}),
 						row('task-failed', {
-							name: stacked('store_api.2', 'Container exited with code 1'),
+							name: stacked(
+								'<span class="warning">store_api.2</span>',
+								'<span class="muted">Unavailable · container exited</span>'
+							),
 							service: link('store_api', 'services'),
 							node: 'swarm04',
 							state: stacked('<span class="bad">Failed</span>', 'Desired: running'),
-							container: 'Unavailable',
 							image: stacked('nginx', 'stable'),
 							error: 'Container exited with code 1'
 						})
@@ -2506,7 +2575,6 @@
 								service: link('store_api', 'services'),
 								node: 'swarm03',
 								state: stacked('Shutdown', 'Desired: shutdown'),
-								container: 'Removed',
 								updated: observedUpdated(),
 								image: 'nginx:previous',
 								error: 'None'
@@ -2536,7 +2604,7 @@
 				return rows
 					.map(
 						(r) =>
-							`<section class="column-card"><h3>${r.fields.name}</h3><dl class="kv">${cols
+							`<section class="column-card"><h3>${nameCell(resource, r)}</h3><dl class="kv">${cols
 								.filter((c) => c[0] !== 'name')
 								.map(
 									(c) => `<div><dt>${escape(c[1])}</dt><dd>${r.fields[c[0]] ?? missing}</dd></div>`
@@ -2548,7 +2616,12 @@
 				`<p class="column-count">${cols.length} visible data columns · ${columnSpecs[resource].length} core fields plus ${extras.length} visible contextual fields · ${state.columnSet === 'all' ? 'all fields' : 'defaults or custom selection'}${Object.keys(context).length ? ' · fixed parent context omitted' : ''}</p>` +
 				table(
 					[...cols.map((c) => c[1]), 'Actions'],
-					rows.map((r) => [...cols.map((c) => r.fields[c[0]] ?? missing), act])
+					rows.map((r) => [
+						...cols.map((c) =>
+							c[0] === 'name' ? nameCell(resource, r) : (r.fields[c[0]] ?? missing)
+						),
+						act
+					])
 				)
 			);
 		}

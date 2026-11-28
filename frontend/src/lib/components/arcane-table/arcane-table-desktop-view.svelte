@@ -293,7 +293,7 @@
 		data-expanded={isExpanded ? true : undefined}
 		onclick={(event) => handleRowClick(event, rowId)}
 		onmousedown={handleRowMouseDown}
-		class={hasExpand ? 'cursor-pointer' : undefined}
+		class={hasExpand || !selectionDisabled ? 'cursor-pointer' : undefined}
 	>
 		{#each row.getVisibleCells() as cell, i (cell.id)}
 			{@const props = cellPropsByColumn.get(cell.column.id)}

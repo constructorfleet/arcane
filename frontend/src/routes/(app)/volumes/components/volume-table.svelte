@@ -28,9 +28,9 @@
 	import { environmentColumns } from '#lib/components/arcane-table/environment-column.js';
 	import type { ColumnSpec, MobileFieldVisibility, BulkAction } from '#lib/components/arcane-table/index.js';
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
+	import ResourceNameLink from '#lib/components/arcane-table/resource-name-link.svelte';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
-	import ResourceName from '#lib/components/resource-name.svelte';
 	import { EmptyState } from '#lib/components/states/index.js';
 	import { swarmEnvironmentsQueryOptions } from '#lib/components/swarm/swarm-environments.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
@@ -413,7 +413,10 @@
 		>
 	</div>{/snippet}
 {#snippet NameCell({ item }: { item: VolumeRow })}
-	<ResourceName name={item.name} href={volumeDetailHref(item)} class="font-mono text-xs-plus leading-5 font-medium" />
+	<ResourceNameLink class="font-mono text-xs-plus leading-5" href={volumeDetailHref(item)} hitArea="cell">
+		<VolumesIcon data-resource-icon="volume" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+		<span class="truncate">{item.name}</span>
+	</ResourceNameLink>
 {/snippet}
 
 {#snippet StatusCell({ item }: { item: VolumeRow })}

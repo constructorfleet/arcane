@@ -8,10 +8,11 @@
 	import { environmentColumns } from '#lib/components/arcane-table/environment-column.js';
 	import type { ColumnSpec, MobileFieldVisibility } from '#lib/components/arcane-table/index.js';
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
+	import ResourceNameLink from '#lib/components/arcane-table/resource-name-link.svelte';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
-	import { CalendarIcon, EditIcon, TrashIcon } from '#lib/icons/index.js';
+	import { CalendarIcon, EditIcon, FileTextIcon, LockIcon, TrashIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { swarmService } from '#lib/services/swarm-service.js';
@@ -136,10 +137,14 @@
 </script>
 
 {#snippet NameCell({ item }: { item: KvRow })}
-	{#if hasPermission(resource.permissions.read, item.environmentId)}<a
-			class="block max-w-56 truncate font-medium hover:underline"
+	{@const ResourceIcon = resource.kind === 'secrets' ? LockIcon : FileTextIcon}
+	{#if hasPermission(resource.permissions.read, item.environmentId)}<ResourceNameLink
+			class="w-full truncate"
 			title={item.spec.Name}
-			href={detailHref(item)}>{item.spec.Name}</a
+			href={detailHref(item)}
+			hitArea="cell"
+			><ResourceIcon data-resource-icon={resource.kind} class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />{item
+				.spec.Name}</ResourceNameLink
 		>{:else}{item.spec.Name}{/if}
 {/snippet}
 

@@ -209,6 +209,7 @@
   "common_docker_compose": "Docker Compose",
   "common_view_on_github": "View on GitHub",
   "common_loading": "Loading…",
+  "common_unverified": "Unverified",
   "common_enabled": "Enabled",
   "common_disabled": "Disabled",
   "common_available": "Available",

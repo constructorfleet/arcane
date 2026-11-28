@@ -9,6 +9,7 @@
 	import { environmentColumns } from '#lib/components/arcane-table/environment-column.js';
 	import type { ColumnSpec, MobileFieldVisibility } from '#lib/components/arcane-table/index.js';
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
+	import ResourceNameLink from '#lib/components/arcane-table/resource-name-link.svelte';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import IfPermitted from '#lib/components/if-permitted.svelte';
@@ -121,9 +122,10 @@
 </script>
 
 {#snippet NameCell({ item }: { item: StackRow })}
-	<a href={stackHref(item)} class="text-sm font-medium text-primary-text hover:underline">
+	<ResourceNameLink href={stackHref(item)} hitArea="cell">
+		<LayersIcon data-resource-icon="stack" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
 		{item.name}
-	</a>
+	</ResourceNameLink>
 {/snippet}
 
 {#snippet ServicesCell({ item }: { item: StackRow })}<a

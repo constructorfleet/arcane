@@ -10,6 +10,7 @@
 	import DigestCell from '#lib/components/arcane-table/cells/digest-cell.svelte';
 	import DetailLinksMenu from '#lib/components/arcane-table/detail-links-menu.svelte';
 	import type { ColumnSpec, MobileFieldVisibility, BulkAction } from '#lib/components/arcane-table/index.js';
+	import ResourceNameLink from '#lib/components/arcane-table/resource-name-link.svelte';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
 	import { HardenedImageBadge } from '#lib/components/badges/index.js';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
@@ -377,10 +378,12 @@
 </script>
 
 {#snippet RepoCell({ item }: { item: ImageRow })}
-	<div class="flex max-w-56 min-w-0 flex-col items-start gap-1">
+	<div class="flex w-full resource-name-responsive-width min-w-0 flex-col items-start gap-1">
 		{#if item.repo && item.repo !== '<none>'}
-			<a class="max-w-full min-w-0 font-medium wrap-anywhere whitespace-normal hover:underline" href={imageHref(item)}
-				>{item.repo}</a
+			<ResourceNameLink class="w-full max-w-full flex-nowrap whitespace-nowrap" href={imageHref(item)} hitArea="cell"
+				><ImagesIcon data-resource-icon="image" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span
+					class="min-w-0 flex-1 truncate">{item.repo}</span
+				></ResourceNameLink
 			>
 		{:else}
 			<span class="text-muted-foreground italic">{m.images_untagged()}</span>
@@ -388,7 +391,7 @@
 		{#if item.hardened}
 			<HardenedImageBadge info={item.hardened} />
 		{/if}
-		<div class="flex min-w-0 flex-wrap items-center gap-1">{@render TagCell({ item })}</div>
+		<div class="flex max-w-full min-w-0 flex-nowrap items-center gap-1 overflow-hidden">{@render TagCell({ item })}</div>
 	</div>
 {/snippet}
 
@@ -406,44 +409,55 @@
 {#snippet TagCell({ item }: { item: ImageRow })}
 	{@const artifactDigest = item.repositoryGroup?.digests?.[0] ?? item.repoDigests?.[0]?.split('@').pop() ?? item.id}
 	{#if item.repositoryGroup}
-		<div class="flex min-w-0 flex-wrap items-center gap-1.5">
+		<div class="flex min-w-0 flex-nowrap items-center gap-1.5 overflow-hidden">
 			{#if item.tag !== '<none>'}
-				<Badge variant="outline" mono class="max-w-full wrap-anywhere whitespace-normal">{item.tag}</Badge>
+				<Badge variant="outline" mono class="max-w-full shrink-0 whitespace-nowrap"
+					><span class="truncate">{item.tag}</span></Badge
+				>
 			{/if}
 			{#if (item.repoTags?.length ?? 0) > 1}
-				<Badge variant="gray" title={item.repoTags.join(', ')}>+{item.repoTags.length - 1}</Badge>
+				<Badge variant="gray" class="shrink-0 whitespace-nowrap" title={item.repoTags.join(', ')}
+					>+{item.repoTags.length - 1}</Badge
+				>
 			{/if}
 		</div>
 	{:else if item.repoTags && item.repoTags.length > 0 && item.repoTags[0] !== '<none>:<none>'}
-		<div class="flex flex-wrap gap-1.5">
+		<div class="flex min-w-0 flex-nowrap gap-1.5 overflow-hidden">
 			{#each item.repoTags.slice(0, 2) as repoTag, tagIndex (`${repoTag}-${tagIndex}`)}
-				<Badge variant="outline" mono class="max-w-full wrap-anywhere whitespace-normal"
-					>{repoTag.split(':').pop() || repoTag}</Badge
+				<Badge variant="outline" mono class="max-w-full shrink-0 whitespace-nowrap"
+					><span class="truncate">{repoTag.split(':').pop() || repoTag}</span></Badge
 				>
 			{/each}
-			{#if item.repoTags.length > 2}<Badge variant="gray">+{item.repoTags.length - 2}</Badge>{/if}
+			{#if item.repoTags.length > 2}<Badge variant="gray" class="shrink-0 whitespace-nowrap">+{item.repoTags.length - 2}</Badge
+				>{/if}
 		</div>
 	{:else if item.pinnedReferences && item.pinnedReferences.length > 0 && item.pinnedReferences[0]}
-		<div class="flex flex-wrap items-center gap-1.5">
+		<div class="flex min-w-0 flex-nowrap items-center gap-1.5 overflow-hidden">
 			{#each item.pinnedReferences.slice(0, 2) as pin, pinIndex (`${pin}-${pinIndex}`)}
 				{@const digestAt = pin.indexOf('@')}
 				{@const pinName = digestAt === -1 ? pin : pin.slice(0, digestAt)}
 				{@const tagAt = pinName.lastIndexOf(':')}
-				<div class="flex max-w-full min-w-0 flex-wrap items-center gap-1.5">
+				<div class="flex max-w-full min-w-0 flex-nowrap items-center gap-1.5 overflow-hidden">
 					{#if tagAt > pinName.lastIndexOf('/')}
-						<Badge variant="outline" mono class="max-w-full wrap-anywhere whitespace-normal">{pinName.slice(tagAt + 1)}</Badge>
+						<Badge variant="outline" mono class="max-w-full shrink-0 whitespace-nowrap"
+							><span class="truncate">{pinName.slice(tagAt + 1)}</span></Badge
+						>
 					{/if}
 					{#if tagAt <= pinName.lastIndexOf('/')}<span class="text-xs text-muted-foreground">{m.images_untagged()}</span>{/if}
 				</div>
 			{/each}
-			{#if item.pinnedReferences.length > 2}<Badge variant="gray">+{item.pinnedReferences.length - 2}</Badge>{/if}
+			{#if item.pinnedReferences.length > 2}<Badge variant="gray" class="shrink-0 whitespace-nowrap"
+					>+{item.pinnedReferences.length - 2}</Badge
+				>{/if}
 		</div>
 	{:else if item.tag && item.tag !== '<none>'}
-		<Badge variant="outline" mono class="max-w-full wrap-anywhere whitespace-normal">{item.tag}</Badge>
+		<Badge variant="outline" mono class="max-w-full whitespace-nowrap"><span class="truncate">{item.tag}</span></Badge>
 	{:else}
 		<span class="text-muted-foreground italic">{m.images_untagged()}</span>
 	{/if}
-	<Badge variant="outline" mono title={artifactDigest} class="max-w-full">{truncateString(artifactDigest, 22)}</Badge>
+	<Badge variant="outline" mono title={artifactDigest} class="max-w-full shrink-0 whitespace-nowrap"
+		><span class="truncate">{truncateString(artifactDigest, 22)}</span></Badge
+	>
 {/snippet}
 
 {#snippet PlatformCell({ item }: { item: ImageRow })}<span class="font-mono text-xs">{item.platform ?? m.common_unknown()}</span
