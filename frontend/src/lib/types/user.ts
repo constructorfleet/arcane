@@ -96,6 +96,7 @@ export type UserPreferences = {
 	backdropDim?: number;
 	animationsEnabled?: boolean;
 	keyboardShortcutsEnabled?: boolean;
+	autoStartLogs?: boolean;
 	mobileNavigationShowLabels?: boolean;
 	defaultLandingPage?: string;
 	defaultProjectEditorLayout?: ProjectEditorLayout;

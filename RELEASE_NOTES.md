@@ -1,3 +1,11 @@
+# 3.0.1-cf.116
+
+- Keep full image repository names on one line without a fixed-width cap; allocate spare width to identity and scroll within the table when the complete columns need more space. Fixes #273 (UX-02 / RES-02).
+- Use shared table, linked-cell and leading row-menu components for the dashboard Agents table while preserving live metrics, unavailable states and action permissions. Make shared cell links cover the entire cell. Fixes #274 (UX-02).
+- Expose log autoplay in Account → Preferences → Logs, enabled by default and saved on the user account. The viewer Display shortcut updates the same preference for container, service and project logs. Fixes #276 (UX-02).
+- Add a visual resource icon proposal to the wireframe for review. Application icon substitutions remain pending approval in #275.
+- Validation: full formatting/lint, 47 frontend tests, the production build, targeted user-service persistence coverage and 192 Chromium conformance checks passed locally (four desktop-table cases are skipped on mobile). The full container/project integration suites require their dev environment and were not run. No live deployment has been performed for this branch.
+
 # 3.0.1-cf.115
 
 - Standardize resource-list name cells through shared desktop and mobile primitives, including consistent name color, hover/focus feedback, cell hit areas, and independent links for multi-destination cells.

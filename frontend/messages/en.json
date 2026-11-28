@@ -4903,5 +4903,7 @@
   "deployment_owner": "Deployment owner",
   "saved_not_deployed": "Saved; not deployed",
   "deploy_saved_source": "Deploy saved source",
-  "external_reference": "Referenced · external"
+  "external_reference": "Referenced · external",
+  "automatically_start_log_playback": "Automatically start log playback",
+  "automatically_start_log_playback_description": "Start streaming container, service, and project logs when their log panel opens. This preference follows your account across devices."
 }

@@ -1,8 +1,10 @@
 import { PersistedState } from 'runed';
 
+import userStore from '#lib/stores/user-store.svelte.js';
+import { saveUserPreferences } from '#lib/utils/user-preferences.js';
+
 export class UseLogPreferences {
 	selectedTail = new PersistedState('arcane_log_tail_lines', '100');
-	autoStart = new PersistedState('arcane_log_auto_start', 'true');
 	parsedJson = new PersistedState('arcane_log_json_parsing_v3', 'false');
 	streamLabels = new PersistedState('arcane_log_show_stream_labels', 'true');
 	timestamps = new PersistedState('arcane_log_show_timestamps', 'true');
@@ -14,11 +16,11 @@ export class UseLogPreferences {
 	}
 
 	get autoStartLogs() {
-		return this.autoStart.current === 'true';
+		return userStore.current?.preferences.autoStartLogs ?? true;
 	}
 
 	set autoStartLogs(enabled: boolean) {
-		this.autoStart.current = String(enabled);
+		void saveUserPreferences({ autoStartLogs: enabled });
 	}
 
 	get showStreamLabels() {

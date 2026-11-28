@@ -159,7 +159,7 @@ const lists = [
 	},
 	{
 		path: '/images',
-		name: 'registry.example.test/observability/prometheus',
+		name: imageSummary.repo!,
 		resourceIcon: 'image',
 		columns: ['Image', 'Platform', 'Usage', 'Updates', 'Vulnerabilities'],
 		absent: ['Labels', 'Created', 'Used by', 'Digest']
@@ -277,7 +277,7 @@ for (const resource of lists) {
 		expect(contrast.violations).toEqual([]);
 		if (!isMobile && resource.path === '/images') {
 			const repository = page.getByRole('link', { name: resource.name, exact: true }).first();
-			const nameText = repository.locator('span.truncate');
+			const nameText = repository.locator('span').last();
 			expect(await nameText.evaluate((element) => getComputedStyle(element).whiteSpace)).toBe(
 				'nowrap'
 			);
@@ -286,6 +286,7 @@ for (const resource of lists) {
 				client: element.clientWidth
 			}));
 			expect(content.client).toBeGreaterThan(0);
+			expect(content.scroll).toBeLessThanOrEqual(content.client + 1);
 
 			const bounds = await repository.evaluate((element) => {
 				const own = element.getBoundingClientRect();
@@ -295,14 +296,11 @@ for (const resource of lists) {
 			expect(bounds.left).toBeGreaterThanOrEqual(bounds.cellLeft);
 			expect(bounds.right).toBeLessThanOrEqual(bounds.cellRight);
 
-			for (const label of ['Updates', 'Vulnerabilities']) {
-				const header = page.getByRole('columnheader', {
-					name: new RegExp(`^(Sort by )?${label}$`)
-				});
-				const bounds = await header.boundingBox();
-				expect(bounds).not.toBeNull();
-				// The document overflow assertion above catches real scrolling; allow fractional CSS-pixel rounding here.
-				expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(page.viewportSize()!.width + 2);
+			for (const width of [1024, 1280, 1920]) {
+				await page.setViewportSize({ width, height: 900 });
+				await expect
+					.poll(() => nameText.evaluate((element) => element.scrollWidth - element.clientWidth))
+					.toBeLessThanOrEqual(1);
 			}
 		}
 
@@ -310,6 +308,48 @@ for (const resource of lists) {
 		expect(api.unknownGET).toEqual([]);
 	});
 }
+
+test('virtualized Images keeps later long repositories fully readable', async ({
+	page,
+	isMobile
+}) => {
+	test.skip(isMobile, 'The mobile image view uses cards.');
+	const repository =
+		'docker.home.prettybaked.com/constructorfleet/observability-prometheus-server-with-a-long-repository-name';
+	const images = Array.from({ length: 140 }, (_, index) => ({
+		...imageSummary,
+		id: `image-${index}`,
+		artifactKey: `image-${index}`,
+		repo: index === 139 ? repository : `app-${String(index).padStart(3, '0')}`,
+		repositoryGroup: undefined
+	}));
+	const mocked = responses();
+	mocked['/images'] = resourcePage(images);
+	const api = await installResourcePageAPI(page, { responses: mocked });
+	await page.goto('/images');
+	const table = page.locator('main [data-slot="table"]');
+	await expect(table.getByRole('link', { name: images[0]!.repo, exact: true })).toBeVisible();
+	await expect(table.getByRole('link', { name: repository, exact: true })).toHaveCount(0);
+	await table.evaluate((element) => {
+		let container = element.parentElement;
+		while (container && getComputedStyle(container).overflowY !== 'auto')
+			container = container.parentElement;
+		if (!container) throw new Error('Expected a table-local scroll container');
+		container.scrollTop = container.scrollHeight;
+	});
+	const name = table.getByRole('link', { name: repository, exact: true }).locator('span').last();
+	await expect(name).toBeVisible();
+	await expect
+		.poll(() => name.evaluate((element) => element.scrollWidth - element.clientWidth))
+		.toBeLessThanOrEqual(1);
+	const bounds = await name.evaluate((element) => ({
+		right: element.getBoundingClientRect().right,
+		cellRight: element.closest('td')!.getBoundingClientRect().right
+	}));
+	expect(bounds.right).toBeLessThanOrEqual(bounds.cellRight);
+	expect(api.mutations).toEqual([]);
+	expect(api.unknownGET).toEqual([]);
+});
 
 for (const resource of [
 	{ path: '/containers/container-1', section: 'Stack resources' },

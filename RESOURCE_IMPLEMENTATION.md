@@ -114,3 +114,15 @@ Independent cross-review found and corrected the container HTTP scope bindings a
 After the 152-case run, final screenshot review corrected inherited no-wrap styling on image repository text. All four focused Images viewport/theme checks passed against the rebuilt production UI, including actual text-content bounds. CI runs the complete matrix on the submitted commit.
 
 Run unit coverage with the repository-root `vp test`, matching CI. Ownership tests exercise the query function with an injected cache context; provenance tests isolate unrelated formatting/localization. They do not import Svelte UI or depend on generated virtual translation modules. The initial CI run exposed those runner assumptions; all 47 tests pass with the corrected isolation.
+
+## cf.116 · table QA follow-up
+
+QA #273 / UX-02 removes the image repository max-width utility and ellipsis, assigns the Image column the remaining width, and retains one-line full identity with table-local scrolling when needed. The Docker route fixture includes a long homelab registry path, with actual rendered text bounds checked at 1024, 1280 and 1920 pixels.
+
+QA #274 / UX-02 moves the dashboard Agents table onto the existing shared table, ResourceNameLink and RowActionsMenu primitives. Shared cell links anchor their hit area to the full table cell rather than fixed padding around text. The dashboard route coverage checks shared structure, hover, metrics, permission-gated menu items and blank-cell navigation.
+
+QA #275 keeps icon revisions in proposal status: the wireframe includes distinct visual candidates, but no application icons are replaced before approval. These tests do not claim aesthetic approval, real-fleet metric accuracy or runtime release acceptance.
+
+QA #276 replaces the browser-local autoplay setting with the existing account preference API and shared user contract. Account → Preferences → Logs and the viewer Display shortcut edit the same default-enabled setting. Other log display preferences remain browser-local. Existing user-service persistence coverage verifies that explicit false survives storage and DTO conversion; account and project E2E coverage follows the account setting.
+
+Final cf.116 local validation: 192 Chromium checks passed across desktop/mobile and light/dark, with four desktop-table cases intentionally skipped on mobile cards. This includes a 140-image virtualized list whose last repository is longer than any initially visible row. Columns explicitly opting out of truncation preserve intrinsic width as virtual rows enter view. Full formatting/lint, the production frontend build, 47 frontend tests, targeted user-service persistence coverage, and the release contract plus its seven tests passed. Full environment-backed integration suites were not run.

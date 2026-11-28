@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test';
 import type { Environment } from '../../../frontend/src/lib/types/environment.js';
 import type { AccessSurface, PermissionsManifest } from '../../../frontend/src/lib/types/role.js';
 import type { SettingsSnapshot } from '../../../frontend/src/lib/types/settings.js';
-import type { User } from '../../../frontend/src/lib/types/user.js';
+import type { User, UserPreferences } from '../../../frontend/src/lib/types/user.js';
 
 export interface ResourceAPIRequest {
 	method: string;
@@ -17,6 +17,7 @@ export interface ResourcePageAPIOptions {
 	responses: Record<string, unknown>;
 	permissions?: string[];
 	environments?: Environment[];
+	preferences?: UserPreferences;
 }
 
 export const resourceEnvironment: Environment = {
@@ -131,7 +132,7 @@ export async function installResourcePageAPI(page: Page, options: ResourcePageAP
 		canDelete: false,
 		disabled: false,
 		timeFormat: '24h',
-		preferences: { animationsEnabled: false, glassEffectsEnabled: false },
+		preferences: { animationsEnabled: false, glassEffectsEnabled: false, ...options.preferences },
 		requiresPasswordChange: false
 	};
 	const version = {

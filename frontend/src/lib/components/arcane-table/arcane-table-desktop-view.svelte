@@ -102,6 +102,7 @@
 		getTableDisplayEntries(flatRows, rowIndex, groupedRows, groupCollapsedState, hasExpand ? expandedRows : undefined)
 	);
 	const shouldVirtualize = $derived(entries.length > VIRTUALIZE_THRESHOLD);
+	const intrinsicColumns = $derived(table.getVisibleLeafColumns().some((column) => column.columnDef.meta?.truncate === false));
 	// Widths in px from an auto-layout pass, locked so overflowing tables scroll instead of squashing.
 	let lockedColumns = $state<{ key: string; widths: number[] } | null>(null);
 	const columnKey = $derived(
@@ -110,7 +111,9 @@
 			.map((column) => column.id)
 			.join('|') + `:${hasExpand}:${wrapText}`
 	);
-	const columnWidths = $derived(shouldVirtualize && lockedColumns?.key === columnKey ? lockedColumns.widths : null);
+	const columnWidths = $derived(
+		shouldVirtualize && !intrinsicColumns && lockedColumns?.key === columnKey ? lockedColumns.widths : null
+	);
 	let settledWidths = $state<{ key: string; widths: Record<string, number> }>({ key: '', widths: {} });
 	let layoutWidth = $state(0);
 	const settleKey = $derived(`${columnKey}:${layoutWidth}`);
@@ -129,7 +132,8 @@
 	$effect(() => {
 		const tableNode = tableElement;
 		const key = settleKey;
-		if (!tableNode || columnWidths || flatRows.length === 0) return;
+		const visibleRows = rowVirtualizer.virtualItems;
+		if (!tableNode || columnWidths || flatRows.length === 0 || (shouldVirtualize && visibleRows.length === 0)) return;
 		const frame = requestAnimationFrame(() => {
 			const previous = settledWidths.key === key ? settledWidths.widths : {};
 			const next = { ...previous };
@@ -196,7 +200,7 @@
 		let columnsPending = false;
 		let frame = 0;
 		const measureColumns = () => {
-			if (columnWidths || !body.querySelector('tr[data-index]')) return;
+			if (intrinsicColumns || columnWidths || !body.querySelector('tr[data-index]')) return;
 			const cells = tableNode.tHead?.rows[0]?.cells;
 			if (!cells?.length) return;
 			lockedColumns = {
@@ -395,7 +399,9 @@
 						aria-sort={sorted ? ariaSort[sorted] : undefined}
 						pinned={header.column.id === 'actions'}
 						data-selection={header.column.id === 'select' || undefined}
-						data-column-id={meta?.width === 'max' || header.column.id === 'select' || header.column.id === 'actions'
+						data-column-id={(meta?.width === 'max' && meta.truncate !== false) ||
+						header.column.id === 'select' ||
+						header.column.id === 'actions'
 							? undefined
 							: header.column.id}
 						style={colWidth

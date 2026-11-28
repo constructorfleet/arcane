@@ -1577,8 +1577,19 @@ test.describe('Project Detail Page', () => {
 
 		const projectName = `test-log-autostart-${Date.now()}`;
 		let projectId = '';
+		const original = await readApiData<{ preferences?: { autoStartLogs?: boolean } }>(
+			await page.request.get('/api/auth/me'),
+			'Get log playback preference'
+		);
+		const setLogAutoplay = async (autoStartLogs: boolean) => {
+			const response = await page.request.patch('/api/auth/me/profile', {
+				data: { preferences: { autoStartLogs } }
+			});
+			expect(response.ok()).toBe(true);
+		};
 
 		try {
+			await setLogAutoplay(true);
 			const created = await createExitedMarkerProject(page, projectName);
 			projectId = created.projectId;
 
@@ -1592,10 +1603,7 @@ test.describe('Project Detail Page', () => {
 			).toHaveAttribute('data-is-streaming', 'true', { timeout: 15000 });
 			await expect(logViewer).toContainText(created.marker, { timeout: 20000 });
 
-			// PersistedState JSON-serializes values, so the stored form is the quoted string "false".
-			await page.evaluate(() =>
-				localStorage.setItem('arcane_log_auto_start', JSON.stringify('false'))
-			);
+			await setLogAutoplay(false);
 			await page.reload();
 			await page.waitForLoadState('load');
 
@@ -1605,6 +1613,7 @@ test.describe('Project Detail Page', () => {
 				'The persisted opt-out should keep the stream stopped'
 			).toHaveAttribute('data-is-streaming', 'false', { timeout: 15000 });
 		} finally {
+			await setLogAutoplay(original.preferences?.autoStartLogs ?? true);
 			await destroyProjectByIdViaAPI(page, projectId);
 		}
 	});

@@ -294,6 +294,24 @@
 		</SettingsRow>
 	</SettingsSection>
 
+	<SettingsSection title={m.common_logs()}>
+		<SettingsRow
+			for="account-auto-start-logs"
+			label={m.automatically_start_log_playback()}
+			description={m.automatically_start_log_playback_description()}
+			layout="switch"
+		>
+			{#snippet children({ describedBy })}
+				<Switch
+					id="account-auto-start-logs"
+					checked={preferences.autoStartLogs ?? true}
+					onCheckedChange={(checked) => void saveUserPreferences({ autoStartLogs: checked })}
+					aria-describedby={describedBy}
+				/>
+			{/snippet}
+		</SettingsRow>
+	</SettingsSection>
+
 	<SettingsSection title={m.language_and_region()}>
 		<SettingsRow label={m.language()} description={m.account_language_desc()} layout="switch">
 			{#snippet children({ describedBy })}

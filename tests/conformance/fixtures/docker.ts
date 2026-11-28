@@ -10,7 +10,8 @@ import type { Volume } from '../../../frontend/src/lib/types/volume';
 const created = '2026-11-26T12:00:00Z';
 export const imageId = 'sha256:1111111111111111111111111111111111111111111111111111111111111111';
 const digest = 'sha256:2222222222222222222222222222222222222222222222222222222222222222';
-const imageReference = 'registry.example.test/observability/prometheus:3.0';
+const imageReference =
+	'docker.home.prettybaked.com/constructorfleet/observability-prometheus-server:3.0';
 const labels = {
 	'com.docker.swarm.service.id': 'service-1',
 	'com.docker.swarm.service.name': 'observability_prometheus',
@@ -147,12 +148,17 @@ export const volume: Volume = {
 export const imageRepositoryCopies: ImageRepositoryCopy[] = [
 	{
 		id: imageId,
-		artifactKey: `registry.example.test/observability/prometheus@${digest}|linux/amd64`,
+		artifactKey: `docker.home.prettybaked.com/constructorfleet/observability-prometheus-server@${digest}|linux/amd64`,
 		platform: 'linux/amd64',
 		environmentId: 'manager-a',
 		environmentName: 'QA node',
-		tags: [imageReference, 'registry.example.test/observability/prometheus:latest'],
-		repoDigests: [`registry.example.test/observability/prometheus@${digest}`],
+		tags: [
+			imageReference,
+			'docker.home.prettybaked.com/constructorfleet/observability-prometheus-server:latest'
+		],
+		repoDigests: [
+			`docker.home.prettybaked.com/constructorfleet/observability-prometheus-server@${digest}`
+		],
 		pinnedReferences: [],
 		inUse: true
 	}
@@ -161,10 +167,15 @@ export const imageSummary: ImageSummary = {
 	id: imageId,
 	artifactKey: imageRepositoryCopies[0]!.artifactKey,
 	platform: 'linux/amd64',
-	repo: 'registry.example.test/observability/prometheus',
+	repo: 'docker.home.prettybaked.com/constructorfleet/observability-prometheus-server',
 	tag: '3.0',
-	repoTags: [imageReference, 'registry.example.test/observability/prometheus:latest'],
-	repoDigests: [`registry.example.test/observability/prometheus@${digest}`],
+	repoTags: [
+		imageReference,
+		'docker.home.prettybaked.com/constructorfleet/observability-prometheus-server:latest'
+	],
+	repoDigests: [
+		`docker.home.prettybaked.com/constructorfleet/observability-prometheus-server@${digest}`
+	],
 	created: 1795694400,
 	size: 123000000,
 	virtualSize: 123000000,

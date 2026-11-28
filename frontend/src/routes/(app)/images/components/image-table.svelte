@@ -287,7 +287,7 @@
 
 	const allColumns = $derived([
 		{ accessorKey: 'id', title: m.common_id(), hidden: true },
-		{ accessorKey: 'repo', title: m.common_image(), sortable: true, cell: RepoCell },
+		{ accessorKey: 'repo', title: m.common_image(), sortable: true, cell: RepoCell, width: 'max', truncate: false },
 		{ accessorKey: 'platform', title: m.platform(), cell: PlatformCell },
 		{
 			accessorKey: 'inUse',
@@ -378,11 +378,11 @@
 </script>
 
 {#snippet RepoCell({ item }: { item: ImageRow })}
-	<div class="flex w-full resource-name-responsive-width min-w-0 flex-col items-start gap-1">
+	<div class="flex min-w-max flex-col items-start gap-1">
 		{#if item.repo && item.repo !== '<none>'}
 			<ResourceNameLink class="w-full max-w-full flex-nowrap whitespace-nowrap" href={imageHref(item)} hitArea="cell"
 				><ImagesIcon data-resource-icon="image" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span
-					class="min-w-0 flex-1 truncate">{item.repo}</span
+					class="whitespace-nowrap">{item.repo}</span
 				></ResourceNameLink
 			>
 		{:else}

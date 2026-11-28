@@ -262,6 +262,7 @@ func TestUserProfileValidationAndPersistence(t *testing.T) {
 		InterfaceFont: new("'Inter', 微软雅黑"),
 		MonospaceFont: new("JetBrains Mono"),
 		CodeFont:      new(`"Fira Code"`),
+		AutoStartLogs: new(false),
 	}
 	_, err = userSvc.UpdateUser(ctx, reloaded, nil)
 	require.NoError(t, err)
@@ -271,12 +272,16 @@ func TestUserProfileValidationAndPersistence(t *testing.T) {
 	require.Equal(t, "'Inter', 微软雅黑", kit.FromPtr(reloaded.Preferences.InterfaceFont))
 	require.Equal(t, "JetBrains Mono", kit.FromPtr(reloaded.Preferences.MonospaceFont))
 	require.Equal(t, `"Fira Code"`, kit.FromPtr(reloaded.Preferences.CodeFont))
+	require.NotNil(t, reloaded.Preferences.AutoStartLogs)
+	require.False(t, *reloaded.Preferences.AutoStartLogs)
 
 	dto, err = userSvc.ToUserResponseDto(ctx, *reloaded)
 	require.NoError(t, err)
 	require.Equal(t, "'Inter', 微软雅黑", kit.FromPtr(dto.Preferences.InterfaceFont))
 	require.Equal(t, "JetBrains Mono", kit.FromPtr(dto.Preferences.MonospaceFont))
 	require.Equal(t, `"Fira Code"`, kit.FromPtr(dto.Preferences.CodeFont))
+	require.NotNil(t, dto.Preferences.AutoStartLogs)
+	require.False(t, *dto.Preferences.AutoStartLogs)
 
 	conflictingUser := createTestUser(t, userSvc, "user-2", "another-user")
 	conflictingUser.Username = u.Username

@@ -25,11 +25,16 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 
-	import { ActionButtonGroup } from '#lib/components/action-button-group/index.js';
+	import { actionConfigs, type ActionConfig } from '#lib/components/arcane-button/index.js';
+	import { ResourceNameLink } from '#lib/components/arcane-table/index.js';
+	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
 	import MemoryRing from '#lib/components/memory-ring.svelte';
 	import MetricRing, { type MetricRingVariant } from '#lib/components/metric-ring.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
+	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
+	import { Spinner } from '#lib/components/ui/spinner/index.js';
+	import * as Table from '#lib/components/ui/table/index.js';
 	import { UpdateIcon, VerifiedCheckIcon, type IconType } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { featureStore } from '#lib/stores/features.store.svelte.js';
@@ -51,14 +56,12 @@
 	} = $props();
 	const showVulnerabilities = $derived(rows.some((row) => featureStore.isEnabled('vulnerabilityManagement', row.environment.id)));
 	const showPods = $derived(rows.some((row) => row.podCount !== null));
-	const headCell =
-		'h-9 px-3 text-left align-middle text-xs-plus leading-5 font-medium whitespace-nowrap text-muted-foreground first:pl-2 last:pr-2';
-	const bodyCell = 'px-3 py-2.5 align-middle first:pl-2 last:pr-2';
 </script>
 
 {#snippet actionCount(count: number, icon: IconType)}
 	{@const Icon = count > 0 ? icon : VerifiedCheckIcon}
-	<a
+	<ResourceNameLink
+		hitArea="cell"
 		href={resolve('/(app)/updates')}
 		class={cn(
 			'inline-flex items-center gap-1.5 text-sm tabular-nums transition-colors hover:underline',
@@ -67,20 +70,21 @@
 	>
 		<Icon class={cn('size-3.5 shrink-0', count === 0 && 'text-success')} />
 		{count}
-	</a>
+	</ResourceNameLink>
 {/snippet}
 
 {#snippet riskScore(risk: EnvironmentTableRow['risk'])}
 	{#if risk}
 		{@const band = getRiskBandDisplay(risk.band, risk.status)}
-		<a
+		<ResourceNameLink
+			hitArea="cell"
 			href={resolve('/(app)/security')}
 			class="inline-flex items-center gap-2 text-sm tabular-nums hover:underline"
 			title={band.label}
 		>
 			<span class="size-2 shrink-0 rounded-full {band.barClass}"></span>
 			{risk.status === 'unavailable' ? '–' : risk.score}
-		</a>
+		</ResourceNameLink>
 	{:else}
 		<span class="text-xs text-muted-foreground">—</span>
 	{/if}
@@ -116,34 +120,53 @@
 {/snippet}
 
 <div class="overflow-x-auto">
-	<table class="w-full text-sm">
-		<thead>
-			<tr class="border-b border-border/40">
-				<th class={headCell}>{m.common_name()}</th>
-				<th class={headCell}>{m.common_version()}</th>
-				<th class={headCell}>{m.common_status()}</th>
-				<th class={cn(headCell, 'text-right')}>{m.containers()}</th>
-				<th class={cn(headCell, 'text-right')}>{m.images()}</th>
-				{#if showPods}<th class={cn(headCell, 'text-right')}>{m.podman_pods_title()}</th>{/if}
-				<th class={cn(headCell, 'text-right')}>{m.updates()}</th>
-				{#if showVulnerabilities}<th class={cn(headCell, 'text-right')}>{m.risk()}</th>{/if}
-				<th class={cn(headCell, 'text-right')}>{m.reclaimable()}</th>
-				<th class={cn(headCell, 'text-right')}>{m.cpu_usage()}</th>
-				<th class={cn(headCell, 'text-right')}>{m.memory_usage()}</th>
-				<th class={cn(headCell, 'text-right')}>{m.disk()}</th>
-				<th class={headCell}></th>
-			</tr>
-		</thead>
-		<tbody>
+	<Table.Root>
+		<Table.Header>
+			<Table.Row>
+				<Table.Head pinned><span class="sr-only">{m.common_actions()}</span></Table.Head>
+				<Table.Head>{m.common_name()}</Table.Head>
+				<Table.Head>{m.common_version()}</Table.Head>
+				<Table.Head>{m.common_status()}</Table.Head>
+				<Table.Head class="text-right">{m.containers()}</Table.Head>
+				<Table.Head class="text-right">{m.images()}</Table.Head>
+				{#if showPods}<Table.Head class="text-right">{m.podman_pods_title()}</Table.Head>{/if}
+				<Table.Head class="text-right">{m.updates()}</Table.Head>
+				{#if showVulnerabilities}<Table.Head class="text-right">{m.risk()}</Table.Head>{/if}
+				<Table.Head class="text-right">{m.reclaimable()}</Table.Head>
+				<Table.Head class="text-right">{m.cpu_usage()}</Table.Head>
+				<Table.Head class="text-right">{m.memory_usage()}</Table.Head>
+				<Table.Head class="text-right">{m.disk()}</Table.Head>
+			</Table.Row>
+		</Table.Header>
+		<Table.Body>
 			{#each rows as row (row.environment.id)}
 				{@const stats = getLiveStatsState(row.environment.id)?.stats ?? null}
 				{@const statsStatus = getLiveStatsStatus(row.environment)}
-				<tr class="border-b border-border/40 transition-colors last:border-0 hover:bg-muted/30">
-					<td class={bodyCell}>
+				<Table.Row>
+					<Table.Cell pinned>
+						<RowActionsMenu name={row.environment.name}>
+							{#each row.menuButtons as button (button.id)}
+								{@const config = actionConfigs[button.action] as ActionConfig}
+								{@const Icon = button.icon ?? config.IconComponent}
+								{@const destructive = button.destructive || config.tone === 'outline-destructive'}
+								{#if destructive}<DropdownMenu.Separator />{/if}
+								<DropdownMenu.Item
+									variant={destructive ? 'destructive' : 'default'}
+									disabled={button.disabled || button.loading}
+									title={button.disabledReason}
+									onclick={() => button.onclick?.()}
+								>
+									{#if button.loading}<Spinner class="size-4" />{:else if Icon}<Icon class="size-4" />{/if}
+									{button.label}
+								</DropdownMenu.Item>
+							{/each}
+						</RowActionsMenu>
+					</Table.Cell>
+					<Table.Cell>
 						<div class="flex min-w-0 items-center gap-2">
-							<a class="truncate font-medium hover:underline" href={resolve('/(app)/agents/[id]', { id: row.environment.id })}>
+							<ResourceNameLink hitArea="cell" href={resolve('/(app)/agents/[id]', { id: row.environment.id })}>
 								{row.environment.name}
-							</a>
+							</ResourceNameLink>
 							{#if row.podCount !== null}
 								<Badge variant="purple" size="sm">{m.podman()}</Badge>
 							{/if}
@@ -151,8 +174,8 @@
 						{#if statsStatus === 'unavailable'}
 							<p class="text-xs text-muted-foreground">{m.stats_unavailable()}</p>
 						{/if}
-					</td>
-					<td class={bodyCell}>
+					</Table.Cell>
+					<Table.Cell>
 						{#if row.versionText}
 							<Badge variant="gray" size="sm" mono>
 								{row.versionText}
@@ -165,46 +188,46 @@
 						{:else}
 							<span class="text-xs text-muted-foreground">—</span>
 						{/if}
-					</td>
-					<td class={bodyCell}>
+					</Table.Cell>
+					<Table.Cell>
 						<span class="flex items-center gap-2">
 							<span class={cn('size-2 rounded-full', row.online ? 'bg-success' : 'bg-muted-foreground/40')}></span>
 							<span class="text-sm text-muted-foreground">{row.online ? m.common_online() : m.common_offline()}</span>
 						</span>
-					</td>
+					</Table.Cell>
 					{#if !row.online}
-						<td class={bodyCell} colspan={7 + Number(showVulnerabilities) + Number(showPods)}>
+						<Table.Cell colspan={7 + Number(showVulnerabilities) + Number(showPods)}>
 							<span class="text-sm text-muted-foreground">
 								{row.environment.lastSeen
 									? m.offline_last_seen({ time: formatRelativeTime(row.environment.lastSeen) })
 									: m.common_offline()}
 							</span>
-						</td>
+						</Table.Cell>
 					{:else if row.loading}
-						<td class={bodyCell} colspan={7 + Number(showVulnerabilities) + Number(showPods)}
-							><Skeleton class="h-4 w-full max-w-md" /></td
+						<Table.Cell colspan={7 + Number(showVulnerabilities) + Number(showPods)}
+							><Skeleton class="h-4 w-full max-w-md" /></Table.Cell
 						>
 					{:else}
-						<td class={cn(bodyCell, 'text-right')}><span class="tabular-nums">{row.running}/{row.total}</span></td>
-						<td class={cn(bodyCell, 'text-right')}><span class="tabular-nums">{row.images}</span></td>
+						<Table.Cell class="text-right"><span class="tabular-nums">{row.running}/{row.total}</span></Table.Cell>
+						<Table.Cell class="text-right"><span class="tabular-nums">{row.images}</span></Table.Cell>
 						{#if showPods}
-							<td class={cn(bodyCell, 'text-right')}>
+							<Table.Cell class="text-right">
 								{#if row.podCount === null}
 									<span class="text-xs text-muted-foreground">—</span>
 								{:else}
 									<span class="tabular-nums">{row.podCount}</span>
 								{/if}
-							</td>
+							</Table.Cell>
 						{/if}
-						<td class={cn(bodyCell, 'text-right')}>{@render actionCount(row.updates, UpdateIcon)}</td>
+						<Table.Cell class="text-right">{@render actionCount(row.updates, UpdateIcon)}</Table.Cell>
 						{#if showVulnerabilities}
-							<td class={cn(bodyCell, 'text-right')}>
+							<Table.Cell class="text-right">
 								{#if featureStore.isEnabled('vulnerabilityManagement', row.environment.id)}
 									{@render riskScore(row.risk)}
 								{/if}
-							</td>
+							</Table.Cell>
 						{/if}
-						<td class={cn(bodyCell, 'text-right')}>
+						<Table.Cell class="text-right">
 							{#if row.reclaimable === null}
 								<span class="text-xs text-muted-foreground">—</span>
 							{:else}
@@ -212,20 +235,15 @@
 									>{bytes.format(row.reclaimable, { unitSeparator: ' ' }) ?? '-'}</span
 								>
 							{/if}
-						</td>
-						<td class={cn(bodyCell, 'text-right')}>{@render metric(getCpuMetric(stats), 'cpu', statsStatus)}</td>
-						<td class={cn(bodyCell, 'text-right')}
-							>{@render metric(getMemoryMetric(stats), 'memory', statsStatus, stats?.memoryUsage, stats?.memoryTotal)}</td
+						</Table.Cell>
+						<Table.Cell class="text-right">{@render metric(getCpuMetric(stats), 'cpu', statsStatus)}</Table.Cell>
+						<Table.Cell class="text-right"
+							>{@render metric(getMemoryMetric(stats), 'memory', statsStatus, stats?.memoryUsage, stats?.memoryTotal)}</Table.Cell
 						>
-						<td class={cn(bodyCell, 'text-right')}>{@render metric(getDiskMetric(stats), 'disk', statsStatus)}</td>
+						<Table.Cell class="text-right">{@render metric(getDiskMetric(stats), 'disk', statsStatus)}</Table.Cell>
 					{/if}
-					<td class={cn(bodyCell, 'text-right')}>
-						<div class="flex items-center justify-end gap-1">
-							<ActionButtonGroup buttons={row.menuButtons} size="sm" />
-						</div>
-					</td>
-				</tr>
+				</Table.Row>
 			{/each}
-		</tbody>
-	</table>
+		</Table.Body>
+	</Table.Root>
 </div>

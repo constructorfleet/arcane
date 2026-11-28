@@ -36,6 +36,10 @@
 </a>
 
 <style>
+	.resource-name-cell-hit-area {
+		position: static;
+	}
+
 	:global(td:has(.resource-name-cell-hit-area)) {
 		position: relative;
 		overflow: clip;
@@ -44,7 +48,7 @@
 	:global(td .resource-name-cell-hit-area::after) {
 		position: absolute;
 		z-index: 0;
-		inset: -0.75rem -1.5rem;
+		inset: 0;
 		border-radius: 0.25rem;
 		content: '';
 	}

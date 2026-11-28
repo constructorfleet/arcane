@@ -17,6 +17,7 @@ const AVATAR_PATH = fileURLToPath(
 type UserPreferences = {
 	themeMode?: 'light' | 'dark' | 'system';
 	keyboardShortcutsEnabled?: boolean;
+	autoStartLogs?: boolean;
 	defaultLandingPage?: string;
 	defaultProjectEditorLayout?: 'auto' | 'classic' | 'tree';
 	interfaceFont?: string;
@@ -251,6 +252,20 @@ test('manages an isolated account, preferences, credentials, and sessions', asyn
 				preferences: { keyboardShortcutsEnabled }
 			});
 
+			const logAutoplay = accountPage.getByRole('switch', {
+				name: 'Automatically start log playback',
+				exact: true
+			});
+			await expect(logAutoplay).toBeChecked();
+			const autoplayResponse = await waitForProfileUpdate(accountPage, () => logAutoplay.click());
+			const autoplayUser = await readApiData<AccountUser>(
+				autoplayResponse,
+				'Save log playback preference'
+			);
+			expect(autoplayUser.preferences?.autoStartLogs).toBe(false);
+			await accountPage.reload();
+			await expect(logAutoplay).not.toBeChecked();
+
 			const interfaceFontTrigger = accountPage.getByLabel('Interface font', { exact: true });
 			await interfaceFontTrigger.click();
 			await accountPage.getByRole('option', { name: 'Custom', exact: true }).click();
@@ -277,6 +292,7 @@ test('manages an isolated account, preferences, credentials, and sessions', asyn
 					defaultLandingPage: landingPage,
 					defaultProjectEditorLayout: projectEditorLayout,
 					keyboardShortcutsEnabled,
+					autoStartLogs: false,
 					interfaceFont: '0xProto'
 				}
 			});
