@@ -11,7 +11,7 @@
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
 	import ResourceNameLink from '#lib/components/arcane-table/resource-name-link.svelte';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
-	import TableIdentityCell from '#lib/components/arcane-table/table-identity-cell.svelte';
+	import TableIdentityCell, { type IdentityStatus } from '#lib/components/arcane-table/table-identity-cell.svelte';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import IfPermitted from '#lib/components/if-permitted.svelte';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
@@ -124,11 +124,16 @@
 	];
 
 	let mobileFieldVisibility = $state<Record<string, boolean>>({});
+	function stackIdentityStatus(item: StackRow): IdentityStatus | undefined {
+		if (item.runningTasks == null || item.desiredTasks == null) return undefined;
+		if (item.desiredTasks === 0) return 'gray';
+		return item.runningTasks >= item.desiredTasks ? 'green' : 'red';
+	}
 </script>
 
 {#snippet NameCell({ item }: { item: StackRow })}
 	<ResourceNameLink href={stackHref(item)} hitArea="cell">
-		<TableIdentityCell icon={StacksIcon} kind="stack">
+		<TableIdentityCell icon={StacksIcon} kind="stack" status={stackIdentityStatus(item)}>
 			{item.name}
 		</TableIdentityCell></ResourceNameLink
 	>
@@ -169,7 +174,7 @@
 		{item}
 		icon={() => ({
 			component: StacksIcon,
-			variant: 'purple'
+			status: stackIdentityStatus(item)
 		})}
 		title={(item: StackRow) => item.name}
 		href={stackHref}

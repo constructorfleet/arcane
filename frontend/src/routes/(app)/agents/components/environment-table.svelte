@@ -235,29 +235,17 @@
 	]);
 
 	let mobileFieldVisibility = $state<Record<string, boolean>>({});
-
-	const statusDotClass: Record<string, string> = {
-		online: 'bg-success',
-		pending: 'bg-warning'
-	};
 </script>
 
 {#snippet EnvironmentCell({ item }: { item: Environment })}
 	{@const statusValue = resolveEnvironmentStatus(item)}
-	<TableIdentityCell icon={AgentIcon} kind="agent" iconContainerClass="size-8 bg-muted" class="relative gap-3">
-		<span
-			class={[
-				'absolute top-0 left-5 size-3 rounded-full border-2 border-background',
-				statusDotClass[statusValue] ?? 'bg-destructive'
-			]}
-			aria-hidden="true"
-		></span>
-		<div class="flex min-w-0 flex-col gap-0.5 leading-tight">
-			<ResourceNameLink href={resolve('/(app)/agents/[id]', { id: item.id })} hitArea="cell" class="leading-tight"
-				>{item.name}</ResourceNameLink
-			>
-			<span class="font-mono text-xs leading-tight text-muted-foreground">{item.apiUrl}</span>
-		</div>
+	<TableIdentityCell icon={AgentIcon} kind="agent" status={getEnvironmentStatusVariant(statusValue)}>
+		<ResourceNameLink href={resolve('/(app)/agents/[id]', { id: item.id })} hitArea="cell" class="leading-tight"
+			>{item.name}</ResourceNameLink
+		>
+		{#snippet secondary()}
+			<span class="truncate font-mono text-xs leading-tight text-muted-foreground" title={item.apiUrl}>{item.apiUrl}</span>
+		{/snippet}
 	</TableIdentityCell>
 {/snippet}
 
@@ -289,7 +277,7 @@
 })}
 	<UniversalMobileCard
 		{item}
-		icon={{ component: AgentIcon, variant: 'emerald' }}
+		icon={{ component: AgentIcon, status: getEnvironmentStatusVariant(resolveEnvironmentStatus(item)) }}
 		title={(item: Environment) => item.name || item.id}
 		subtitle={(item: Environment) => ((mobileFieldVisibility['id'] ?? true) ? item.id : null)}
 		badges={[{ variant: 'green', text: m.resource_environment_cap() }]}

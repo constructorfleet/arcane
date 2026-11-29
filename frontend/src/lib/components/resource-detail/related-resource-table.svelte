@@ -124,7 +124,7 @@
 {#snippet mobile({ item }: { item: RelatedResourceRow })}
 	<UniversalMobileCard
 		{item}
-		icon={{ component: icon, variant: 'gray' }}
+		icon={{ component: icon }}
 		title={(row) => row.name}
 		href={(row) => row.href}
 		rowActions={actions}

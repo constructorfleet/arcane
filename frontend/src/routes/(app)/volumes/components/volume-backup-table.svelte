@@ -612,7 +612,7 @@
 })}
 	<UniversalMobileCard
 		{item}
-		icon={{ component: BackupIcon, variant: 'blue' }}
+		icon={{ component: BackupIcon }}
 		title={(item) => item.id}
 		badges={[backupManagementBadge]}
 		fields={[

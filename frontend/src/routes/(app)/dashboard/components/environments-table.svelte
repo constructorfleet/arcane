@@ -40,6 +40,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { featureStore } from '#lib/stores/features.store.svelte.js';
 	import { cn } from '#lib/utils.js';
+	import { getEnvironmentStatusVariant, resolveEnvironmentStatus } from '#lib/utils/docker.js';
 	import { bytes, formatRelativeTime } from '#lib/utils/formatting.js';
 	import { getRiskBandDisplay } from '#lib/utils/vulnerability.js';
 
@@ -166,7 +167,10 @@
 					<Table.Cell data-column-id="name">
 						<div class="flex min-w-0 items-center gap-2">
 							<ResourceNameLink hitArea="cell" href={resolve('/(app)/agents/[id]', { id: row.environment.id })}>
-								<TableIdentityCell icon={AgentIcon} kind="agent" iconClass={row.online ? 'text-success' : 'text-muted-foreground'}
+								<TableIdentityCell
+									icon={AgentIcon}
+									kind="agent"
+									status={getEnvironmentStatusVariant(resolveEnvironmentStatus(row.environment))}
 									>{row.environment.name}</TableIdentityCell
 								>
 							</ResourceNameLink>

@@ -1,3 +1,9 @@
+# 3.0.1-cf.118
+
+- Apply the Agents-style bordered icon holder throughout shared table identity cells and mobile row cards. Keep the icon stable, place secondary content beside it, and use a corner dot for observed runtime or health state. Usage alone does not show a health dot.
+- Simplify the Containers list State column. Move the color-coded healthcheck icon beside the badge at the Updates icon size, align status text below the badge, and remove inline Start and Stop buttons from the column.
+- Validation: formatting, lint, and the frontend build passed. Focused browser reruns passed across desktop and mobile in light and dark mode, including shared table enforcement, icon centering, long image names, and Containers state alignment. The development frontend was also checked against live data. Release CI and deployed acceptance follow the PR.
+
 # 3.0.1-cf.117
 
 - Apply the approved Nerd Fonts interface catalog through the existing shared SVG exports, including distinct resource icons across navigation, lists, related menus and details. Fixes #275 (UX-01 / UX-02).

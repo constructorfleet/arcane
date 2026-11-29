@@ -34,6 +34,8 @@
 	import { blockedUpdateTitle, formatImageUpdateCheckedAt, formatImageUpdateValue } from '#lib/utils/image-updates.js';
 	import { applyScopedUpdate, summarizeUpdateResult, throwOnUpdateFailure } from '#lib/utils/update-actions.js';
 
+	import { getProjectIdentityStatus } from '../../projects/projects-table.helpers.js';
+
 	type ProjectRow = EnvironmentRow<Project>;
 	type ProjectUpdateRow = {
 		id: string;
@@ -199,7 +201,7 @@
 {/snippet}
 
 {#snippet NameCell({ item }: { item: ProjectUpdateRow })}
-	<TableIdentityCell icon={ProjectsIcon}>
+	<TableIdentityCell icon={ProjectsIcon} status={getProjectIdentityStatus(item.project.status)}>
 		<div class="flex min-w-0 items-center gap-2">
 			{#if item.project.isDiscovered}
 				<span class="block max-w-resource-name truncate font-medium" title={item.name}>{item.name}</span>
@@ -267,10 +269,7 @@
 {#snippet ProjectUpdatesMobileCard({ item }: { item: ProjectUpdateRow })}
 	<UniversalMobileCard
 		{item}
-		icon={() => ({
-			component: ProjectsIcon,
-			variant: 'amber' as const
-		})}
+		icon={{ component: ProjectsIcon, status: getProjectIdentityStatus(item.project.status) }}
 		title={(item: ProjectUpdateRow) => item.name}
 		subtitle={(item: ProjectUpdateRow) => item.imageSummary}
 		badges={[(item: ProjectUpdateRow) => (item.blockedTitle ? { variant: 'amber' as const, text: m.blocked() } : null)]}

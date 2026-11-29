@@ -225,7 +225,7 @@
 {#snippet UserMobileCardSnippet({ item, mobileFieldVisibility }: { item: User; mobileFieldVisibility: MobileFieldVisibility })}
 	<UniversalMobileCard
 		{item}
-		icon={{ component: UserIcon, variant: 'blue' }}
+		icon={{ component: UserIcon }}
 		title={(item: User) => item.username}
 		subtitle={(item: User) => ((mobileFieldVisibility['email'] ?? true) && item.email ? item.email : null)}
 		badges={[

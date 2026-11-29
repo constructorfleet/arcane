@@ -476,10 +476,7 @@
 })}
 	<UniversalMobileCard
 		{item}
-		icon={(item) => ({
-			component: VolumesIcon,
-			variant: item.inUse ? 'emerald' : 'amber'
-		})}
+		icon={{ component: VolumesIcon }}
 		title={(item) => item.name}
 		subtitle={(item) => ((mobileFieldVisibility['id'] ?? true) ? item.id : null)}
 		badges={[inUseBadge(mobileFieldVisibility['inUse'] ?? true)]}

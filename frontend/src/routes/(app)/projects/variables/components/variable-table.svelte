@@ -185,7 +185,7 @@
 })}
 	<UniversalMobileCard
 		{item}
-		icon={{ component: VariableIcon, variant: 'blue' }}
+		icon={{ component: VariableIcon }}
 		title={(item: GlobalVariable) => item.key}
 		badges={[
 			(item: GlobalVariable) => (item.isSecret ? { variant: 'amber' as const, text: m.secret() } : null),

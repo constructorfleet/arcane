@@ -4,14 +4,14 @@
 	import TableCheckbox from '#lib/components/arcane-table/arcane-table-checkbox.svelte';
 	import { getMobileRowSelection, hasMobileRowSelection } from '#lib/components/arcane-table/arcane-table.types.svelte.js';
 	import EnvironmentCell from '#lib/components/arcane-table/cells/environment-cell.svelte';
-	import TableIdentityCell from '#lib/components/arcane-table/table-identity-cell.svelte';
+	import TableIdentityCell, { type IdentityStatus } from '#lib/components/arcane-table/table-identity-cell.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import type { IconType } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { cn } from '#lib/utils.js';
 	import { rowKey } from '#lib/utils/environments.js';
 
-	import { iconBgClass, iconTextClass, type IconVariant } from './icon-variants.js';
+	import { iconTextClass, type IconVariant } from './icon-variants.js';
 	import ResourceCardField from './resource-card-field.svelte';
 	import ResourceCardMeta from './resource-card-meta.svelte';
 	import ResourceCard from './resource-card.svelte';
@@ -20,7 +20,7 @@
 
 	interface IconConfig {
 		component: IconType;
-		variant: IconVariant;
+		status?: IdentityStatus;
 		imageUrl?: string;
 		alt?: string;
 	}
@@ -165,9 +165,7 @@
 			icon={identityIcon.component}
 			imageUrl={identityIcon.imageUrl}
 			imageAlt={identityIcon.alt ?? ''}
-			iconClass={iconTextClass[identityIcon.variant]}
-			iconContainerClass="size-8 ring-1 ring-foreground/5 ring-inset {iconBgClass[identityIcon.variant]}"
-			class="gap-3"
+			status={identityIcon.status}
 		>
 			{@render cardTitleContent()}
 		</TableIdentityCell>

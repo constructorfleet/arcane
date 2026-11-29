@@ -295,10 +295,7 @@
 {#snippet NetworkMobileCardSnippet({ item, mobileFieldVisibility }: { item: NetworkRow; mobileFieldVisibility: FieldVisibility })}
 	<UniversalMobileCard
 		{item}
-		icon={(item: NetworkRow) => ({
-			component: NetworksIcon,
-			variant: item.inUse ? 'emerald' : 'amber'
-		})}
+		icon={{ component: NetworksIcon }}
 		title={(item: NetworkRow) => item.name}
 		subtitle={(item: NetworkRow) => ((mobileFieldVisibility['id'] ?? true) ? item.id : null)}
 		badges={[(item: NetworkRow) => getNetworkStatusBadge(item, mobileFieldVisibility['inUse'] ?? true)]}

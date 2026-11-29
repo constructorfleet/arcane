@@ -179,7 +179,7 @@
 })}
 	<UniversalMobileCard
 		{item}
-		icon={{ component: ApiKeyIcon, variant: 'blue' }}
+		icon={{ component: ApiKeyIcon }}
 		title={(item: FederatedCredential) => item.name}
 		subtitle={(item: FederatedCredential) => ((mobileFieldVisibility['issuerUrl'] ?? true) ? item.issuerUrl : null)}
 		badges={[

@@ -9,7 +9,7 @@
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
 	import ResourceNameLink from '#lib/components/arcane-table/resource-name-link.svelte';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
-	import TableIdentityCell from '#lib/components/arcane-table/table-identity-cell.svelte';
+	import TableIdentityCell, { type IdentityStatus } from '#lib/components/arcane-table/table-identity-cell.svelte';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
@@ -344,19 +344,17 @@
 		{ id: 'containers', icon: ContainersIcon, label: m.resource_view_containers() },
 		{ id: 'volumes', icon: VolumesIcon, label: m.resource_view_volumes() }
 	] as const;
+	const nodeIdentityStatus: Partial<Record<string, IdentityStatus>> = {
+		ready: 'green',
+		down: 'red',
+		disconnected: 'red',
+		unknown: 'amber'
+	};
 </script>
 
 {#snippet HostnameCell({ item }: { item: NodeRow })}
 	{@const href = nodeDetailsHref(item)}
-	{@const iconClass =
-		item.status === 'ready'
-			? 'text-success'
-			: item.status === 'down'
-				? 'text-destructive'
-				: item.status === 'unknown'
-					? 'text-warning'
-					: 'text-muted-foreground'}
-	<TableIdentityCell icon={NodesIcon} kind="node" {iconClass}>
+	<TableIdentityCell icon={NodesIcon} kind="node" status={nodeIdentityStatus[item.status]}>
 		{#if href}<ResourceNameLink {href} hitArea="cell" class="w-full truncate"
 				><span class="truncate">{item.hostname}</span></ResourceNameLink
 			>{:else}<span class="truncate">{item.hostname}</span>{/if}
@@ -406,7 +404,7 @@
 		{item}
 		icon={() => ({
 			component: NodesIcon,
-			variant: item.role === 'manager' ? 'purple' : 'blue'
+			status: nodeIdentityStatus[item.status]
 		})}
 		title={(item: NodeRow) => item.hostname}
 		href={nodeDetailsHref}

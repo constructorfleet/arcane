@@ -242,7 +242,7 @@
 })}
 	<UniversalMobileCard
 		{item}
-		icon={{ component: RegistryIcon, variant: 'purple' as const }}
+		icon={{ component: RegistryIcon }}
 		title={(item) => item.url}
 		subtitle={(item) => ((mobileFieldVisibility['id'] ?? true) ? item.id : null)}
 		href={canBrowseRegistry ? (item: ContainerRegistry) => resolve('/(app)/images/registries/[id]', { id: item.id }) : undefined}

@@ -228,7 +228,7 @@
 })}
 	<UniversalMobileCard
 		{item}
-		icon={{ component: GlobeIcon, variant: 'blue' }}
+		icon={{ component: GlobeIcon }}
 		title={(item: Webhook) => item.name}
 		subtitle={(item: Webhook) => ((mobileFieldVisibility['targetName'] ?? true) ? targetNameLabel(item) : null)}
 		badges={[

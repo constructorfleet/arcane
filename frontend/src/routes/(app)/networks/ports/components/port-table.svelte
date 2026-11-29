@@ -111,10 +111,7 @@
 {#snippet PortMobileCardSnippet({ item, mobileFieldVisibility }: { item: PortRow; mobileFieldVisibility: MobileFieldVisibility })}
 	<UniversalMobileCard
 		{item}
-		icon={(item: PortMapping) => ({
-			component: ContainersIcon,
-			variant: item.isPublished ? 'blue' : 'gray'
-		})}
+		icon={{ component: ContainersIcon }}
 		title={(item: PortMapping) => mappingTitle(item)}
 		subtitle={(item: PortMapping) => ((mobileFieldVisibility['containerName'] ?? true) ? item.containerName : null)}
 		badges={[

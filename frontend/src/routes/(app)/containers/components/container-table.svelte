@@ -9,7 +9,6 @@
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
 	import type { SortState, TableViewMode } from '#lib/components/arcane-table/arcane-table.types.svelte';
-	import { iconBgClass, iconTextClass } from '#lib/components/arcane-table/cards/icon-variants.js';
 	import ActionMenuItem from '#lib/components/arcane-table/cells/action-menu-item.svelte';
 	import DetailLinksMenu from '#lib/components/arcane-table/detail-links-menu.svelte';
 	import { environmentColumns } from '#lib/components/arcane-table/environment-column.js';
@@ -78,6 +77,8 @@
 		formatUsagePercent,
 		getActionStatusMessage,
 		getContainerDisplayName,
+		getContainerIdentityStatus,
+		HEALTH_SUFFIX,
 		getProjectName,
 		getStateBadgeVariant,
 		getUsageTone,
@@ -457,7 +458,6 @@
 		}
 	] satisfies ColumnSpec<ContainerRow>[]);
 
-	const HEALTH_SUFFIX = /\s*\((healthy|unhealthy|health: starting)\)$/;
 	const healthStatus = {
 		healthy: { class: 'text-success', label: m.health_status_healthy },
 		unhealthy: { class: 'text-destructive', label: m.health_status_unhealthy },
@@ -579,13 +579,6 @@
 
 	function getGroupName(item: ContainerRow): string {
 		return getProjectName(item);
-	}
-
-	function getContainerIconVariant(state: string): 'emerald' | 'red' | 'amber' | 'gray' {
-		if (state === 'running') return 'emerald';
-		if (state === 'dead') return 'red';
-		if (state === 'exited') return 'gray';
-		return 'amber';
 	}
 </script>
 
@@ -715,26 +708,17 @@
 	{/if}
 {/snippet}
 
-{#snippet StatusCell({ item, view }: { item: ContainerRow; view: TableViewMode })}
-	{@const healthMatch = item.status?.match(HEALTH_SUFFIX)}
-	{@const health = healthMatch ? healthStatus[healthMatch[1] as keyof typeof healthStatus] : undefined}
-	<span class="inline-flex min-w-0 items-center gap-1.5">
-		{#if view === 'grid'}
-			<ClockIcon class="size-3.5 shrink-0" />
-		{:else if health}
-			<HealthIcon class="size-4 shrink-0 {health.class}" aria-label={health.label()} />
-		{/if}
-		<span class="truncate">{item.status?.replace(HEALTH_SUFFIX, '')}</span>
-	</span>
-{/snippet}
-
-{#snippet HealthIndicator(item: ContainerRow)}
+{#snippet HealthIndicator(item: ContainerRow, view: TableViewMode)}
 	{@const healthMatch = item.status?.match(HEALTH_SUFFIX)}
 	{@const health = healthMatch ? healthStatus[healthMatch[1] as keyof typeof healthStatus] : undefined}
 	{#if health}
-		<span class="inline-flex items-center gap-1 text-xs font-medium {health.class}">
-			<HealthIcon class="size-4 shrink-0" />
-			{health.label()}
+		<span class="inline-flex items-center gap-1 text-xs font-medium {health.class}" title={health.label()}>
+			{#if view === 'list'}
+				<HealthIcon class="size-4 shrink-0" role="img" aria-label={health.label()} />
+			{:else}
+				<HealthIcon class="size-4 shrink-0" aria-hidden="true" />
+				{health.label()}
+			{/if}
 		</span>
 	{/if}
 {/snippet}
@@ -755,58 +739,27 @@
 	{@const displayName = getContainerDisplayName(item)}
 	{@const iconUrl = getThemedIconUrl(item, mode.current)}
 	{@const projectLabel = groupByProject ? undefined : item.labels?.[COMPOSE_PROJECT_LABEL]}
-	{@const iconVariant = getContainerIconVariant(item.state)}
 	{@const href = resolve(`/(app)/containers/[containerId]?env=${encodeURIComponent(item.environmentId)}`, {
 		containerId: item.id
 	})}
-	{#if view === 'grid'}
-		<TableIdentityCell
-			icon={ContainersIcon}
-			kind="container"
-			imageUrl={iconUrl}
-			imageAlt=""
-			iconClass={iconTextClass[iconVariant]}
-			iconContainerClass="size-10 rounded-xl {iconBgClass[iconVariant]}"
-			class="gap-3"
-		>
-			<div class="flex min-w-0 flex-col">
-				<div class="flex min-w-0 items-center gap-2">
-					<ResourceNameLink {href} class="font-medium" hitArea="line"
-						><span class="truncate">{displayName}</span></ResourceNameLink
-					>
-					{@render NameBadges(item)}
-				</div>
+	<TableIdentityCell icon={ContainersIcon} kind="container" imageUrl={iconUrl} status={getContainerIdentityStatus(item)}>
+		<div class="flex min-w-0 items-center gap-2">
+			<ResourceNameLink {href} class="w-full font-medium" hitArea="line"
+				><span class="truncate">{displayName}</span></ResourceNameLink
+			>
+			{@render NameBadges(item)}
+			{#if view !== 'grid' && projectLabel}
+				<Badge variant="gray" size="sm" class="max-w-40" title={projectLabel}>
+					<span class="block min-w-0 truncate">{projectLabel}</span>
+				</Badge>
+			{/if}
+		</div>
+		{#snippet secondary()}
+			{#if view === 'grid'}
 				{#if projectLabel}
-					<span class="truncate text-xs font-normal text-muted-foreground" title={projectLabel}>
-						{projectLabel}
-					</span>
+					<span class="truncate text-xs font-normal text-muted-foreground" title={projectLabel}>{projectLabel}</span>
 				{/if}
-			</div>
-		</TableIdentityCell>
-	{:else}
-		<TableIdentityCell
-			icon={ContainersIcon}
-			kind="container"
-			imageUrl={iconUrl}
-			imageAlt=""
-			iconClass={iconTextClass[iconVariant]}
-			iconContainerClass="size-8 {iconBgClass[iconVariant]}"
-			class="w-full"
-		>
-			<div class="flex min-w-0 flex-1 flex-col">
-				<div class="flex min-w-0 items-center gap-2">
-					<ResourceNameLink {href} class="w-full font-medium" hitArea="line"
-						><span class="truncate">{displayName}</span></ResourceNameLink
-					>
-					{@render NameBadges(item)}
-					{#if projectLabel}
-						<Badge variant="gray" size="sm" class="max-w-40" title={projectLabel}>
-							<span class="block min-w-0 truncate">
-								{projectLabel}
-							</span>
-						</Badge>
-					{/if}
-				</div>
+			{:else}
 				<ResourceNameLink
 					hitArea="line"
 					class="block w-0 min-w-full truncate font-mono text-xs text-foreground hover:underline"
@@ -814,9 +767,9 @@
 					href={resolve(`/(app)/images/[imageId]?env=${encodeURIComponent(item.environmentId)}`, { imageId: item.imageId })}
 					>{item.image}</ResourceNameLink
 				>
-			</div>
-		</TableIdentityCell>
-	{/if}
+			{/if}
+		{/snippet}
+	</TableIdentityCell>
 {/snippet}
 
 {#snippet OwnerCell({ item }: { item: ContainerRow })}<ContainerOwnerLinks
@@ -844,19 +797,18 @@
 			{:else}
 				<Badge variant={getStateBadgeVariant(item.state)} minWidth="20">{getContainerStatusLabel(item.state)}</Badge>
 			{/if}
+			{@render HealthIndicator(item, view)}
 			{#if view === 'list'}
-				<div class="flex items-center gap-1">
-					{@render StateActions(item, status)}
-				</div>
-			{:else}
-				{@render HealthIndicator(item)}
+				{@render StateUpdateAction(item, status)}
 			{/if}
 		</div>
-		{#if view === 'list'}<div class="max-w-64 text-xs text-muted-foreground">{@render StatusCell({ item, view })}</div>{/if}
+		{#if view === 'list'}
+			<div class="max-w-64 truncate text-xs text-muted-foreground">{item.status?.replace(HEALTH_SUFFIX, '')}</div>
+		{/if}
 	</div>
 {/snippet}
 
-{#snippet StateActions(item: ContainerRow, status: ActionStatus)}
+{#snippet GridStateActions(item: ContainerRow, status: ActionStatus)}
 	{#if canStartContainers || canStopContainers}
 		<span class="flex size-7 shrink-0 items-center justify-center">
 			{#if !status && item.state !== 'running' && hasPermission('containers:start', item.environmentId)}
@@ -886,19 +838,23 @@
 	{/if}
 	{#if canUpdateContainers}
 		<span class="flex size-7 shrink-0 items-center justify-center">
-			{#if !status && item.updateInfo?.hasUpdate && hasPermission('image-updates:apply', item.environmentId)}
-				<ArcaneButton
-					action="base"
-					tone="ghost"
-					size="icon"
-					class="size-7"
-					onclick={() => handleUpdateContainer(item)}
-					disabled={!resourcesCurrent || isBulkActionRunning}
-					title={m.update_container()}
-					icon={UpdateIcon}
-				/>
-			{/if}
+			{@render StateUpdateAction(item, status)}
 		</span>
+	{/if}
+{/snippet}
+
+{#snippet StateUpdateAction(item: ContainerRow, status: ActionStatus)}
+	{#if !status && item.updateInfo?.hasUpdate && hasPermission('image-updates:apply', item.environmentId)}
+		<ArcaneButton
+			action="base"
+			tone="ghost"
+			size="icon"
+			class="size-7"
+			onclick={() => handleUpdateContainer(item)}
+			disabled={!resourcesCurrent || isBulkActionRunning}
+			title={m.update_container()}
+			icon={UpdateIcon}
+		/>
 	{/if}
 {/snippet}
 
@@ -946,7 +902,7 @@
 			const iconUrl = getThemedIconUrl(item, mode.current);
 			return {
 				component: ContainersIcon,
-				variant: getContainerIconVariant(item.state),
+				status: getContainerIdentityStatus(item),
 				imageUrl: iconUrl ?? undefined,
 				alt: getContainerDisplayName(item)
 			};
@@ -1067,7 +1023,7 @@
 		{@const envId = item.environmentId}
 		{@const inlineStateActions = view === 'grid' || (view === 'list' && columnVisibility['state'] !== false)}
 		{#if view === 'grid'}
-			{@render StateActions(item, getRowActionStatus(item))}
+			{@render GridStateActions(item, getRowActionStatus(item))}
 		{/if}
 		{#snippet ownershipLinks()}<ContainerOwnerLinks environmentId={envId} containerId={item.id} />{/snippet}
 

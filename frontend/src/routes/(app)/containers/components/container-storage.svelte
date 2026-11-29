@@ -21,11 +21,6 @@
 	let { container, environmentId }: Props = $props();
 	const canReadVolume = $derived(hasPermission('volumes:read', environmentId));
 
-	const mountIconBgClass: Record<string, string> = {
-		volume: 'bg-primary/10',
-		bind: 'bg-info/10'
-	};
-
 	function mountIcon(type: string): IconType {
 		switch (type) {
 			case 'volume':
@@ -67,11 +62,7 @@
 					{#each container.mounts as mount (mount.destination)}
 						<section class="py-5 first:pt-0 last:pb-0">
 							<div class="flex items-center justify-between gap-3 pb-1">
-								<TableIdentityCell
-									icon={mountIcon(mount.type)}
-									kind={mount.type}
-									iconContainerClass="size-8 rounded-lg {mountIconBgClass[mount.type] ?? 'bg-warning/10'}"
-								>
+								<TableIdentityCell icon={mountIcon(mount.type)} kind={mount.type}>
 									<div class="min-w-0 flex-1">
 										<div class="text-sm font-semibold break-all text-foreground">
 											{#if mount.type === 'tmpfs'}

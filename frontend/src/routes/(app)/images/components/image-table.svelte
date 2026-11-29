@@ -381,22 +381,23 @@
 </script>
 
 {#snippet RepoCell({ item }: { item: ImageRow })}
-	<div class="flex min-w-max flex-col items-start gap-1">
-		{#if item.repo && item.repo !== '<none>'}
-			<ResourceNameLink class="w-full max-w-full flex-nowrap whitespace-nowrap" href={imageHref(item)} hitArea="cell"
-				><TableIdentityCell icon={ImagesIcon} kind="image"><span class="whitespace-nowrap">{item.repo}</span></TableIdentityCell
-				></ResourceNameLink
-			>
-		{:else}
-			<TableIdentityCell icon={ImagesIcon} kind="image"
-				><span class="text-muted-foreground italic">{m.images_untagged()}</span></TableIdentityCell
-			>
-		{/if}
-		{#if item.hardened}
-			<HardenedImageBadge info={item.hardened} />
-		{/if}
-		<div class="flex max-w-full min-w-0 flex-nowrap items-center gap-1 overflow-hidden">{@render TagCell({ item })}</div>
-	</div>
+	<TableIdentityCell icon={ImagesIcon} kind="image">
+		<div class="flex min-w-max items-center gap-2">
+			{#if item.repo && item.repo !== '<none>'}
+				<ResourceNameLink class="whitespace-nowrap" href={imageHref(item)} hitArea="cell">
+					<span class="whitespace-nowrap">{item.repo}</span>
+				</ResourceNameLink>
+			{:else}
+				<span class="text-muted-foreground italic">{m.images_untagged()}</span>
+			{/if}
+			{#if item.hardened}
+				<HardenedImageBadge info={item.hardened} />
+			{/if}
+		</div>
+		{#snippet secondary()}
+			<div class="flex max-w-full min-w-max flex-nowrap items-center gap-1">{@render TagCell({ item })}</div>
+		{/snippet}
+	</TableIdentityCell>
 {/snippet}
 
 {#snippet HardenedCell({ item }: { item: ImageRow })}
@@ -589,10 +590,7 @@
 })}
 	<UniversalMobileCard
 		{item}
-		icon={(item) => ({
-			component: ImagesIcon,
-			variant: item.inUse ? 'emerald' : 'amber'
-		})}
+		icon={{ component: ImagesIcon }}
 		title={(item) => {
 			if (item.repo && item.repo !== '<none>') return item.repo;
 			if (item.pinnedReferences && item.pinnedReferences.length > 0 && item.pinnedReferences[0]) {

@@ -87,6 +87,21 @@ export async function expectIdentityRows(
 		await expect(icon).toHaveCSS('width', `${rootSize * 1.5}px`);
 		await expect(icon).toHaveCSS('height', `${rootSize * 1.5}px`);
 		await expect(icon.locator('path')).toHaveAttribute('d', expectedPath!);
+		const holder = nameCell.locator('[data-identity-icon]');
+		await expect(holder).toHaveCount(1);
+		await expect(holder).toHaveCSS('width', `${rootSize * 2.25}px`);
+		await expect(holder).toHaveCSS('height', `${rootSize * 2.25}px`);
+		await expect(holder).toHaveCSS('border-top-style', 'solid');
+		const centering = await holder.evaluate((element) => {
+			const box = element.getBoundingClientRect();
+			const glyph = element.querySelector('.resource-name-icon')!.getBoundingClientRect();
+			return [
+				Math.abs(glyph.left - box.left - (box.right - glyph.right)),
+				Math.abs(glyph.top - box.top - (box.bottom - glyph.bottom))
+			];
+		});
+		expect(centering[0]).toBeLessThan(1);
+		expect(centering[1]).toBeLessThan(1);
 		if (options.linked === undefined) continue;
 		const link = nameCell.getByRole('link').filter({ hasText: name }).first();
 		if (options.linked) {

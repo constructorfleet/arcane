@@ -35,7 +35,6 @@
 			kind="template"
 			imageUrl={getThemedIconUrl(template.metadata, mode.current) ?? template.metadata?.iconUrl}
 			imageAlt={template.name}
-			iconContainerClass="size-9"
 		>
 			<div class="min-w-0 flex-1">
 				<ResourceNameLink

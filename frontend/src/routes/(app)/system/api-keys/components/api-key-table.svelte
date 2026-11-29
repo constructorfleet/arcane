@@ -199,7 +199,7 @@
 })}
 	<UniversalMobileCard
 		{item}
-		icon={{ component: ApiKeyIcon, variant: 'blue' }}
+		icon={{ component: ApiKeyIcon }}
 		title={(item: ApiKey) => item.name}
 		subtitle={(item: ApiKey) => ((mobileFieldVisibility['keyPrefix'] ?? true) ? `${item.keyPrefix}...` : null)}
 		badges={[

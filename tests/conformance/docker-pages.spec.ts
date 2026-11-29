@@ -202,6 +202,12 @@ for (const resource of lists) {
 					.first()
 			).toBeVisible();
 		await expectResourceNameIconSize(page);
+		if (['/networks', '/images', '/volumes'].includes(resource.path)) {
+			await expect(
+				page.locator('main [data-identity-status]').filter({ visible: true })
+			).toHaveCount(0);
+		}
+
 		await expect(page.getByText('DO-NOT-RENDER-IN-TABLES', { exact: true })).toHaveCount(0);
 		for (const button of await page.locator('main header').first().getByRole('button').all()) {
 			if (!(await button.isVisible())) continue;
@@ -227,6 +233,16 @@ for (const resource of lists) {
 				await expect(
 					page.getByRole('columnheader', { name: new RegExp(`^(Sort by )?${column}$`) })
 				).toHaveCount(0);
+		}
+		if (!isMobile && resource.path === '/containers') {
+			const state = page.getByRole('cell').filter({ hasText: 'Up 2 hours' });
+			const badge = state.getByText('Running', { exact: true });
+			const health = state.getByRole('img', { name: 'Healthy', exact: true });
+			const statusText = state.getByText('Up 2 hours', { exact: true });
+			await expect(health).toBeVisible();
+			await expect(health).toHaveClass(/\bsize-4\b/);
+			await expect(state.getByRole('button', { name: /^(Start|Stop)$/ })).toHaveCount(0);
+			expect((await statusText.boundingBox())!.x).toBe((await badge.boundingBox())!.x);
 		}
 		if (resource.path === '/networks') {
 			if (!isMobile) {

@@ -20,12 +20,13 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import type { Snippet } from 'svelte';
 	import type { HTMLAttributes } from 'svelte/elements';
 
 	import ResourceNameLink from '#lib/components/arcane-table/resource-name-link.svelte';
 	import TableIdentityCell from '#lib/components/arcane-table/table-identity-cell.svelte';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
-	import { TasksIcon, LoadingSpinnerIcon, ViewDetailsIcon } from '#lib/icons/index.js';
+	import { TasksIcon, ViewDetailsIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { containerService } from '#lib/services/container-service.js';
 	import { swarmService } from '#lib/services/swarm-service.js';
@@ -34,7 +35,7 @@
 	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { resourceTableHref } from '#lib/utils/resource-navigation.js';
-	import { getSwarmTaskContainerTarget, isSwarmTaskContainerRunning } from '#lib/utils/swarm-tasks.js';
+	import { getSwarmTaskContainerTarget, getSwarmTaskStateVariant, isSwarmTaskContainerRunning } from '#lib/utils/swarm-tasks.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	let {
@@ -47,7 +48,8 @@
 		onVerified,
 		onUnavailable,
 		unavailable = '',
-		menu = false
+		menu = false,
+		children
 	}: {
 		task: SwarmTaskSummary;
 		environmentId: string;
@@ -59,6 +61,7 @@
 		onUnavailable?: (error: string) => void;
 		unavailable?: string;
 		menu?: boolean;
+		children?: Snippet;
 	} = $props();
 	const key = $derived(
 		`${environmentId}:${task.id}:${task.nodeId}:${task.containerId ?? ''}:${task.currentState}:${task.updatedAt}`
@@ -175,63 +178,47 @@
 		{/snippet}
 	</DropdownMenu.Item>
 {:else}
-	{@const taskStatusClass =
-		task.currentState === 'failed' || task.currentState === 'rejected' ? 'text-destructive' : 'text-muted-foreground'}
-	<div class="flex min-w-0 flex-col items-start gap-0.5" {@attach observeVisible}>
-		<div class="flex w-full min-w-0 items-center gap-2">
+	<div class="min-w-0" {@attach observeVisible}>
+		<TableIdentityCell
+			icon={TasksIcon}
+			kind="task"
+			status={task.currentState && task.currentState !== 'unknown' ? getSwarmTaskStateVariant(task.currentState) : undefined}
+		>
 			{#if verified && containerHref}
 				<ResourceNameLink
 					href={containerHref}
-					class="w-full truncate"
 					hitArea="cell"
 					onclick={(event) => {
 						event.preventDefault();
 						void verifyContainer(true);
 					}}
 				>
-					<TableIdentityCell
-						icon={loading ? LoadingSpinnerIcon : TasksIcon}
-						kind="task"
-						iconClass={loading ? 'animate-spin text-muted-foreground' : 'text-success'}
-						><span class="truncate">{task.name || task.id}</span></TableIdentityCell
-					>
+					<span class="truncate">{task.name || task.id}</span>
 				</ResourceNameLink>
-			{:else if error}
-				<div class="flex w-full min-w-0 items-center gap-2 truncate font-medium text-warning/75" title={task.name || task.id}>
-					<TableIdentityCell
-						icon={loading ? LoadingSpinnerIcon : TasksIcon}
-						kind="task"
-						iconClass={loading ? 'animate-spin text-muted-foreground' : 'text-warning/75'}
-						><span class="truncate">{task.name || task.id}</span></TableIdentityCell
-					>
-				</div>
 			{:else}
-				<div class="flex w-full min-w-0 items-center gap-2 truncate font-medium text-primary-text" title={task.name || task.id}>
-					<TableIdentityCell
-						icon={loading ? LoadingSpinnerIcon : TasksIcon}
-						kind="task"
-						iconClass={loading ? 'animate-spin text-muted-foreground' : taskStatusClass}
-						><span class="truncate">{task.name || task.id}</span></TableIdentityCell
-					>
-				</div>
+				<span class="truncate font-medium {error ? 'text-warning/75' : 'text-primary-text'}" title={task.name || task.id}>
+					{task.name || task.id}
+				</span>
 			{/if}
-		</div>
-		{#if verified}
-			<span class="truncate pl-6 text-xs text-foreground" title={resolvedName || verifiedName}
-				>{resolvedName || verifiedName}</span
-			>
-		{:else if loading}
-			<span class="pl-6 text-xs text-muted-foreground">{m.common_loading()}</span>
-		{:else if error}
-			<span class="max-w-72 truncate pl-6 text-xs text-warning/75" role="status" title={error}
-				>{m.task_container_unavailable({ error })}</span
-			>
-		{:else if !eligible}
-			<span class="pl-6 text-xs text-muted-foreground"
-				>{task.containerId ? m.task_container_not_running() : m.task_has_no_container()}</span
-			>
-		{:else}
-			<span class="pl-6 text-xs text-muted-foreground">{m.common_unverified()}</span>
-		{/if}
+			{#snippet secondary()}
+				{#if verified}
+					<span class="truncate text-xs text-foreground" title={resolvedName || verifiedName}>{resolvedName || verifiedName}</span
+					>
+				{:else if loading}
+					<span class="text-xs text-muted-foreground">{m.common_loading()}</span>
+				{:else if error}
+					<span class="max-w-72 truncate text-xs text-warning/75" role="status" title={error}
+						>{m.task_container_unavailable({ error })}</span
+					>
+				{:else if !eligible}
+					<span class="text-xs text-muted-foreground"
+						>{task.containerId ? m.task_container_not_running() : m.task_has_no_container()}</span
+					>
+				{:else}
+					<span class="text-xs text-muted-foreground">{m.common_unverified()}</span>
+				{/if}
+				{@render children?.()}
+			{/snippet}
+		</TableIdentityCell>
 	</div>
 {/if}

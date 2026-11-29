@@ -206,7 +206,7 @@
 })}
 	<UniversalMobileCard
 		{item}
-		icon={{ component: GitBranchIcon, variant: 'blue' as const }}
+		icon={{ component: GitBranchIcon }}
 		title={(item) => item.name}
 		subtitle={(item) => ((mobileFieldVisibility['id'] ?? false) ? item.id : item.url)}
 		badges={[{ variant: 'blue' as const, text: m.resource_repository_cap() }]}

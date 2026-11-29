@@ -43,7 +43,6 @@
 	});
 
 	type BadgeVariant = 'red' | 'blue' | 'purple' | 'gray' | 'green' | 'amber';
-	type IconVariant = 'emerald' | 'red' | 'amber' | 'blue' | 'purple' | 'gray' | 'sky' | 'orange';
 
 	const rolesById = $derived.by(() => {
 		const lookup: Record<string, Role> = {};
@@ -72,11 +71,6 @@
 			default:
 				return 'green';
 		}
-	}
-
-	function getRoleIconVariant(role: Role | undefined): IconVariant {
-		const v = getRoleBadgeVariant(role);
-		return v === 'green' ? 'emerald' : v;
 	}
 
 	function getRoleName(roleId: string): string {
@@ -183,10 +177,9 @@
 	item: OidcRoleMapping;
 	mobileFieldVisibility: MobileFieldVisibility;
 })}
-	{@const role = rolesById[item.roleId]}
 	<UniversalMobileCard
 		{item}
-		icon={{ component: SecurityIcon, variant: getRoleIconVariant(role) }}
+		icon={{ component: SecurityIcon }}
 		title={(item: OidcRoleMapping) => item.claimValue}
 		subtitle={() => null}
 		badges={[

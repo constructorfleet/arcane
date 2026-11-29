@@ -131,7 +131,7 @@
 {#snippet MobileCard({ item, mobileFieldVisibility }: { item: BackupRow; mobileFieldVisibility: MobileFieldVisibility })}
 	<UniversalMobileCard
 		{item}
-		icon={{ component: BackupIcon, variant: 'blue' }}
+		icon={{ component: BackupIcon }}
 		title={(item) => item.resourceName}
 		badges={[
 			(item) => ({

@@ -384,8 +384,8 @@ test('actual task container navigation requires observation and rechecks a stopp
 	await expect(unavailableRow.locator('svg.resource-name-icon')).toHaveCount(1);
 	await expect(unavailableRow.locator('[title="contract_web.1"]')).toHaveClass(/text-warning\/75/);
 	await expect(
-		unavailableRow.locator('[data-resource-icon="task"] svg.resource-name-icon')
-	).toHaveClass(/text-warning\/75/);
+		unavailableRow.locator('[data-resource-icon="task"] [data-identity-status]')
+	).toHaveAttribute('data-identity-status', 'green');
 
 	expect(
 		api.requests.filter((request) => request.path === '/containers/container-contract').length

@@ -194,11 +194,12 @@
 			}}
 			unavailable={containerErrors[containerKey(item)]}
 			onUnavailable={(error) => (containerErrors[containerKey(item)] = error)}
-		/>
-		{#if !item.name || (serviceScoped && item.name !== item.id)}
-			<div class="font-mono text-xs text-muted-foreground">{item.id.slice(0, 12)}</div>
-		{/if}
-		{@render ErrorCell({ item })}
+		>
+			{#if !item.name || (serviceScoped && item.name !== item.id)}
+				<div class="font-mono text-xs text-muted-foreground">{item.id.slice(0, 12)}</div>
+			{/if}
+			{@render ErrorCell({ item })}
+		</SwarmTaskContainer>
 	</div>
 {/snippet}
 

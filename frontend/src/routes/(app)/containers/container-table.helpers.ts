@@ -64,6 +64,31 @@ export function getActionStatusMessage(status: ActionStatus): string {
 	return actionStatusMessages[status]();
 }
 
+export const HEALTH_SUFFIX = /\s*\((healthy|unhealthy|health: starting)\)$/;
+
+export function getContainerIdentityStatus(item: ContainerSummary): StateBadgeVariant | undefined {
+	switch (item.state) {
+		case 'running': {
+			const health = item.status?.match(HEALTH_SUFFIX)?.[1];
+			if (health === 'unhealthy') return 'red';
+			if (health === 'health: starting') return 'amber';
+			return 'green';
+		}
+		case 'dead':
+			return 'red';
+		case 'restarting':
+		case 'paused':
+		case 'removing':
+			return 'amber';
+		case 'created':
+		case 'exited':
+		case 'stopped':
+			return 'gray';
+		default:
+			return undefined;
+	}
+}
+
 export function getStateBadgeVariant(state: string): StateBadgeVariant {
 	switch (state) {
 		case 'running':

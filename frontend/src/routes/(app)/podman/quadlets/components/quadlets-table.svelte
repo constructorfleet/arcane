@@ -22,7 +22,7 @@
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import type { EnvironmentPage, EnvironmentRow } from '#lib/utils/environments.js';
-	import { podmanStateVariant } from '#lib/utils/podman.js';
+	import { podmanIdentityStatus, podmanStateVariant } from '#lib/utils/podman.js';
 
 	import {
 		confirmRemoveQuadlet,
@@ -78,7 +78,7 @@
 </script>
 
 {#snippet NameCell({ item }: { item: QuadletRow })}
-	<TableIdentityCell icon={FileTextIcon}>
+	<TableIdentityCell icon={FileTextIcon} status={podmanIdentityStatus(item.status)}>
 		<div class="flex items-center gap-2">
 			<ResourceNameLink
 				hitArea="cell"
@@ -113,7 +113,7 @@
 {#snippet QuadletMobileCard({ item, mobileFieldVisibility }: { item: QuadletRow; mobileFieldVisibility: MobileFieldVisibility })}
 	<UniversalMobileCard
 		{item}
-		icon={{ component: FileTextIcon, variant: podmanStateVariant(item.status) === 'green' ? 'emerald' : 'gray' }}
+		icon={{ component: FileTextIcon, status: podmanIdentityStatus(item.status) }}
 		title={(item: QuadletRow) => item.name}
 		badges={(mobileFieldVisibility['status'] ?? true)
 			? [(item: QuadletRow) => ({ variant: podmanStateVariant(item.status), text: item.status })]

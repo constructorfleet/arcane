@@ -181,12 +181,6 @@
 		if (!selectedBuild || !selectedOptimistic) return;
 		onApplyBuild(selectedBuild, selectedOptimistic.environmentId);
 	}
-
-	const buildIconVariant: Record<string, 'emerald' | 'red' | 'blue'> = {
-		success: 'emerald',
-		failed: 'red',
-		running: 'blue'
-	};
 </script>
 
 {#snippet BuildHistoryStatusCell({ value }: { value: unknown })}
@@ -240,10 +234,7 @@
 })}
 	<UniversalMobileCard
 		{item}
-		icon={(item: ImageBuildRecord) => ({
-			component: TerminalIcon,
-			variant: buildIconVariant[item.status] ?? 'gray'
-		})}
+		icon={{ component: TerminalIcon }}
 		title={(item: ImageBuildRecord) => getBuildTitle(item)}
 		subtitle={(item: ImageBuildRecord) => ((fieldVisibility['context'] ?? true) ? item.contextDir : null)}
 		badges={[

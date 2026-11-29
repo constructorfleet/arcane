@@ -11,7 +11,7 @@
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
 	import ResourceNameLink from '#lib/components/arcane-table/resource-name-link.svelte';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
-	import TableIdentityCell from '#lib/components/arcane-table/table-identity-cell.svelte';
+	import TableIdentityCell, { type IdentityStatus } from '#lib/components/arcane-table/table-identity-cell.svelte';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import IfPermitted from '#lib/components/if-permitted.svelte';
 	import { confirmForceUpdateService } from '#lib/components/swarm/force-update-service.js';
@@ -81,12 +81,14 @@
 		return name;
 	}
 
-	function modeIconVariant(mode: string): 'emerald' | 'blue' | 'amber' | 'purple' | 'gray' {
-		if (mode === 'replicated') return 'blue';
-		if (mode === 'global') return 'emerald';
-		if (mode === 'replicated-job') return 'amber';
-		if (mode === 'global-job') return 'purple';
-		return 'gray';
+	function serviceIdentityStatus(item: ServiceRow): IdentityStatus | undefined {
+		if (item.mode.endsWith('job')) {
+			if (item.replicas <= 0 || item.completedReplicas == null) return undefined;
+			return item.completedReplicas >= item.replicas ? 'green' : 'amber';
+		}
+		if (item.statusObserved === false) return undefined;
+		if (item.replicas === 0) return 'gray';
+		return item.runningReplicas >= item.replicas ? 'green' : 'red';
 	}
 
 	const isLoading = $state({ remove: false });
@@ -154,11 +156,6 @@
 </script>
 
 {#snippet NameCell({ item }: { item: ServiceRow })}
-	{@const healthy = item.mode.endsWith('job')
-		? item.replicas > 0 && item.completedReplicas != null && item.completedReplicas >= item.replicas
-		: item.statusObserved !== false && item.replicas > 0 && item.runningReplicas >= item.replicas}
-	{@const degraded =
-		!item.mode.endsWith('job') && item.statusObserved !== false && item.replicas > 0 && item.runningReplicas < item.replicas}
 	<ResourceNameLink
 		href={resourceTableHref(
 			environmentHref(resolve('/(app)/swarm/services/[serviceId]', { serviceId: item.id }), item.environmentId),
@@ -167,11 +164,7 @@
 		hitArea="cell"
 		title={item.name}
 	>
-		<TableIdentityCell
-			icon={ServicesIcon}
-			kind="service"
-			iconClass={healthy ? 'text-success' : degraded ? 'text-destructive' : 'text-muted-foreground'}
-		>
+		<TableIdentityCell icon={ServicesIcon} kind="service" status={serviceIdentityStatus(item)}>
 			<span class="truncate">{getShortName(item.name, item.stackName)}</span>
 		</TableIdentityCell></ResourceNameLink
 	>
@@ -259,7 +252,7 @@
 		{item}
 		icon={() => ({
 			component: ServicesIcon,
-			variant: modeIconVariant(item.mode)
+			status: serviceIdentityStatus(item)
 		})}
 		title={(item: ServiceRow) => getShortName(item.name, item.stackName)}
 		href={(item: ServiceRow) =>

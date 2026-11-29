@@ -461,7 +461,7 @@
 {#snippet SyncMobileCardSnippet({ item, mobileFieldVisibility }: { item: SyncRow; mobileFieldVisibility: FieldVisibility })}
 	<UniversalMobileCard
 		{item}
-		icon={{ component: GitBranchIcon, variant: 'purple' as const }}
+		icon={{ component: GitBranchIcon }}
 		title={(item) => item.name}
 		href={(item: SyncRow) =>
 			item.projectId

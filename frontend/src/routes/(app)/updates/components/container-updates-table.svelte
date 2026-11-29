@@ -45,7 +45,7 @@
 	import { quadletUnitHref } from '#lib/utils/podman.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
-	import { getContainerDisplayName } from '../../containers/container-table.helpers';
+	import { getContainerDisplayName, getContainerIdentityStatus } from '../../containers/container-table.helpers';
 
 	type ContainerRow = EnvironmentRow<ContainerSummary>;
 	type ContainerUpdateRow = {
@@ -264,7 +264,10 @@
 	);
 </script>
 
-{#snippet NameCell({ item }: { item: ContainerUpdateRow })}<TableIdentityCell icon={ContainersIcon}>
+{#snippet NameCell({ item }: { item: ContainerUpdateRow })}<TableIdentityCell
+		icon={ContainersIcon}
+		status={getContainerIdentityStatus(item.container)}
+	>
 		<div class="flex min-w-0 items-center gap-2">
 			<div class="min-w-0">
 				<ResourceNameLink
@@ -361,10 +364,7 @@
 {#snippet ContainerUpdatesMobileCard({ item }: { item: ContainerUpdateRow })}
 	<UniversalMobileCard
 		{item}
-		icon={() => ({
-			component: ContainersIcon,
-			variant: 'blue' as const
-		})}
+		icon={{ component: ContainersIcon, status: getContainerIdentityStatus(item.container) }}
 		title={(item: ContainerUpdateRow) => item.name}
 		subtitle={(item: ContainerUpdateRow) => item.imageRef}
 		badges={[

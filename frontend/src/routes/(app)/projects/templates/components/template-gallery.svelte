@@ -136,7 +136,6 @@
 {#snippet TemplateName({ item }: { item: Template })}<TableIdentityCell
 		icon={TemplateIcon}
 		imageUrl={getThemedIconUrl(item.metadata, mode.current) ?? item.metadata?.iconUrl}
-		iconContainerClass="size-8 shrink-0"
 	>
 		<ResourceNameLink
 			hitArea="cell"

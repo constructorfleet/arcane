@@ -175,7 +175,7 @@
 					{#each Object.entries(container.networkSettings.networks) as [networkName, rawNetworkConfig] (networkName)}
 						<section class="py-5 first:pt-0 last:pb-0">
 							<div class="flex items-center gap-3 pb-1">
-								<TableIdentityCell icon={NetworksIcon} kind="network" iconClass="text-info" class="flex-1">
+								<TableIdentityCell icon={NetworksIcon} kind="network" class="flex-1">
 									<div class="min-w-0 flex-1">
 										<div class="text-sm font-semibold break-all text-foreground">
 											{#if rawNetworkConfig.networkId && canReadNetwork}

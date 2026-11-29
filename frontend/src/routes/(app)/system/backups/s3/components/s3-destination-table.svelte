@@ -171,7 +171,7 @@
 {#snippet MobileCard({ item, mobileFieldVisibility }: { item: S3Destination; mobileFieldVisibility: MobileFieldVisibility })}
 	<UniversalMobileCard
 		{item}
-		icon={{ component: CloudStorageIcon, variant: 'blue' }}
+		icon={{ component: CloudStorageIcon }}
 		title={(item) => item.name}
 		fields={[
 			{

@@ -171,7 +171,7 @@
 {#snippet MobileCard({ item, mobileFieldVisibility }: { item: KvRow; mobileFieldVisibility: MobileFieldVisibility })}
 	<UniversalMobileCard
 		{item}
-		icon={{ component: resource.icon, variant: 'purple' }}
+		icon={{ component: resource.icon }}
 		title={(item: KvRow) => item.spec.Name}
 		footer={(mobileFieldVisibility['updatedAt'] ?? true)
 			? {

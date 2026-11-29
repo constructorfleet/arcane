@@ -62,7 +62,7 @@
 	import { summarizeUpdateCheckResult } from '#lib/utils/update-actions.js';
 
 	import { createProjectActions } from '../projects-table.actions';
-	import type { ActionStatus } from '../projects-table.helpers';
+	import { getProjectIdentityStatus, type ActionStatus } from '../projects-table.helpers';
 
 	type ProjectRow = EnvironmentRow<Project>;
 
@@ -294,12 +294,6 @@
 		}
 	]);
 
-	function getProjectIconVariant(status: string): 'emerald' | 'red' | 'amber' {
-		if (status === 'running') return 'emerald';
-		if (status === 'exited') return 'red';
-		return 'amber';
-	}
-
 	function getRowArchivedTitle(item: ProjectRow, configurationBlocked: boolean): string | undefined {
 		if (configurationBlocked) return m.env_file_unreadable_title();
 		if (item.isArchived) return m.projects_archived_badge();
@@ -313,7 +307,7 @@
 		kind="project"
 		imageUrl={getThemedIconUrl(item, mode.current)}
 		imageAlt={item.name}
-		iconContainerClass="size-8"
+		status={getProjectIdentityStatus(item.status)}
 	>
 		<ResourceNameLink
 			class="min-w-0 flex-1 truncate"
@@ -427,7 +421,7 @@
 		{item}
 		icon={(item: ProjectRow) => ({
 			component: ProjectsIcon,
-			variant: getProjectIconVariant(item.status),
+			status: getProjectIdentityStatus(item.status),
 			imageUrl: getThemedIconUrl(item, mode.current) ?? undefined,
 			alt: item.name
 		})}

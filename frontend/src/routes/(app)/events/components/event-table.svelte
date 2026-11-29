@@ -12,7 +12,6 @@
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import EventDetailPanel from '#lib/components/events/event-detail-panel.svelte';
 	import {
-		eventSeverityIconVariant,
 		eventSeverityLabel,
 		eventSeverityVariant,
 		eventTypeFilters,
@@ -209,10 +208,7 @@
 	<UniversalMobileCard
 		{item}
 		{expander}
-		icon={(item: Event) => ({
-			component: EventsIcon,
-			variant: eventSeverityIconVariant(item.severity)
-		})}
+		icon={{ component: EventsIcon }}
 		title={(item: Event) => item.title}
 		subtitle={(item: Event) => ((mobileFieldVisibility['timestamp'] ?? true) ? formatRelativeTime(item.timestamp) : null)}
 		badges={[

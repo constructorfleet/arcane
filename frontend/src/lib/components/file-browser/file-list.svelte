@@ -166,7 +166,6 @@
 
 {#snippet NameCell({ item }: { item: WorkspaceFileEntry })}<TableIdentityCell
 		icon={item.isDirectory ? FolderOpenIcon : FileTextIcon}
-		iconClass={item.isDirectory && !minimal ? 'text-info' : 'text-muted-foreground'}
 	>
 		<div class="flex items-center gap-2">
 			{#if item.isDirectory}
@@ -251,7 +250,7 @@
 })}
 	<UniversalMobileCard
 		{item}
-		icon={{ component: item.isDirectory ? FolderOpenIcon : FileTextIcon, variant: item.isDirectory ? 'blue' : 'gray' }}
+		icon={{ component: item.isDirectory ? FolderOpenIcon : FileTextIcon }}
 		title={(item) => item.name}
 		fields={[
 			{

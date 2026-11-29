@@ -161,7 +161,7 @@
 })}
 	<UniversalMobileCard
 		{item}
-		icon={() => ({ component: ImagesIcon, variant: item.fixableCount > 0 ? 'amber' : 'emerald' })}
+		icon={{ component: ImagesIcon }}
 		title={(item) => item.imageRef}
 		href={(item: PatchTargetRow) =>
 			resolve(`/(app)/images/[imageId]?env=${encodeURIComponent(item.environmentId)}`, { imageId: item.imageId })}

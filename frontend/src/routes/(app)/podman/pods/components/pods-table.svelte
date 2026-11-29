@@ -24,7 +24,7 @@
 	import { hasPermission } from '#lib/utils/auth.js';
 	import type { EnvironmentPage, EnvironmentRow } from '#lib/utils/environments.js';
 	import { formatDateTimeShort } from '#lib/utils/formatting.js';
-	import { podmanStateVariant } from '#lib/utils/podman.js';
+	import { podmanIdentityStatus, podmanStateVariant } from '#lib/utils/podman.js';
 
 	import { confirmRemovePod, podActionLabels, podActionPermissions, runPodAction } from '../pod-actions';
 
@@ -70,7 +70,7 @@
 </script>
 
 {#snippet NameCell({ item }: { item: PodRow })}
-	<TableIdentityCell icon={ContainersIcon}>
+	<TableIdentityCell icon={ContainersIcon} status={podmanIdentityStatus(item.status)}>
 		<ResourceNameLink
 			hitArea="cell"
 			class="font-medium hover:underline"
@@ -99,7 +99,7 @@
 {#snippet PodMobileCard({ item, mobileFieldVisibility }: { item: PodRow; mobileFieldVisibility: MobileFieldVisibility })}
 	<UniversalMobileCard
 		{item}
-		icon={{ component: ContainersIcon, variant: podmanStateVariant(item.status) === 'green' ? 'emerald' : 'gray' }}
+		icon={{ component: ContainersIcon, status: podmanIdentityStatus(item.status) }}
 		title={(item: PodRow) => item.name}
 		subtitle={(item: PodRow) => ((mobileFieldVisibility['id'] ?? false) ? item.id : null)}
 		badges={(mobileFieldVisibility['status'] ?? true)

@@ -23,3 +23,19 @@ export async function fetchProjectTags(environments: EnvironmentRef[]): Promise<
 	);
 	return { tags: value, failedEnvironments: failures };
 }
+
+export function getProjectIdentityStatus(status: string): 'green' | 'amber' | 'gray' | undefined {
+	switch (status) {
+		case 'running':
+			return 'green';
+		case 'partially running':
+		case 'deploying':
+		case 'stopping':
+		case 'restarting':
+			return 'amber';
+		case 'stopped':
+			return 'gray';
+		default:
+			return undefined;
+	}
+}

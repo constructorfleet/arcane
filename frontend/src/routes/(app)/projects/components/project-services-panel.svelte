@@ -7,7 +7,7 @@
 	import ActionMenuItem from '#lib/components/arcane-table/cells/action-menu-item.svelte';
 	import ResourceNameLink from '#lib/components/arcane-table/resource-name-link.svelte';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
-	import TableIdentityCell from '#lib/components/arcane-table/table-identity-cell.svelte';
+	import TableIdentityCell, { type IdentityStatus } from '#lib/components/arcane-table/table-identity-cell.svelte';
 	import { PortBadge } from '#lib/components/badges/index.js';
 	import ImageUpdateItem from '#lib/components/image-update-item.svelte';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
@@ -57,11 +57,24 @@
 	const actionStatus = $state<Record<string, ActionStatus>>({});
 	const isAnyLoading = $derived(Object.values(actionStatus).some(Boolean));
 
-	function statusDotClass(status: string | undefined): string {
-		const normalized = (status ?? '').toLowerCase();
-		if (normalized === 'running') return 'bg-success';
-		if (normalized === 'exited') return 'bg-destructive';
-		return 'bg-warning';
+	function serviceIdentityStatus(item: ServiceWithId): IdentityStatus | undefined {
+		switch (item.status?.toLowerCase()) {
+			case 'running':
+				if (item.health === 'unhealthy') return 'red';
+				if (item.health === 'starting') return 'amber';
+				return 'green';
+			case 'dead':
+				return 'red';
+			case 'restarting':
+			case 'paused':
+				return 'amber';
+			case 'exited':
+			case 'created':
+			case 'stopped':
+				return 'gray';
+			default:
+				return undefined;
+		}
 	}
 
 	function healthClass(health: string | undefined): string {
@@ -212,12 +225,11 @@
 					{:else}
 						<span class="size-9 shrink-0" aria-hidden="true"></span>
 					{/if}
-					<span class={cn('size-2 shrink-0 rounded-full', statusDotClass(item.status))} title={item.status}></span>
 					<TableIdentityCell
 						icon={ServicesIcon}
 						kind="service"
 						imageUrl={getThemedIconUrl(item, mode.current)}
-						iconContainerClass="size-8 bg-transparent ring-0"
+						status={serviceIdentityStatus(item)}
 						class="flex-1"
 					>
 						{#if item.containerId}

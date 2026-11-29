@@ -129,7 +129,7 @@ Final cf.116 local validation: 192 Chromium checks passed across desktop/mobile 
 
 ## Approved interface icon source
 
-Static symbols use the centrally exported Nerd Fonts v3.5.1 SVG collection, with 15 distinct resource identities. The thin CSS ring is the loading-only exception and respects reduced motion. Resource name icons share the Containers list sizing of 1.5rem. The full approval catalog is [resource-icon-proposal.html](output/resource-icon-proposal.html). Browser conformance covers icon source, resource identity, shared sizing, currentColor and reduced-motion behavior.
+Static symbols use the centrally exported Nerd Fonts v3.5.1 SVG collection, with 15 distinct resource identities. The thin CSS ring is the loading-only exception and respects reduced motion. Table and card identity icons use a shared 1.5rem glyph within a 2.25rem bordered holder. The same component places optional runtime status dots and aligns secondary identity content beside the icon. The full approval catalog is [resource-icon-proposal.html](output/resource-icon-proposal.html). Browser conformance covers icon source, resource identity, shared sizing, currentColor and reduced-motion behavior.
 
 ## All-table enforcement · cf.117
 

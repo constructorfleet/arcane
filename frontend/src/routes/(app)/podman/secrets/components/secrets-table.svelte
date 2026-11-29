@@ -99,7 +99,7 @@
 {#snippet SecretMobileCard({ item, mobileFieldVisibility }: { item: SecretRow; mobileFieldVisibility: MobileFieldVisibility })}
 	<UniversalMobileCard
 		{item}
-		icon={{ component: SecretsIcon, variant: 'purple' }}
+		icon={{ component: SecretsIcon }}
 		title={(item: SecretRow) => item.spec.name}
 		subtitle={(item: SecretRow) => ((mobileFieldVisibility['id'] ?? false) ? item.id : null)}
 		fields={[

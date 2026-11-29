@@ -1,3 +1,14 @@
+<script module lang="ts">
+	const statusColors = {
+		green: 'bg-success',
+		amber: 'bg-warning',
+		red: 'bg-destructive',
+		gray: 'bg-muted-foreground'
+	} as const;
+
+	export type IdentityStatus = keyof typeof statusColors;
+</script>
+
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 
@@ -8,35 +19,54 @@
 	let {
 		icon: Icon,
 		kind,
-		iconClass,
+		status,
 		imageUrl,
 		imageAlt = '',
-		iconContainerClass,
 		class: className,
+		secondary,
 		children
 	}: {
 		icon: IconType;
 		kind?: string;
-		iconClass?: string;
+		status?: IdentityStatus;
 		imageUrl?: string | null;
 		imageAlt?: string;
-		iconContainerClass?: string;
 		class?: string;
+		secondary?: Snippet;
 		children: Snippet;
 	} = $props();
 </script>
 
-<div data-table-identity data-resource-icon={kind} class={cn('flex min-w-0 items-center gap-2', className)}>
-	{#if imageUrl !== undefined || iconContainerClass}
-		<IconImage
-			src={imageUrl}
-			alt={imageAlt}
-			fallback={Icon}
-			class={cn('resource-name-icon', iconClass)}
-			containerClass={cn('shrink-0', iconContainerClass)}
-		/>
+<div data-table-identity data-resource-icon={kind} class={cn('flex min-w-0 items-center gap-3', className)}>
+	<div
+		data-identity-icon
+		class="relative grid size-9 shrink-0 place-items-center rounded-lg border border-border bg-muted text-foreground"
+	>
+		{#if imageUrl}
+			<IconImage
+				src={imageUrl}
+				alt={imageAlt}
+				fallback={Icon}
+				class="resource-name-icon text-foreground"
+				containerClass="rounded-none bg-transparent ring-0"
+			/>
+		{:else}
+			<Icon class="resource-name-icon" aria-hidden="true" />
+		{/if}
+		{#if status}
+			<span
+				data-identity-status={status}
+				class={cn('absolute -top-0.5 -right-0.5 size-3 rounded-full border-2 border-background', statusColors[status])}
+				aria-hidden="true"
+			></span>
+		{/if}
+	</div>
+	{#if secondary}
+		<div class="flex min-w-0 flex-1 flex-col gap-0.5">
+			{@render children()}
+			{@render secondary()}
+		</div>
 	{:else}
-		<Icon class={cn('resource-name-icon text-muted-foreground', iconClass)} aria-hidden="true" />
+		{@render children()}
 	{/if}
-	{@render children()}
 </div>

@@ -12,6 +12,11 @@ export function podmanStateVariant(state: string | undefined): PodmanStateVarian
 	return 'amber';
 }
 
+export function podmanIdentityStatus(state: string | undefined): Exclude<PodmanStateVariant, 'gray'> | undefined {
+	const variant = podmanStateVariant(state);
+	return variant === 'gray' ? undefined : variant;
+}
+
 export function quadletUnitHref(labels: Record<string, string> | null | undefined, environmentId: string): string | undefined {
 	const unit = labels?.[PODMAN_SYSTEMD_UNIT_LABEL];
 	return unit && !unit.startsWith('podman-compose@')

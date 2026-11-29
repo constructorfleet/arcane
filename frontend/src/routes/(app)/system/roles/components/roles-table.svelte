@@ -20,7 +20,6 @@
 	import userStore from '#lib/stores/user-store.svelte.js';
 	import type { Paginated } from '#lib/types/base.js';
 	import type { Role } from '#lib/types/role.js';
-	import { BUILT_IN_ROLE_ADMIN, BUILT_IN_ROLE_EDITOR, BUILT_IN_ROLE_DEPLOYER, BUILT_IN_ROLE_VIEWER } from '#lib/types/role.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { bulkConfirmAndRun, confirmAndRun } from '#lib/utils/bulk-actions.js';
 
@@ -43,30 +42,6 @@
 	const isLoading = $state({
 		removing: false
 	});
-
-	type BadgeVariant = 'red' | 'blue' | 'purple' | 'gray' | 'green' | 'amber';
-	type IconVariant = 'emerald' | 'red' | 'amber' | 'blue' | 'purple' | 'gray' | 'sky' | 'orange';
-
-	function getRoleBadgeVariant(role: Role): BadgeVariant {
-		if (!role.builtIn) return 'green';
-		switch (role.id) {
-			case BUILT_IN_ROLE_ADMIN:
-				return 'red';
-			case BUILT_IN_ROLE_EDITOR:
-				return 'blue';
-			case BUILT_IN_ROLE_DEPLOYER:
-				return 'purple';
-			case BUILT_IN_ROLE_VIEWER:
-				return 'gray';
-			default:
-				return 'green';
-		}
-	}
-
-	function getRoleIconVariant(role: Role): IconVariant {
-		const v = getRoleBadgeVariant(role);
-		return v === 'green' ? 'emerald' : v;
-	}
 
 	const selectedRoles = $derived.by(() =>
 		(selectedIds ?? []).map((id) => roles.data.find((role) => role.id === id)).filter((role): role is Role => Boolean(role))
@@ -198,7 +173,7 @@
 {#snippet RoleMobileCardSnippet({ item, mobileFieldVisibility }: { item: Role; mobileFieldVisibility: MobileFieldVisibility })}
 	<UniversalMobileCard
 		{item}
-		icon={{ component: SecurityIcon, variant: getRoleIconVariant(item) }}
+		icon={{ component: SecurityIcon }}
 		title={(item: Role) => item.name}
 		subtitle={(item: Role) => ((mobileFieldVisibility['description'] ?? true) && item.description ? item.description : null)}
 		badges={[
