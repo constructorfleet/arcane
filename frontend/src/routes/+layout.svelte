@@ -29,6 +29,7 @@
 	let { data, children }: LayoutProps = $props();
 
 	onMount(() => {
+		document.getElementById('startup-splash')?.remove();
 		if (!dev && 'serviceWorker' in navigator) {
 			navigator.serviceWorker.register('/service-worker.js', { type: 'module' });
 		}

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { asset } from '$app/paths';
 	import { mode } from 'mode-watcher';
 
 	import { m } from '#lib/paraglide/messages.js';
@@ -8,19 +9,19 @@
 
 	let { isCollapsed }: { isCollapsed: boolean } = $props();
 
-	const logoUrl = $derived(getApplicationLogo(!isCollapsed, mode.current === 'dark', { custom: customLogoHash(!isCollapsed) }));
+	const customHash = $derived(customLogoHash(!isCollapsed));
+	const defaultLogo = $derived(asset(isCollapsed ? 'branding/barnabee-static.webp' : 'branding/hivemind-full.png'));
+	const logoUrl = $derived(
+		customHash ? getApplicationLogo(!isCollapsed, mode.current === 'dark', { custom: customHash }) : defaultLogo
+	);
 </script>
 
-<div
-	class={cn('flex h-11 shrink-0 items-center transition-all duration-300', isCollapsed ? 'justify-center' : 'justify-start pl-2')}
->
-	<div class={cn('relative flex shrink-0 items-center justify-center', isCollapsed ? '' : 'flex-col')}>
-		<img
-			src={logoUrl}
-			alt={m.layout_title()}
-			class={cn('object-contain drop-shadow-sm transition-all duration-300', isCollapsed ? 'size-6' : 'h-9 w-auto max-w-40')}
-			width={isCollapsed ? 24 : 160}
-			height={isCollapsed ? 24 : 40}
-		/>
-	</div>
+<div class={cn('flex w-full shrink-0 items-center justify-center', isCollapsed ? 'h-11' : 'min-h-16')}>
+	<img
+		src={logoUrl}
+		alt={m.layout_title()}
+		class={cn('object-contain drop-shadow-sm', isCollapsed ? 'size-9' : 'h-16 w-full')}
+		width={isCollapsed ? 36 : 256}
+		height={isCollapsed ? 36 : 64}
+	/>
 </div>

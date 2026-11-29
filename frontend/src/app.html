@@ -31,9 +31,34 @@
 				if (a.css) root.style.cssText += ';' + a.css;
 			} catch (e) {}
 		</script>
+		<style>
+			#startup-splash {
+				position: fixed;
+				inset: 0;
+				display: grid;
+				place-items: center;
+				background: var(--background, white);
+			}
+
+			.dark #startup-splash {
+				background: var(--background, oklch(0.141 0.005 285.823));
+			}
+
+			#startup-splash img {
+				display: block;
+				width: 8rem;
+				height: auto;
+			}
+		</style>
 		%sveltekit.head%
 	</head>
 	<body data-sveltekit-preload-data="hover">
+		<div id="startup-splash" aria-hidden="true">
+			<picture>
+				<source srcset="%sveltekit.assets%/branding/barnabee-static.webp" media="(prefers-reduced-motion: reduce)" />
+				<img src="%sveltekit.assets%/branding/barnabee-flapping.webp" width="256" height="320" alt="" />
+			</picture>
+		</div>
 		<div style="display: contents">%sveltekit.body%</div>
 	</body>
 </html>

@@ -1,3 +1,9 @@
+# 3.0.1-cf.119
+
+- Show flapping Barnabee while HiveMind initializes and use a static image when reduced motion is requested.
+- Give the 3D HiveMind wordmark the full available width of the expanded sidebar. Uploaded branding takes precedence over the bundled artwork.
+- Validation included formatting, lint, the frontend build, and eight focused browser checks covering desktop and mobile in both themes with and without reduced motion.
+
 # 3.0.1-cf.118
 
 - Apply the Agents-style bordered icon holder throughout shared table identity cells and mobile row cards. Keep the icon stable, place secondary content beside it, and use a corner dot for observed runtime or health state. Usage alone does not show a health dot.

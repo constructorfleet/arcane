@@ -4,6 +4,43 @@ import { installResourcePageAPI, resourceEnvironment } from './fixtures/api.js';
 
 test.use({ baseURL: 'http://127.0.0.1:4176' });
 
+for (const reducedMotion of ['no-preference', 'reduce'] as const) {
+	test(`HiveMind startup and sidebar branding with reduced motion ${reducedMotion}`, async ({
+		page,
+		isMobile
+	}) => {
+		await page.emulateMedia({ reducedMotion });
+		await installResourcePageAPI(page, { responses: {} });
+		let continueBootstrap: () => void = () => undefined;
+		const bootstrap = new Promise<void>((resolve) => {
+			continueBootstrap = resolve;
+		});
+		await page.route('**/api/auth/bootstrap', async (route) => {
+			await bootstrap;
+			await route.fallback();
+		});
+		const splash = page.locator('#startup-splash');
+		try {
+			await page.goto('/dashboard', { waitUntil: 'domcontentloaded' });
+			await expect(splash).toBeVisible();
+			const expectedFile =
+				reducedMotion === 'reduce' ? 'barnabee-static.webp' : 'barnabee-flapping.webp';
+			await expect
+				.poll(() => splash.locator('img').evaluate((img: HTMLImageElement) => img.currentSrc))
+				.toContain(expectedFile);
+		} finally {
+			continueBootstrap();
+		}
+		await expect(splash).toHaveCount(0);
+		if (!isMobile) {
+			const banner = page.locator('[data-sidebar="header"]').getByRole('img', { name: 'HiveMind' });
+			await expect(banner).toBeVisible();
+			await expect(banner).toHaveAttribute('src', /\/branding\/hivemind-full\.png$/);
+			await expect.poll(async () => (await banner.boundingBox())?.width ?? 0).toBeGreaterThan(220);
+		}
+	});
+}
+
 test('dashboard agent table follows shared table and navigation contracts', async ({
 	page,
 	isMobile
