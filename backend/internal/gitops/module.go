@@ -44,6 +44,22 @@ func RegisterGitOpsSyncs(api huma.API, syncService *GitOpsSyncService) {
 
 	handlerutil.RegisterSecured(
 		api,
+		handlerutil.Operation("importGitComposeSource", http.MethodPost, "/agents/{id}/gitops/compose-source",
+			"Import a Compose project source", "Save a Git directory as a standalone Compose project", "GitOps Syncs"),
+		authz.PermProjectsCreate,
+		h.ImportComposeSource,
+	)
+
+	handlerutil.RegisterSecured(
+		api,
+		handlerutil.Operation("importGitStackSource", http.MethodPost, "/agents/{id}/gitops/stack-source",
+			"Import a Swarm stack source", "Save a SwarmCD Git bundle without deploying it", "GitOps Syncs"),
+		authz.PermSwarmStacksCreate,
+		h.ImportStackSource,
+	)
+
+	handlerutil.RegisterSecured(
+		api,
 		huma.Operation{
 			OperationID: "listGitOpsSyncs",
 			Method:      "GET",
@@ -62,27 +78,13 @@ func RegisterGitOpsSyncs(api huma.API, syncService *GitOpsSyncService) {
 			OperationID: "createGitOpsSync",
 			Method:      http.MethodPost,
 			Path:        basePath,
-			Summary:     "Create a GitOps sync",
-			Description: "Create a new GitOps sync configuration for an environment",
+			Summary:     "Configure a Git backup",
+			Description: "Create a one-way backup of a local Compose project",
 			Tags:        []string{"GitOps Syncs"},
 			Metadata:    map[string]any{authz.MetaPermissionConditions: slices.Concat(authz.GitOpsPreDeployConditions, authz.GitOpsModeConditions)},
 		},
 		authz.PermGitOpsCreate,
 		h.CreateSync,
-	)
-	handlerutil.RegisterSecured(
-		api,
-		huma.Operation{
-			OperationID: "importGitOpsSyncs",
-			Method:      http.MethodPost,
-			Path:        basePath + "/import",
-			Summary:     "Import GitOps syncs",
-			Description: "Import multiple GitOps sync configurations from JSON",
-			Tags:        []string{"GitOps Syncs"},
-			Metadata:    map[string]any{authz.MetaPermissionConditions: authz.GitOpsPreDeployConditions},
-		},
-		authz.PermGitOpsCreate,
-		h.ImportSyncs,
 	)
 	handlerutil.RegisterSecured(api, handlerutil.Operation("getGitOpsSync", "GET", syncPath, "Get a GitOps sync", "Get a GitOps sync by ID", "GitOps Syncs"), authz.PermGitOpsRead, h.GetSync)
 	handlerutil.RegisterSecured(
@@ -108,7 +110,7 @@ func RegisterGitOpsSyncs(api huma.API, syncService *GitOpsSyncService) {
 			Summary:     "Delete a GitOps sync",
 			Description: "Delete a GitOps sync configuration by ID",
 			Tags:        []string{"GitOps Syncs"},
-			Metadata:    map[string]any{authz.MetaPermissionConditions: slices.Concat(authz.GitOpsSyncModeConditions, authz.GitOpsRemoveStackConditions)},
+			Metadata:    map[string]any{authz.MetaPermissionConditions: authz.GitOpsSyncModeConditions},
 		},
 		authz.PermGitOpsDelete,
 		h.DeleteSync,

@@ -8,6 +8,7 @@
 
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import { EmptyState } from '#lib/components/states/index.js';
+	import SourceImportDialog from '#lib/components/swarm/stack-source-import-dialog.svelte';
 	import { TABLE_PAGE_SIZE_ALL } from '#lib/constants/table-pagination.js';
 	import { ContainersIcon, ProjectsIcon, PlayIcon, StopIcon } from '#lib/icons/index.js';
 	import { ResourcePageLayout, type ActionButton, type StatCardConfig } from '#lib/layouts/index.js';
@@ -20,6 +21,7 @@
 	import type { ProjectStatusCounts } from '#lib/types/project.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { activityToastOptions, extractActivityId } from '#lib/utils/activity-toast.js';
+	import { hasPermission } from '#lib/utils/auth.js';
 	import {
 		acrossEnvironmentsNote,
 		actionEnvironments,
@@ -29,6 +31,7 @@
 		settleAcrossEnvironments,
 		withFailedEnvironments
 	} from '#lib/utils/environments.js';
+	import { resourceDetailHref } from '#lib/utils/resource-navigation.js';
 
 	import ProjectsTable from './components/projects-table.svelte';
 	import { fetchProjectTags } from './projects-table.helpers';
@@ -52,6 +55,7 @@
 	let baseProjectRequestOptions = $state(untrack(() => withArchivedFilter(data.projectRequestOptions, data.showArchived)));
 	let selectedIds = $state<string[]>([]);
 	let isManualRefreshing = $state(false);
+	let importOpen = $state(false);
 	const queryClient = useQueryClient();
 	const scope = $derived(environmentStore.shownKey);
 	const showArchived = $derived(page.url.searchParams.get('archived') === 'true');
@@ -231,7 +235,15 @@
 				action: 'create',
 				placement: 'primary',
 				label: m.compose_create_project(),
-				onclick: () => goto(resolve('/(app)/projects/new'))
+				onclick: () => goto(resourceDetailHref(resolve('/(app)/projects/new')))
+			});
+		}
+		if (canCreateProject && hasPermission('projects:create', '0') && hasPermission('git-repositories:read', '')) {
+			buttons.push({
+				id: 'import',
+				action: 'pull',
+				label: m.swarm_stack_import_git(),
+				onclick: () => (importOpen = true)
 			});
 		}
 		if (canDeployProject) {
@@ -309,3 +321,5 @@
 		{/if}
 	{/snippet}
 </ResourcePageLayout>
+
+<SourceImportDialog bind:open={importOpen} environmentId="0" kind="compose" />

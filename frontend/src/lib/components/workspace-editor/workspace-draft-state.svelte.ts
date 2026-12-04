@@ -17,6 +17,7 @@ type RenamePlan = { newPath: string };
 type WorkspaceDraftStateOptions = {
 	initialFiles?: WorkspaceFileDraft[];
 	initialContents?: Record<string, string>;
+	initialBinaryFiles?: Record<string, boolean>;
 	initialErrors?: Record<string, boolean>;
 	initialValidationReady?: Record<string, boolean>;
 	initialOpenTabs?: string[];
@@ -58,7 +59,9 @@ export class WorkspaceDraftState {
 
 	constructor(options: WorkspaceDraftStateOptions) {
 		this.files = options.initialFiles?.map((file) => ({ ...file })) ?? [];
+		this.stagedFiles = Object.fromEntries(this.files.flatMap(({ relativePath, file }) => (file ? [[relativePath, file]] : [])));
 		this.contents = { ...options.initialContents };
+		this.binaryFiles = { ...options.initialBinaryFiles };
 		this.hasErrors = { ...options.initialErrors };
 		this.validationReady = { ...options.initialValidationReady };
 		this.openTabs = [...(options.initialOpenTabs ?? [options.fallbackTab])];

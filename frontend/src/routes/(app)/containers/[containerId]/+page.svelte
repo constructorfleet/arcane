@@ -13,7 +13,9 @@
 	import ActionButtons from '#lib/components/action-buttons.svelte';
 	import IconImage from '#lib/components/icon-image.svelte';
 	import { DetailSection, KeyValueCard, KeyValueGrid } from '#lib/components/resource-detail/index.js';
+	import RawInspect from '#lib/components/resource-detail/raw-inspect.svelte';
 	import ResourceNotFound from '#lib/components/resource-not-found.svelte';
+	import SwarmPlacement from '#lib/components/swarm/swarm-placement.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import { useUrlTab } from '#lib/hooks/use-url-tab.svelte.js';
@@ -27,7 +29,6 @@
 		HealthIcon,
 		LayoutListIcon,
 		EditIcon,
-		ProjectsIcon,
 		OverviewIcon,
 		LogsIcon,
 		MetricsIcon,
@@ -43,11 +44,10 @@
 	import { projectService } from '#lib/services/project-service.js';
 	import { projectWorkspaceService } from '#lib/services/project-workspace-service.js';
 	import { activityStore } from '#lib/stores/activity.store.svelte.js';
-	import settingsStore from '#lib/stores/config-store.svelte.js';
 	import type { ContainerDetails, ContainerNetworkSettings, ContainerStats as ContainerStatsType } from '#lib/types/container.js';
 	import type { ProjectIncludeFile } from '#lib/types/project.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
-	import { hasPermission } from '#lib/utils/auth.js';
+	import { hasPermission, isGlobalAdmin } from '#lib/utils/auth.js';
 	import { runContainerLifecycleAction, confirmAndUpdateContainer } from '#lib/utils/container-actions.js';
 	import { isAutoUpdateLabelDisabled } from '#lib/utils/container-auto-update.js';
 	import { createContainerUpdateActivityTracker } from '#lib/utils/container-update-activities.js';
@@ -63,7 +63,6 @@
 	import ContainerConfiguration from '../components/container-configuration.svelte';
 	import ContainerDetailStatsSync from '../components/container-detail-stats-sync.svelte';
 	import ContainerHealthcheck from '../components/container-healthcheck.svelte';
-	import ContainerInspect from '../components/container-inspect.svelte';
 	import ContainerLogsPanel from '../components/container-logs-panel.svelte';
 	import ContainerNetwork from '../components/container-network.svelte';
 	import ContainerOverview from '../components/container-overview.svelte';
@@ -166,16 +165,7 @@
 	const canViewLogs = $derived(hasPermission('containers:logs', currentEnvId));
 	const canExecShell = $derived(hasPermission('containers:exec', currentEnvId));
 	const canPauseContainer = $derived(hasPermission('containers:pause', currentEnvId));
-	const canUpdateContainer = $derived(hasPermission('image-updates:apply', currentEnvId));
-	const canEditContainer = $derived(
-		hasPermission('containers:update', currentEnvId) && !container?.composeInfo && !container?.redeployDisabled
-	);
 	const canKillContainer = $derived(hasPermission('containers:kill', currentEnvId));
-	const canConvertToCompose = $derived(
-		hasPermission('projects:create', currentEnvId) &&
-			!container?.composeInfo &&
-			settingsStore.current?.experimentalFeaturesEnabled === true
-	);
 	const containerStatus = $derived(container?.state?.status ?? '');
 	const isContainerRunning = $derived(containerStatus === 'running' || !!container?.state?.running);
 	const isContainerPaused = $derived(containerStatus === 'paused');
@@ -287,6 +277,7 @@
 	);
 
 	const composeInfo = $derived(container?.composeInfo ?? null);
+	const adoptedSource = $derived(container?.adoptedSource);
 	const composeProjectName = $derived(composeInfo?.projectName ?? '');
 	const projectNameRequest = $derived({ filters: { name: composeProjectName }, pagination: { page: 1, limit: 1 } });
 	const projectSearchRequest = $derived({ search: composeProjectName, pagination: { page: 1, limit: 100 } });
@@ -301,19 +292,21 @@
 		enabled: projectNameQuery.isSuccess && !projectNameQuery.data.data.some((p) => p.name === composeProjectName)
 	}));
 	const matchedProjectId = $derived(
-		[...(projectNameQuery.data?.data ?? []), ...(projectSearchQuery.data?.data ?? [])].find((p) => p.name === composeProjectName)
-			?.id ?? ''
+		adoptedSource?.projectId ??
+			[...(projectNameQuery.data?.data ?? []), ...(projectSearchQuery.data?.data ?? [])].find(
+				(p) => p.name === composeProjectName
+			)?.id ??
+			''
 	);
 	const projectQuery = createQuery(() => ({
 		...projectDetailQuery(currentEnvId, matchedProjectId),
-		enabled: !!matchedProjectId
+		enabled: !!matchedProjectId && hasPermission('projects:read', currentEnvId)
 	}));
 	const project = $derived(projectQuery.data ?? null);
+	const canUpdateContainer = $derived(!!project?.composeContent && hasPermission('image-updates:apply', currentEnvId));
 	const projectPending = $derived(
-		!!composeProjectName &&
-			(projectNameQuery.isPending ||
-				(projectSearchQuery.isEnabled && projectSearchQuery.isPending) ||
-				(!!matchedProjectId && projectQuery.isPending))
+		(!!composeProjectName && (projectNameQuery.isPending || (projectSearchQuery.isEnabled && projectSearchQuery.isPending))) ||
+			(projectQuery.isEnabled && projectQuery.isPending)
 	);
 	watch(
 		() => projectNameQuery.error ?? projectSearchQuery.error ?? projectQuery.error,
@@ -332,7 +325,28 @@
 	}));
 
 	const quadletHref = $derived(quadletUnitHref(container?.labels, currentEnvId));
-	const composeServiceName = $derived(composeInfo?.serviceName ?? '');
+	let adoptingCompose = $state(false);
+	async function adoptComposeSource() {
+		if (adoptingCompose || !container) return;
+		const environmentId = currentEnvId;
+		adoptingCompose = true;
+		const result = await tryCatch(projectService.adoptComposeContainer(environmentId, container.id));
+		adoptingCompose = false;
+		if (result.error !== null) {
+			toast.error(extractApiErrorMessage(result.error));
+			return;
+		}
+		await goto(
+			resourceDetailHref(
+				resolve(`/(app)/projects/[projectId]?tab=compose&env=${encodeURIComponent(currentEnvId)}`, {
+					projectId: result.data.id
+				})
+			),
+			{ refreshAll: true }
+		);
+	}
+
+	const composeServiceName = $derived(adoptedSource?.serviceName ?? composeInfo?.serviceName ?? '');
 	const rootComposeFilename = $derived.by(() => {
 		const cf = composeInfo?.configFiles;
 		if (!cf) return 'compose.yml';
@@ -355,10 +369,9 @@
 		projectId: string,
 		composeContent: string | undefined,
 		includeFiles: ProjectIncludeFile[] | undefined,
-		svcName: string,
-		info: typeof composeInfo
+		svcName: string
 	): Promise<{ includeFile: ProjectIncludeFile | null } | null> {
-		if (!projectId || !svcName || !info) return null;
+		if (!projectId || !svcName) return null;
 
 		if (composeContent && hasServiceInContent(composeContent, svcName)) {
 			return { includeFile: null };
@@ -390,10 +403,10 @@
 	const projectComposeContent = $derived(project?.composeContent);
 	const projectIncludeFiles = $derived(project?.includeFiles);
 	const serviceComposeSourcePromise = $derived(
-		resolveServiceComposeSource(projectId, projectComposeContent, projectIncludeFiles, composeServiceName, composeInfo)
+		resolveServiceComposeSource(projectId, projectComposeContent, projectIncludeFiles, composeServiceName)
 	);
 
-	const showComposeTab = $derived(!!composeInfo && !!project);
+	const showComposeTab = $derived(!!(composeInfo || adoptedSource) && !!project);
 
 	const urlTab = useUrlTab({
 		ready: () => !projectPending,
@@ -443,26 +456,82 @@
 	const containerExtraActions = $derived.by((): ActionButton[] => {
 		if (!container) return [];
 		const list: ActionButton[] = [];
-		if (canEditContainer) {
+		if (swarmServiceId && ownership.data) {
+			const manager = ownership.data.manager.id;
+			if (hasPermission('swarm-services:read', manager) && hasPermission('swarm-stacks:read', manager)) {
+				list.push({
+					id: 'edit',
+					action: 'edit',
+					label: m.common_edit(),
+					icon: EditIcon,
+					group: 'manage',
+					onclick: () =>
+						goto(
+							resourceDetailHref(
+								environmentHref(resolve('/(app)/swarm/services/[serviceId]', { serviceId: swarmServiceId }), manager)
+							),
+							{
+								state: { swarmServiceAction: 'edit' }
+							}
+						)
+				});
+			}
+		} else if (project?.composeContent && hasPermission('projects:update', currentEnvId)) {
 			list.push({
 				id: 'edit',
 				action: 'edit',
 				label: m.common_edit(),
 				icon: EditIcon,
 				group: 'manage',
-				href: resolve(`/(app)/containers/[containerId]/edit?env=${encodeURIComponent(currentEnvId)}`, {
-					containerId: container.id
-				})
+				onclick: () =>
+					goto(
+						resourceDetailHref(
+							resolve(`/(app)/projects/[projectId]?tab=compose&env=${encodeURIComponent(currentEnvId)}`, {
+								projectId: project.id
+							})
+						)
+					)
 			});
-		}
-		if (canConvertToCompose) {
+		} else if (
+			!swarmServiceId &&
+			composeInfo?.workingDir &&
+			composeInfo.configFiles &&
+			!project &&
+			!projectPending &&
+			currentEnvId === '0' &&
+			isGlobalAdmin()
+		) {
 			list.push({
-				id: 'convert',
-				action: 'base',
-				label: m.compose_convert_action(),
-				icon: ProjectsIcon,
+				id: 'adopt-compose-source',
+				action: 'edit',
+				label: m.compose_adopt_source(),
+				icon: EditIcon,
 				group: 'manage',
-				href: `/projects/new?fromContainers=${container.id}&fromEnv=${encodeURIComponent(currentEnvId)}`
+				loading: adoptingCompose,
+				onclick: adoptComposeSource
+			});
+		} else if (
+			!swarmServiceId &&
+			!adoptedSource &&
+			!projectPending &&
+			!container.redeployDisabled &&
+			hasPermission('projects:create', currentEnvId) &&
+			hasPermission('containers:read', currentEnvId)
+		) {
+			list.push({
+				id: 'adopt',
+				action: 'edit',
+				label: m.swarm_adopt(),
+				icon: EditIcon,
+				group: 'manage',
+				onclick: () =>
+					goto(
+						resourceDetailHref(
+							resolve(
+								`/(app)/projects/new?fromContainers=${encodeURIComponent(container.id)}&fromEnv=${encodeURIComponent(currentEnvId)}`
+							)
+						)
+					)
 			});
 		}
 		if (canUpdateContainer && updateInfo?.hasUpdate) {
@@ -532,7 +601,6 @@
 					<ContainerComposePanel
 						{project}
 						environmentId={currentEnvId}
-						serviceName={composeServiceName}
 						includeFile={serviceComposeSource.includeFile}
 						rootFilename={rootComposeFilename}
 					/>
@@ -569,14 +637,17 @@
 								)}>{ownership.data.stackName}</a
 							>{:else}<span>{ownership.data.stackName}</span>{/if}</KeyValueCard
 					>{/if}
-			</KeyValueGrid></DetailSection
-		>{/if}
-	{#if (project && composeInfo) || quadletHref}<DetailSection title={m.linked_resources()}
+			</KeyValueGrid>
+			{#if ownership.data?.placement.constraints?.length || ownership.data?.placement.max_replicas_per_node !== undefined}
+				<SwarmPlacement value={ownership.data.placement} />
+			{/if}
+		</DetailSection>{/if}
+	{#if project || quadletHref}<DetailSection title={m.linked_resources()}
 			><KeyValueGrid
-				>{#if project && composeInfo}<KeyValueCard label={m.projects_title()} valueFormat="custom"
+				>{#if project}<KeyValueCard label={m.projects_title()} valueFormat="custom"
 						><a
 							class="text-primary-text hover:underline"
-							href={resourceDetailHref(environmentHref(`/projects/${project.id}`, currentEnvId))}>{composeInfo.projectName}</a
+							href={resourceDetailHref(environmentHref(`/projects/${project.id}`, currentEnvId))}>{project.name}</a
 						></KeyValueCard
 					>{/if}{#if quadletHref}<KeyValueCard label={m.podman_managed_by_quadlet()} valueFormat="custom"
 						><a class="text-primary-text hover:underline" href={quadletHref}>{m.podman_managed_by_quadlet()}</a></KeyValueCard
@@ -676,7 +747,7 @@
 	{@render containerComposeTab()}
 
 	<Tabs.Content value="inspect" class="h-full">
-		<ContainerInspect {container} />
+		<RawInspect data={container} description={m.containers_inspect_description()} />
 	</Tabs.Content>
 {/snippet}
 

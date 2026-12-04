@@ -2,6 +2,7 @@ package template
 
 import (
 	"context"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -338,7 +339,7 @@ func TestGetAllTemplatesPaginated_FiltersByType(t *testing.T) {
 	db := setupTemplateServiceTestDB(t)
 	localTemplates := []ComposeTemplate{
 		{
-			ID: "local-one", CreatedAt: now, UpdatedAt: &now,
+			ID: "local-one", Kind: "stack", CreatedAt: now, UpdatedAt: &now,
 			Metadata:    &ComposeTemplateMetadata{IconURL: new("nginx"), Tags: []string{"infra"}, Author: new("operator")},
 			Name:        "Local One",
 			Description: "Local template",
@@ -347,7 +348,7 @@ func TestGetAllTemplatesPaginated_FiltersByType(t *testing.T) {
 			IsRemote:    false,
 		},
 		{
-			ID: "local-two", CreatedAt: now, UpdatedAt: &now,
+			ID: "local-two", Kind: "service", CreatedAt: now, UpdatedAt: &now,
 			Metadata:    &ComposeTemplateMetadata{IconURL: new("https://cdn.example/local.png")},
 			Name:        "Local Two",
 			Description: "Local template",
@@ -383,6 +384,7 @@ func TestGetAllTemplatesPaginated_FiltersByType(t *testing.T) {
 	tests := []struct {
 		name           string
 		typeFilter     string
+		kindFilter     string
 		registryFilter string
 		tagFilter      string
 		authorFilter   string
@@ -395,6 +397,10 @@ func TestGetAllTemplatesPaginated_FiltersByType(t *testing.T) {
 		{name: "tag", tagFilter: "infra", wantIDs: []string{"local-one"}},
 		{name: "author", authorFilter: "operator", wantIDs: []string{"local-one"}},
 		{name: "registry plus local type", registryFilter: "registry-one", typeFilter: "false", wantIDs: []string{}},
+		{name: "stack", kindFilter: "stack", wantIDs: []string{"local-one"}},
+		{name: "service", kindFilter: "service", wantIDs: []string{"local-two"}},
+		{name: "compose includes remote and legacy", kindFilter: "compose", wantIDs: []string{"local-variants", "remote-one"}},
+		{name: "remote and stack filters remain independent", typeFilter: "true", kindFilter: "stack", wantIDs: []string{}},
 		{name: "both", typeFilter: "false,true", wantIDs: []string{"local-one", "local-two", "local-variants", "remote-one"}},
 		{name: "preferred catalog", typeFilter: "false,true", catalog: "dashboard-icons", wantIDs: []string{"local-one", "local-two", "local-variants", "remote-one"}},
 	}
@@ -407,19 +413,15 @@ func TestGetAllTemplatesPaginated_FiltersByType(t *testing.T) {
 					Preferences: types.UserPreferences{IconCatalog: new(tt.catalog)},
 				})
 			}
-			filters := map[string]string{}
-			if tt.typeFilter != "" {
-				filters["type"] = tt.typeFilter
+			filters := map[string]string{
+				"type":     tt.typeFilter,
+				"kind":     tt.kindFilter,
+				"registry": tt.registryFilter,
+				"tags":     tt.tagFilter,
+				"author":   tt.authorFilter,
 			}
-			if tt.registryFilter != "" {
-				filters["registry"] = tt.registryFilter
-			}
-			if tt.tagFilter != "" {
-				filters["tags"] = tt.tagFilter
-			}
-			if tt.authorFilter != "" {
-				filters["author"] = tt.authorFilter
-			}
+			maps.DeleteFunc(filters, func(_, value string) bool { return value == "" })
+
 			templates, _, err := service.GetAllTemplatesPaginated(ctx, pagination.QueryParams{
 				Start: 0, Limit: 20,
 				Filters: filters,

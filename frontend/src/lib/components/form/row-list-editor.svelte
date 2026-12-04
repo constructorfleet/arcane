@@ -9,13 +9,15 @@
 		createRow,
 		children,
 		disabled = false,
-		addLabel = m.common_add()
+		addLabel = m.common_add(),
+		removeLabel
 	}: {
 		rows?: T[];
 		createRow: () => T;
 		children: Snippet<[T]>;
 		disabled?: boolean;
 		addLabel?: string;
+		removeLabel?: string;
 	} = $props();
 </script>
 
@@ -28,6 +30,7 @@
 				tone="ghost"
 				size="icon"
 				onclick={() => rows.splice(index, 1)}
+				aria-label={removeLabel}
 				{disabled}
 				class="shrink-0 text-destructive hover:text-destructive"
 				icon={CloseIcon}

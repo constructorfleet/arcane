@@ -30,6 +30,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { containerService } from '#lib/services/container-service.js';
 	import { swarmService } from '#lib/services/swarm-service.js';
+	import { systemService } from '#lib/services/system-service.js';
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
 	import type { SwarmTaskSummary } from '#lib/types/swarm.js';
 	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
@@ -68,6 +69,7 @@
 	);
 	let operation = $state({ key: '', loading: false, error: '' });
 	let attemptedKey = $state('');
+	let navigateAfterCheck = '';
 	let resolvedName = $state('');
 	let resolvedTargetEnvironmentId = $state('');
 	const loading = $derived(operation.key === key && operation.loading);
@@ -75,10 +77,11 @@
 	const canResolve = $derived(hasPermission('swarm-nodes:read', environmentId));
 	const eligible = $derived(!!task.nodeId && !!task.containerId && task.currentState === 'running' && canResolve);
 	const containerHref = $derived.by(() => {
-		if (!task.containerId) return undefined;
+		const targetEnvironment = verifiedEnvironmentId || resolvedTargetEnvironmentId;
+		if (!task.containerId || !targetEnvironment) return undefined;
 		const path = resolve('/(app)/containers/[containerId]', { containerId: task.containerId });
 		const params = new URLSearchParams({
-			env: verifiedEnvironmentId || resolvedTargetEnvironmentId || environmentId,
+			env: targetEnvironment,
 			tab: 'overview'
 		});
 		return resourceTableHref(`${path}?${params}`, tablePage);
@@ -99,7 +102,11 @@
 	}
 
 	async function verifyContainer(navigate = false) {
-		if (!eligible || loading || (attemptedKey === key && !navigate)) return;
+		if (!eligible || (attemptedKey === key && !navigate)) return;
+		if (loading) {
+			if (navigate) navigateAfterCheck = key;
+			return;
+		}
 		const requestedKey = key;
 		const selected = { ...task };
 		const source = environmentId;
@@ -110,7 +117,13 @@
 			withVerificationLimit(async () => {
 				await environmentStore.ready;
 				const node = await swarmService.getNode(selected.nodeId, source);
-				const target = getSwarmTaskContainerTarget(selected, node);
+				let target = getSwarmTaskContainerTarget(selected, node);
+				if (!target && source === '0' && selected.containerId && hasPermission('system:read', source)) {
+					const info = await systemService.getDockerInfoForEnvironment(source);
+					if (info.Swarm?.NodeID === selected.nodeId) {
+						target = { environmentId: source, containerId: selected.containerId };
+					}
+				}
 				if (!target) throw new Error(m.task_node_agent_unavailable());
 				if (!hasPermission('containers:read', target.environmentId)) throw new Error(m.common_access_denied());
 				const container = await containerService.getContainerForEnvironment(target.environmentId, target.containerId, {
@@ -135,6 +148,9 @@
 			automaticVerifications.set(requestedKey, verification);
 		}
 		const result = await tryCatch(verification);
+		if (result.error !== null && !navigate && automaticVerifications.get(requestedKey) === verification) {
+			automaticVerifications.delete(requestedKey);
+		}
 		if (requestedKey !== key) return;
 		await handleApiResultWithCallbacks({
 			result,
@@ -161,22 +177,32 @@
 				}
 			}
 		});
+		if (navigateAfterCheck === requestedKey) {
+			navigateAfterCheck = '';
+			if (!navigate && key === requestedKey) await verifyContainer(true);
+		}
 	}
 </script>
 
 {#if menu}
-	<DropdownMenu.Item disabled={!verified || loading || !containerHref}>
-		{#snippet child({ props }: { props: HTMLAttributes<HTMLAnchorElement> })}
-			<a
-				{...props}
-				href={!verified || loading ? undefined : containerHref}
-				onclick={(event) => {
-					event.preventDefault();
-					void verifyContainer(true);
-				}}><ViewDetailsIcon class="size-4" />{m.common_view_details()}</a
-			>
-		{/snippet}
-	</DropdownMenu.Item>
+	{#if verified && containerHref}
+		<DropdownMenu.Item disabled={loading}>
+			{#snippet child({ props }: { props: HTMLAttributes<HTMLAnchorElement> })}
+				<a
+					{...props}
+					href={containerHref}
+					onclick={(event) => {
+						event.preventDefault();
+						void verifyContainer(true);
+					}}><ViewDetailsIcon class="size-4" />{m.common_view_details()}</a
+				>
+			{/snippet}
+		</DropdownMenu.Item>
+	{:else}
+		<DropdownMenu.Item disabled={!eligible || loading} onclick={() => verifyContainer(true)}>
+			<ViewDetailsIcon class="size-4" />{m.common_view_details()}
+		</DropdownMenu.Item>
+	{/if}
 {:else}
 	<div class="min-w-0" {@attach observeVisible}>
 		<TableIdentityCell
@@ -192,6 +218,15 @@
 						event.preventDefault();
 						void verifyContainer(true);
 					}}
+				>
+					<span class="truncate">{task.name || task.id}</span>
+				</ResourceNameLink>
+			{:else if eligible}
+				<ResourceNameLink
+					hitArea="cell"
+					onclick={() => verifyContainer(true)}
+					title={task.name || task.id}
+					class={error ? 'text-warning/75' : undefined}
 				>
 					<span class="truncate">{task.name || task.id}</span>
 				</ResourceNameLink>

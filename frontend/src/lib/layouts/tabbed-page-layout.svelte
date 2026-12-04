@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 
+	import ResourceHeaderBand from '#lib/components/resource-detail/resource-header-band.svelte';
 	import ResourceHeaderRow from '#lib/components/resource-detail/resource-header-row.svelte';
 	import { TabBar, type TabItem } from '#lib/components/tab-bar/index.js';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
@@ -41,6 +42,7 @@
 	<div
 		class={cn('shrink-0 border-b transition-opacity duration-300', floatingHeaderVisible && 'pointer-events-none opacity-0')}
 		inert={floatingHeaderVisible || undefined}
+		data-slot="resource-detail-titlebar"
 	>
 		<div class="max-w-full px-4 pt-3">
 			<ResourceHeaderRow {backUrl} {headerInfo} {headerActions} />
@@ -49,9 +51,9 @@
 				{@render subHeader()}
 			{/if}
 
-			<div class="mt-4 -mb-px">
+			<ResourceHeaderBand>
 				<TabBar items={tabItems} />
-			</div>
+			</ResourceHeaderBand>
 		</div>
 	</div>
 {/snippet}

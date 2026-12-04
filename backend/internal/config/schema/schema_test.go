@@ -200,6 +200,8 @@ var (
 		"registryTimeout",
 		"scheduledPruneEnabled",
 		"scheduledPruneInterval",
+		"swarmSopsAgeRecipients",
+
 		"swarmStackSourcesDirectory",
 		"templatesDirectory",
 		"toolsImageRegistry",

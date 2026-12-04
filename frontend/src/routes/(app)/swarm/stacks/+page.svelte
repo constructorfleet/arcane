@@ -14,6 +14,7 @@
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { createRefreshActionButtons } from '#lib/utils/resource-actions.js';
 	import { ResourceListPageState } from '#lib/utils/resource-list-page.svelte.js';
+	import { resourceDetailHref } from '#lib/utils/resource-navigation.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	import SwarmStacksTable from './components/stacks-table.svelte';
@@ -53,7 +54,7 @@
 			create: {
 				allowed: canCreateStack,
 				label: m.common_create_button({ resource: m.swarm_stack() }),
-				onclick: () => goto(resolve('/(app)/swarm/stacks/new'))
+				onclick: () => goto(resourceDetailHref(resolve('/(app)/swarm/stacks/new')))
 			},
 			refreshLabel: m.common_refresh(),
 			onRefresh: refresh,

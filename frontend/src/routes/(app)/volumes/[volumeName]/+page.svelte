@@ -17,6 +17,7 @@
 	import ResizableSplit from '#lib/components/resizable-split.svelte';
 	import ResourceConsumers from '#lib/components/resource-consumers.svelte';
 	import { DetailSection, KeyValueCard, KeyValueGrid } from '#lib/components/resource-detail/index.js';
+	import RawInspect from '#lib/components/resource-detail/raw-inspect.svelte';
 	import { swarmManagerQueryOptions } from '#lib/components/swarm/swarm-environments.js';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	// fallow-ignore-file code-duplication -- useUrlTab initialization is the hook's intended per-page integration surface
@@ -104,6 +105,7 @@
 
 	const tabItems = $derived([
 		{ value: 'overview', label: m.common_overview(), icon: OverviewIcon },
+		{ value: 'inspect', label: m.common_inspect() },
 		{ value: 'containers', label: m.containers() },
 		{ value: 'services', label: m.services() },
 		{ value: 'workspace', label: m.workspace() },
@@ -111,6 +113,7 @@
 	]);
 	const urlTab = useUrlTab({
 		validTabs: () => tabItems.map((tab) => tab.value),
+		aliases: () => ({ config: 'inspect' }),
 		defaultTab: () => 'overview'
 	});
 	const selectedTab = $derived(urlTab.value);
@@ -1251,6 +1254,10 @@
 				{#if tab === 'overview'}
 					<Tabs.Content value="overview" layout="panel">
 						<div class="space-y-6">{@render volumeOverview(volume)}</div>
+					</Tabs.Content>
+				{:else if tab === 'inspect'}
+					<Tabs.Content value="inspect">
+						<RawInspect data={volume} />
 					</Tabs.Content>
 				{:else if tab === 'containers' || tab === 'services'}
 					<Tabs.Content value={tab} layout="panel"

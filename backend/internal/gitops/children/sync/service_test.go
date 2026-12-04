@@ -1081,3 +1081,31 @@ func TestGitOpsSyncService_SyncProjectDirectory_PartialPullLeavesUnlistedFiles(t
 		})
 	}
 }
+
+func TestGitOpsSyncService_WalksSwarmCDBundleRoot(t *testing.T) {
+	svc, _, _ := setupSyncTestService(t)
+	svc.repoService = &gitrepo.GitRepositoryService{Client: git.NewClient("")}
+	repoPath := t.TempDir()
+	writeFile(t, repoPath, "demo/compose/compose.yml", []byte("services: {}\n"))
+	writeFile(t, repoPath, "demo/files/config", []byte("mode=test"))
+	writeFile(t, repoPath, "demo/secrets/password", []byte("SOPS fixture"))
+	writeFile(t, repoPath, "other/compose/compose.yml", []byte("services: {}\n"))
+
+	sync := &projectpkg.GitOpsSync{
+		TargetType: "swarm_stack", SyncDirectory: true, ComposePath: "demo/compose/compose.yml",
+	}
+	files, err := svc.walkAndParseSyncDirectory(t.Context(), sync, repoPath)
+	require.NoError(t, err)
+	require.ElementsMatch(t, []projects.SyncFile{
+		{RelativePath: "compose/compose.yml", Content: []byte("services: {}\n")},
+		{RelativePath: "files/config", Content: []byte("mode=test")},
+		{RelativePath: "secrets/password", Content: []byte("SOPS fixture")},
+	}, files)
+
+	sync.TargetType = "project"
+	files, err = svc.walkAndParseSyncDirectory(t.Context(), sync, repoPath)
+	require.NoError(t, err)
+	require.Equal(t, []projects.SyncFile{
+		{RelativePath: "compose.yml", Content: []byte("services: {}\n")},
+	}, files)
+}

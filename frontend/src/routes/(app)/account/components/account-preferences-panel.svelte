@@ -16,7 +16,13 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { getLayoutMode, layoutModeStore, type LayoutMode } from '#lib/stores/layout-mode.store.svelte.js';
 	import userStore from '#lib/stores/user-store.svelte.js';
-	import type { EditorTabWidth, ProjectEditorLayout, ToastPosition, UserPreferences } from '#lib/types/user.js';
+	import type {
+		ComposeEditorView,
+		EditorTabWidth,
+		ProjectEditorLayout,
+		ToastPosition,
+		UserPreferences
+	} from '#lib/types/user.js';
 	import type { ApplicationTheme } from '#lib/types/user.js';
 	import { applyAccentColor, applyGlassEffects, applyInterfaceAnimations, applyOledMode } from '#lib/utils/theme.svelte.js';
 	import { saveUserPreferences } from '#lib/utils/user-preferences.js';
@@ -36,6 +42,11 @@
 	const animationsEnabled = $derived(preferences.animationsEnabled ?? true);
 	const keyboardShortcutsEnabled = $derived(preferences.keyboardShortcutsEnabled ?? true);
 	const mobileNavigationShowLabels = $derived(preferences.mobileNavigationShowLabels ?? true);
+	const composeEditorView = $derived(preferences.defaultComposeEditorView === 'form' ? 'form' : 'yaml');
+	const composeEditorViewOptions = $derived([
+		{ value: 'yaml', label: m.compose_form_yaml_view() },
+		{ value: 'form', label: m.compose_form_view() }
+	]);
 	const projectEditorLayoutValue = $derived<ProjectEditorLayout>(
 		preferences.defaultProjectEditorLayout === 'classic' ? 'classic' : 'tree'
 	);
@@ -301,6 +312,26 @@
 	</SettingsSection>
 
 	<SettingsSection title={m.editor()}>
+		<SettingsRow
+			label={m.default_compose_editor_view()}
+			description={m.default_compose_editor_view_description()}
+			layout="switch"
+		>
+			{#snippet children({ describedBy })}
+				<div class="w-52">
+					<SelectWithLabel
+						id="account-compose-editor-view"
+						label={m.default_compose_editor_view()}
+						hideLabel
+						triggerSize="sm"
+						value={composeEditorView}
+						options={composeEditorViewOptions}
+						onValueChange={(value) => void saveUserPreferences({ defaultComposeEditorView: value as ComposeEditorView })}
+						aria-describedby={describedBy}
+					/>
+				</div>
+			{/snippet}
+		</SettingsRow>
 		<SettingsRow label={m.project_editor_layout()} description={m.project_editor_layout_description()} layout="switch">
 			{#snippet children({ describedBy })}
 				<div class="w-52">

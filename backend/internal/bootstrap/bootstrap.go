@@ -383,7 +383,6 @@ func initializeStartupState(p initializeStartupStateParams) error {
 		{name: "clean up orphaned GitOps syncs", run: p.GitOpsSync.CleanupOrphanedSyncsOnStartup},
 		{name: "clean up leaked GitOps scratch directories", run: p.GitOpsSync.CleanupLeakedScratchDirsOnStartup},
 		{name: "clean up leaked git clone directories", run: p.GitOpsSync.CleanupLeakedCloneDirsOnStartup},
-		{name: "reconcile directory GitOps projects", run: p.GitOpsSync.ReconcileDirectorySyncProjectsOnStartup},
 		{name: "recover interrupted project renames", run: p.Project.RecoverProjectRenameJournals},
 		{name: "recover interrupted container redeploys", run: p.Container.RecoverInterruptedRedeploys},
 		{name: "recover stuck project statuses", run: p.Project.RecoverStuckProjectStatuses},

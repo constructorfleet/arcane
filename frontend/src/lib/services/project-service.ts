@@ -30,6 +30,17 @@ class ProjectService extends BaseAPIService {
 		return res.data;
 	}
 
+	async adoptComposeContainer(environmentId: string, containerId: string): Promise<{ id: string; name: string }> {
+		return this.handleResponse(this.api.post(`/agents/${environmentId}/projects/adopt-compose`, { containerId }));
+	}
+
+	async importGitSource(
+		environmentId: string,
+		source: { repositoryId: string; branch: string; composePath: string; projectName: string }
+	): Promise<{ id: string; name: string }> {
+		return this.handleResponse(this.api.post(`/agents/${environmentId}/gitops/compose-source`, source));
+	}
+
 	deployProject(
 		projectId: string,
 		mode: 'up' | 'redeploy',
@@ -79,7 +90,8 @@ class ProjectService extends BaseAPIService {
 		workspaceFiles: WorkspaceFileDraft[] = [],
 		tags: ProjectTag[] = [],
 		environmentId: string,
-		directory?: string
+		directory?: string,
+		overrideContent?: string
 	): Promise<Project> {
 		const form = new FormData();
 		const uploads: File[] = [];
@@ -94,6 +106,7 @@ class ProjectService extends BaseAPIService {
 			JSON.stringify({
 				name: projectName,
 				composeContent,
+				overrideContent: overrideContent || undefined,
 				envContent: envContent || undefined,
 				tags: tags.map((tag) => tag.name),
 				tagColors: Object.fromEntries(tags.map((tag) => [tag.name, tag.color])),

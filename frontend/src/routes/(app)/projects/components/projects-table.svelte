@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { useQueryClient } from '@tanstack/svelte-query';
 	import { mode } from 'mode-watcher';
@@ -541,18 +542,30 @@
 
 		<DropdownMenu.Separator />
 
-		{#if item.status !== 'running'}
-			<IfPermitted perm="projects:deploy" {envId}>
-				<ActionMenuItem
-					onclick={() => performProjectAction('start', item.id, envId)}
-					disabled={lifecycleDisabled}
-					title={archivedTitle}
-					icon={PlayIcon}
-					label={m.common_up()}
-					loading={status === 'starting'}
-				/>
-			</IfPermitted>
-		{:else}
+		<IfPermitted perm="projects:update" {envId}>
+			<DropdownMenu.Item
+				onclick={() =>
+					goto(
+						resourceTableHref(
+							resolve(`/(app)/projects/[projectId]?env=${encodeURIComponent(envId)}&tab=compose`, { projectId: item.id }),
+							requestOptions.pagination?.page
+						)
+					)}
+			>
+				<ConfigurationIcon class="size-4" />{m.common_edit()}
+			</DropdownMenu.Item>
+		</IfPermitted>
+		<IfPermitted perm="projects:deploy" {envId}>
+			<ActionMenuItem
+				onclick={() => performProjectAction('start', item.id, envId)}
+				disabled={lifecycleDisabled || (item.status === 'running' && item.redeployDisabled)}
+				title={item.status === 'running' && item.redeployDisabled ? m.common_redeploy_disabled_arcane_self() : archivedTitle}
+				icon={PlayIcon}
+				label={m.deploy_saved_source()}
+				loading={status === 'starting'}
+			/>
+		</IfPermitted>
+		{#if item.status === 'running'}
 			<IfPermitted perm="projects:down" {envId}>
 				<ActionMenuItem
 					onclick={() => performProjectAction('stop', item.id, envId)}

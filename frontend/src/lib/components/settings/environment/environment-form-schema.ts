@@ -26,6 +26,7 @@ export const environmentSettingsSchema = z.object({
 		}),
 	templatesDirectory: z.string(),
 	swarmStackSourcesDirectory: z.string(),
+	swarmSopsAgeRecipients: z.string(),
 	diskUsagePath: z.string(),
 	maxImageUploadSize: z.coerce.number(),
 	gitSyncMaxFiles: z.coerce.number().int().nonnegative(),

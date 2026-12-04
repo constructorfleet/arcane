@@ -7,16 +7,20 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"net/url"
+	"os"
 	"path"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/containerd/errdefs"
 	"github.com/moby/moby/api/types/swarm"
 	"github.com/moby/moby/client"
+	"go.yaml.in/yaml/v4"
 
 	"kit.getarcane.app"
 	"kit.getarcane.app/acfs"
@@ -25,7 +29,12 @@ import (
 
 	"getarcane.dev/arcane/v3/internal/common"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
+	"getarcane.dev/arcane/v3/internal/environment"
+	"getarcane.dev/arcane/v3/internal/gitrepo"
+	"getarcane.dev/arcane/v3/internal/kv"
+	"getarcane.dev/arcane/v3/internal/middleware"
 	"getarcane.dev/arcane/v3/internal/settings"
+	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/arcane/v3/pkg/pagination"
@@ -35,16 +44,27 @@ import (
 )
 
 type (
+	independentServiceSourceKey struct{}
+
 	Service struct {
+		environments     *environment.EnvironmentService
+		gitRepositories  *gitrepo.GitRepositoryService
+		kv               *kv.KVService
+		scheduler        types.DynamicScheduler
 		docker           *dockerInternal.DockerClientService
 		ensureManager    func(ctx context.Context) error
 		listTasks        func(ctx context.Context, filters client.Filters, params pagination.QueryParams) ([]types.SwarmTaskSummary, pagination.Response, error)
 		paginateServices func(ctx context.Context, services []swarm.Service, params pagination.QueryParams) ([]types.SwarmServiceSummary, pagination.Response, error)
 		registryAuth     func(ctx context.Context, imageRef string) (string, error)
 		settingsService  *settings.SettingsService
+		sourceMu         sync.Mutex
 	}
 
 	ServiceParams struct {
+		Environments     *environment.EnvironmentService
+		GitRepositories  *gitrepo.GitRepositoryService
+		KV               *kv.KVService
+		Scheduler        types.DynamicScheduler
 		DockerService    *dockerInternal.DockerClientService
 		EnsureManager    func(ctx context.Context) error
 		ListTasks        func(ctx context.Context, filters client.Filters, params pagination.QueryParams) ([]types.SwarmTaskSummary, pagination.Response, error)
@@ -80,11 +100,17 @@ var (
 		},
 	}
 
-	deployStackAfterSourceUpdate = (*Service).DeployStack
+	deployStackAfterSourceUpdate = func(s *Service, ctx context.Context, environmentID string, req types.SwarmStackDeployRequest) (*types.SwarmStackDeployResponse, error) {
+		return s.applyStack(ctx, environmentID, req, false)
+	}
 )
 
 func NewService(p ServiceParams) *Service {
 	return &Service{
+		environments:     p.Environments,
+		gitRepositories:  p.GitRepositories,
+		kv:               p.KV,
+		scheduler:        p.Scheduler,
 		docker:           p.DockerService,
 		ensureManager:    p.EnsureManager,
 		listTasks:        p.ListTasks,
@@ -226,9 +252,44 @@ func (s *Service) Aggregate(ctx context.Context, params pagination.QueryParams) 
 	}, nil
 }
 
+func IndependentServiceSource(ctx context.Context, enabled bool) context.Context {
+	if enabled {
+		return context.WithValue(ctx, independentServiceSourceKey{}, true)
+	}
+	return ctx
+}
+
+func independentServiceSource(ctx context.Context) bool {
+	enabled, _ := ctx.Value(independentServiceSourceKey{}).(bool)
+	return enabled
+}
+
+func sourceOwnerLabel(ctx context.Context) string {
+	if independentServiceSource(ctx) {
+		return types.SwarmServiceSourceLabel
+	}
+	return types.SwarmStackNamespaceLabel
+}
+
 func (s *Service) DeployStack(ctx context.Context, environmentID string, req types.SwarmStackDeployRequest) (*types.SwarmStackDeployResponse, error) {
+	return s.applyStack(ctx, environmentID, req, true)
+}
+
+func (s *Service) applyStack(ctx context.Context, environmentID string, req types.SwarmStackDeployRequest, save bool) (*types.SwarmStackDeployResponse, error) {
+	ctx, unlock := s.lockSource(ctx)
+	defer unlock()
+
 	if err := s.ensureManager(ctx); err != nil {
 		return nil, err
+	}
+	if save {
+		store, err := s.sourceStore(ctx, environmentID)
+		if err != nil {
+			return nil, err
+		}
+		if refreshErr := store.refresh(ctx); refreshErr != nil {
+			return nil, refreshErr
+		}
 	}
 
 	stackName := strings.TrimSpace(req.Name)
@@ -243,13 +304,19 @@ func (s *Service) DeployStack(ctx context.Context, environmentID string, req typ
 
 	_, stackSourceDir, err := s.resolveSwarmStackSourceDir(ctx, environmentID, stackName)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to resolve swarm stack source layout: %w", err)
 	}
 
-	overrideContent := reservedFileContent(req.OverrideContent, swarmStackOverrideFilename, req.Files)
-	envContent := reservedFileContent(req.EnvContent, swarmStackEnvFilename, req.Files)
+	composePath, err := stackComposePath(ctx, stackSourceDir, req.ComposePath)
+	if err != nil {
+		return nil, fmt.Errorf("failed to resolve swarm stack source layout: %w", err)
+	}
+	overridePath := path.Join(path.Dir(composePath), swarmStackOverrideFilename)
+	envPath := path.Join(path.Dir(composePath), swarmStackEnvFilename)
+	overrideContent := reservedFileContent(req.OverrideContent, overridePath, req.Files)
+	envContent := reservedFileContent(req.EnvContent, envPath, req.Files)
 	if req.KeepSavedEnv && envContent == "" {
-		if envContent, err = readStackEnvContent(ctx, stackSourceDir); err != nil {
+		if envContent, err = readStackEnvContent(ctx, stackSourceDir, envPath); err != nil {
 			return nil, err
 		}
 	}
@@ -257,13 +324,21 @@ func (s *Service) DeployStack(ctx context.Context, environmentID string, req typ
 	if err != nil {
 		return nil, err
 	}
-	if upsertStackSourceErr := s.upsertStackSource(ctx, environmentID, stackName, req.ComposeContent, overrideContent, envContent, req.Files); upsertStackSourceErr != nil {
-		return nil, fmt.Errorf("failed to persist swarm stack source: %w", upsertStackSourceErr)
+	source := types.SwarmStackSource{
+		ComposePath: composePath, ComposeContent: req.ComposeContent,
+		OverrideContent: overrideContent, EnvContent: envContent, Files: req.Files,
+	}
+	if save {
+		if upsertErr := s.upsertStackSource(ctx, environmentID, stackName, &source); upsertErr != nil {
+			return nil, fmt.Errorf("failed to persist swarm stack source: %w", upsertErr)
+		}
 	}
 
 	workingDir := req.WorkingDir
+	var bundleRoot string
 	if workingDir == "" || len(req.Files) > 0 {
-		workingDir = stackSourceDir
+		bundleRoot = stackSourceDir
+		workingDir = filepath.Join(stackSourceDir, filepath.FromSlash(path.Dir(composePath)))
 	}
 
 	pm := projects.NewPathMapperForConfiguredDirectory(
@@ -273,6 +348,7 @@ func (s *Service) DeployStack(ctx context.Context, environmentID string, req typ
 		dockerClient,
 	)
 
+	permissions, _ := middleware.PermissionsFromContext(ctx)
 	if deployStackErr := libswarm.DeployStack(ctx, dockerClient, libswarm.StackDeployOptions{
 		SharedVariables:      sharedVariables,
 		Name:                 stackName,
@@ -281,11 +357,21 @@ func (s *Service) DeployStack(ctx context.Context, environmentID string, req typ
 		EnvContent:           envContent,
 		WithRegistryAuth:     req.WithRegistryAuth,
 		RegistryAuthForImage: s.registryAuth,
+		CheckDependencies: func(ctx context.Context, dependencies []string) error {
+			return s.checkStackDependencies(ctx, dockerClient, environmentID, stackName, dependencies)
+		},
+		AllowServiceAdoption: permissions.Allows(authz.PermSwarmServicesUpdate, environmentID),
+		IndependentService:   independentServiceSource(ctx),
 		Prune:                req.Prune,
 		ResolveImage:         req.ResolveImage,
 		WorkingDir:           workingDir,
+		BundleRoot:           bundleRoot,
 		PathMapper:           pm,
 	}); deployStackErr != nil {
+		var pending *dependencyPending
+		if errors.As(deployStackErr, &pending) {
+			return nil, common.Classify(common.ErrConflict, deployStackErr)
+		}
 		return nil, classifySwarmStackError(deployStackErr, sharedVariables)
 	}
 
@@ -340,6 +426,17 @@ func (s *Service) GetStack(ctx context.Context, environmentID, stackName string)
 }
 
 func (s *Service) GetStackSource(ctx context.Context, environmentID, stackName string) (*types.SwarmStackSource, error) {
+	nested := ctx.Value(stackSourceLockKey{}) == s
+	ctx, unlock := s.lockSource(ctx)
+	defer unlock()
+	store, err := s.sourceStore(ctx, environmentID)
+	if err == nil && !nested {
+		err = store.refresh(ctx)
+	}
+	if err != nil {
+		return nil, err
+	}
+
 	stackName = strings.TrimSpace(stackName)
 	if stackName == "" {
 		return nil, errors.New("stack name is required")
@@ -350,7 +447,14 @@ func (s *Service) GetStackSource(ctx context.Context, environmentID, stackName s
 		return nil, err
 	}
 
-	composeContent, err := acfs.Root{Path: stackSourceDir}.ReadFile(ctx, "/"+swarmStackComposeFilename)
+	composePath, err := stackComposePath(ctx, stackSourceDir, "")
+	if err != nil {
+		return nil, err
+	}
+	overridePath := path.Join(path.Dir(composePath), swarmStackOverrideFilename)
+	envPath := path.Join(path.Dir(composePath), swarmStackEnvFilename)
+
+	composeContent, err := acfs.Root{Path: stackSourceDir}.ReadFile(ctx, "/"+composePath)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil, errdefs.ErrNotFound
@@ -359,14 +463,14 @@ func (s *Service) GetStackSource(ctx context.Context, environmentID, stackName s
 	}
 
 	overrideContent := ""
-	overrideBytes, err := acfs.Root{Path: stackSourceDir}.ReadFile(ctx, "/"+swarmStackOverrideFilename)
+	overrideBytes, err := acfs.Root{Path: stackSourceDir}.ReadFile(ctx, "/"+overridePath)
 	if err == nil {
 		overrideContent = string(overrideBytes)
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return nil, fmt.Errorf("failed to read swarm stack override source: %w", err)
 	}
 
-	envContent, err := readStackEnvContent(ctx, stackSourceDir)
+	envContent, err := readStackEnvContent(ctx, stackSourceDir, envPath)
 	if err != nil {
 		return nil, err
 	}
@@ -381,7 +485,7 @@ func (s *Service) GetStackSource(ctx context.Context, environmentID, stackName s
 				return nil
 			}
 			relativePath := strings.TrimPrefix(entry.Path, "/")
-			if relativePath == swarmStackComposeFilename || relativePath == swarmStackOverrideFilename || relativePath == swarmStackEnvFilename {
+			if relativePath == composePath || relativePath == overridePath || relativePath == envPath {
 				return nil
 			}
 			content, readFileErr := acfs.Root{Path: stackSourceDir}.ReadFile(ctx, entry.Path)
@@ -391,6 +495,7 @@ func (s *Service) GetStackSource(ctx context.Context, environmentID, stackName s
 			files = append(files, types.SwarmSyncFile{
 				RelativePath: relativePath,
 				Content:      content,
+				NeedsSOPSKey: stackSecretNeedsKey(relativePath, content),
 			})
 			return nil
 		},
@@ -400,24 +505,162 @@ func (s *Service) GetStackSource(ctx context.Context, environmentID, stackName s
 	}
 
 	return &types.SwarmStackSource{
+		ServiceSource:   independentServiceSource(ctx),
 		Name:            stackName,
 		ComposeContent:  string(composeContent),
+		ComposePath:     composePath,
 		OverrideContent: overrideContent,
 		EnvContent:      envContent,
 		Files:           files,
 	}, nil
 }
 
+func stackSecretNeedsKey(filename string, content []byte) bool {
+	if !strings.HasPrefix(filename, "secrets/") || !libswarm.IsEncryptedSourceFile(content, filename) {
+		return false
+	}
+	_, err := libswarm.DecryptSourceFile(content, filename)
+	return err != nil
+}
+
+func (s *Service) ReadStackSourceSecret(ctx context.Context, environmentID, stackName, filename string) (*types.SwarmSyncFile, error) {
+	nested := ctx.Value(stackSourceLockKey{}) == s
+	ctx, unlock := s.lockSource(ctx)
+	defer unlock()
+	store, err := s.sourceStore(ctx, environmentID)
+	if err == nil && !nested {
+		err = store.refresh(ctx)
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	isConfig := strings.HasPrefix(filename, "files/")
+	if path.Clean(filename) != filename || (!isConfig && !strings.HasPrefix(filename, "secrets/")) || strings.Contains(filename, `\`) {
+		return nil, common.Classify(common.ErrBadRequest, errors.New("select a file under secrets/ or files/"))
+	}
+	root, directory, err := s.resolveSwarmStackSourceDir(ctx, environmentID, stackName)
+	if err != nil {
+		return nil, err
+	}
+	storage := acfs.Root{Path: root}
+	logical, err := storage.LogicalPath(filepath.Join(directory, filepath.FromSlash(filename)))
+	if err != nil {
+		return nil, err
+	}
+	content, err := storage.ReadFile(ctx, logical)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, errdefs.ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	if isConfig && !libswarm.IsEncryptedSourceFile(content, filename) {
+		return nil, common.Classify(common.ErrBadRequest, errors.New("this config file is not SOPS-encrypted"))
+	}
+	plaintext, err := libswarm.DecryptSourceFile(content, filename)
+	if err != nil {
+		return nil, common.Classify(common.ErrBadRequest, err)
+	}
+	return &types.SwarmSyncFile{RelativePath: filename, Content: plaintext}, nil
+}
+
 // readStackEnvContent returns the stack's saved .env, or "" when none is saved, without reading its other files.
-func readStackEnvContent(ctx context.Context, stackSourceDir string) (string, error) {
-	envBytes, err := acfs.Root{Path: stackSourceDir}.ReadFile(ctx, "/"+swarmStackEnvFilename)
+func readStackEnvContent(ctx context.Context, stackSourceDir, envPath string) (string, error) {
+	envBytes, err := acfs.Root{Path: stackSourceDir}.ReadFile(ctx, "/"+envPath)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return "", fmt.Errorf("failed to read swarm stack env source: %w", err)
 	}
 	return string(envBytes), nil
 }
 
+func (s *Service) CreateStackSource(ctx context.Context, environmentID, stackName string, source types.SwarmStackSource) (*types.SwarmStackSource, error) {
+	nested := ctx.Value(stackSourceLockKey{}) == s
+	ctx, unlock := s.lockSource(ctx)
+	defer unlock()
+	store, err := s.sourceStore(ctx, environmentID)
+	if err == nil && !nested {
+		err = store.refresh(ctx)
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	source.Name = strings.TrimSpace(stackName)
+	source.ServiceSource = independentServiceSource(ctx)
+	composePath, err := stackComposePath(ctx, "", cmp.Or(source.ComposePath, swarmStackComposeFilename))
+	if err != nil {
+		return nil, err
+	}
+	source.ComposePath = composePath
+	composeDir := path.Dir(composePath)
+	source.OverrideContent = reservedFileContent(source.OverrideContent, path.Join(composeDir, swarmStackOverrideFilename), source.Files)
+	source.EnvContent = reservedFileContent(source.EnvContent, path.Join(composeDir, swarmStackEnvFilename), source.Files)
+	if strings.TrimSpace(source.ComposeContent) == "" {
+		return nil, errors.New("stack compose source is required")
+	}
+	rootDir, destination, err := s.resolveSwarmStackSourceDir(ctx, environmentID, source.Name)
+	if err != nil {
+		return nil, err
+	}
+	files, err := s.stackSourceFiles(ctx, &source, "")
+	if err != nil {
+		return nil, err
+	}
+	if mkdirErr := (acfs.Host{}).MkdirAll(ctx, rootDir, kitfs.DirPerm); mkdirErr != nil {
+		return nil, mkdirErr
+	}
+	root, err := os.OpenRoot(rootDir)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }()
+	destinationName, err := filepath.Rel(rootDir, destination)
+	if err != nil {
+		return nil, err
+	}
+	if mkdirErr := root.MkdirAll(filepath.Dir(destinationName), kitfs.DirPerm); mkdirErr != nil {
+		return nil, mkdirErr
+	}
+
+	// Publish the complete bundle in one rename. Concurrent creates cannot replace a populated bundle.
+	staging, err := os.MkdirTemp(rootDir, ".pending-stack-source-")
+	if err != nil {
+		return nil, err
+	}
+	stagingName := filepath.Base(staging)
+	defer func() {
+		if cleanupErr := root.RemoveAll(stagingName); cleanupErr != nil {
+			slog.WarnContext(ctx, "failed to remove staged swarm stack source", "error", cleanupErr)
+		}
+	}()
+	if _, err = projects.WriteSyncedDirectory(ctx, rootDir, staging, files); err != nil {
+		return nil, err
+	}
+	if err = root.Rename(stagingName, destinationName); err != nil {
+		if _, statErr := root.Lstat(destinationName); statErr == nil {
+			return nil, fmt.Errorf("stack %q: %w", source.Name, errdefs.ErrAlreadyExists)
+		}
+		return nil, err
+	}
+	if saveErr := store.save(ctx, destination, files); saveErr != nil {
+		return nil, saveErr
+	}
+	return &source, nil
+}
+
 func (s *Service) UpdateStackSource(ctx context.Context, environmentID, stackName string, change StackSourceUpdate) (*types.SwarmStackSource, error) {
+	nested := ctx.Value(stackSourceLockKey{}) == s
+	ctx, unlock := s.lockSource(ctx)
+	defer unlock()
+	store, err := s.sourceStore(ctx, environmentID)
+	if err == nil && !nested {
+		err = store.refresh(ctx)
+	}
+	if err != nil {
+		return nil, err
+	}
+
 	stackName = strings.TrimSpace(stackName)
 	if stackName == "" {
 		return nil, errors.New("stack name is required")
@@ -429,56 +672,72 @@ func (s *Service) UpdateStackSource(ctx context.Context, environmentID, stackNam
 	}
 
 	current := kit.FromPtr(previous)
+	composePath, err := stackComposePath(ctx, "", cmp.Or(change.Source.ComposePath, current.ComposePath, swarmStackComposeFilename))
+	if err != nil {
+		return nil, err
+	}
+	overridePath := path.Join(path.Dir(composePath), swarmStackOverrideFilename)
+	envPath := path.Join(path.Dir(composePath), swarmStackEnvFilename)
 	files := kit.Ternary(change.Submitted["files"], change.Source.Files, current.Files)
 	source := types.SwarmStackSource{
+		ServiceSource:   independentServiceSource(ctx),
 		Name:            stackName,
+		ComposePath:     composePath,
 		ComposeContent:  kit.Ternary(change.Submitted["composeContent"], change.Source.ComposeContent, current.ComposeContent),
-		OverrideContent: reservedFileContent(kit.Ternary(change.Submitted["overrideContent"], change.Source.OverrideContent, current.OverrideContent), swarmStackOverrideFilename, files),
-		EnvContent:      reservedFileContent(kit.Ternary(change.Submitted["envContent"], change.Source.EnvContent, current.EnvContent), swarmStackEnvFilename, files),
+		OverrideContent: reservedFileContent(kit.Ternary(change.Submitted["overrideContent"], change.Source.OverrideContent, current.OverrideContent), overridePath, files),
+		EnvContent:      reservedFileContent(kit.Ternary(change.Submitted["envContent"], change.Source.EnvContent, current.EnvContent), envPath, files),
 		Files:           files,
 	}
 	if strings.TrimSpace(source.ComposeContent) == "" {
 		return nil, errors.New("stack compose source is required")
 	}
 
-	if upsertStackSourceErr := s.upsertStackSource(ctx, environmentID, stackName, source.ComposeContent, source.OverrideContent, source.EnvContent, source.Files); upsertStackSourceErr != nil {
+	if upsertStackSourceErr := s.upsertStackSource(ctx, environmentID, stackName, &source); upsertStackSourceErr != nil {
 		return nil, upsertStackSourceErr
 	}
 
 	return &source, nil
 }
 
-func (s *Service) listPersistedStackSources(ctx context.Context, environmentID string) (map[string]types.SwarmStackSummary, error) {
-	_, environmentDir, err := s.resolveSwarmStackSourceEnvironmentDir(ctx, environmentID)
+func (s *Service) ListIndependentSources(ctx context.Context, environmentID string) ([]string, error) {
+	states, err := s.listPersistedStackSources(IndependentServiceSource(ctx, true), environmentID)
 	if err != nil {
 		return nil, err
 	}
+	return slices.Sorted(maps.Keys(states)), nil
+}
 
-	entries, err := acfs.Root{Path: environmentDir}.List(ctx, "/")
-	if err != nil {
+func (s *Service) listPersistedStackSources(ctx context.Context, environmentID string) (map[string]types.SwarmStackSummary, error) {
+	ctx, unlock := s.lockSource(ctx)
+	defer unlock()
+
+	_, directories := s.stackSourceDirectories(ctx, environmentID)
+	stacks := make(map[string]types.SwarmStackSummary)
+	for _, directory := range directories {
+		entries, err := (acfs.Root{Path: directory}).List(ctx, "/")
 		if errors.Is(err, fs.ErrNotExist) {
-			return map[string]types.SwarmStackSummary{}, nil
-		}
-		return nil, fmt.Errorf("failed to list swarm stack source directories: %w", err)
-	}
-
-	stacks := make(map[string]types.SwarmStackSummary, len(entries))
-	for _, entry := range entries {
-		if !entry.IsDirectory {
 			continue
 		}
-
-		summary, buildPersistedStackSourceSummaryErr := s.buildPersistedStackSourceSummary(ctx, filepath.Join(environmentDir, entry.Name), entry.Name)
-		if buildPersistedStackSourceSummaryErr != nil {
-			if errdefs.IsNotFound(buildPersistedStackSourceSummaryErr) {
+		if err != nil {
+			return nil, fmt.Errorf("failed to list swarm stack source directories: %w", err)
+		}
+		for _, entry := range entries {
+			if !entry.IsDirectory {
 				continue
 			}
-			return nil, buildPersistedStackSourceSummaryErr
+			if _, alreadyListed := stacks[entry.Name]; alreadyListed {
+				continue
+			}
+			summary, summaryErr := s.buildPersistedStackSourceSummary(ctx, filepath.Join(directory, entry.Name), entry.Name)
+			if errdefs.IsNotFound(summaryErr) {
+				continue
+			}
+			if summaryErr != nil {
+				return nil, summaryErr
+			}
+			stacks[summary.Name] = *summary
 		}
-
-		stacks[summary.Name] = *summary
 	}
-
 	return stacks, nil
 }
 
@@ -496,7 +755,11 @@ func (s *Service) getPersistedStackSourceSummary(ctx context.Context, environmen
 }
 
 func (s *Service) buildPersistedStackSourceSummary(ctx context.Context, stackSourceDir, stackName string) (*types.SwarmStackSummary, error) {
-	composeEntry, err := acfs.Root{Path: stackSourceDir}.Stat(ctx, "/"+swarmStackComposeFilename, acfstypes.StatOptions{FollowFinal: true})
+	composePath, err := stackComposePath(ctx, stackSourceDir, "")
+	if err != nil {
+		return nil, err
+	}
+	composeEntry, err := acfs.Root{Path: stackSourceDir}.Stat(ctx, "/"+composePath, acfstypes.StatOptions{FollowFinal: true})
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil, errdefs.ErrNotFound
@@ -507,7 +770,7 @@ func (s *Service) buildPersistedStackSourceSummary(ctx context.Context, stackSou
 	createdAt := composeEntry.ModTime
 	updatedAt := composeEntry.ModTime
 
-	envEntry, err := acfs.Root{Path: stackSourceDir}.Stat(ctx, "/"+swarmStackEnvFilename, acfstypes.StatOptions{FollowFinal: true})
+	envEntry, err := acfs.Root{Path: stackSourceDir}.Stat(ctx, "/"+path.Join(path.Dir(composePath), swarmStackEnvFilename), acfstypes.StatOptions{FollowFinal: true})
 	if err == nil {
 		if envEntry.ModTime.Before(createdAt) {
 			createdAt = envEntry.ModTime
@@ -531,19 +794,45 @@ func (s *Service) buildPersistedStackSourceSummary(ctx context.Context, stackSou
 }
 
 func (s *Service) RemoveStack(ctx context.Context, environmentID, stackName string) error {
-	stackName = strings.TrimSpace(stackName)
-	if err := s.removeStackRuntime(ctx, environmentID, stackName, false); err != nil {
+	nested := ctx.Value(stackSourceLockKey{}) == s
+	ctx, unlock := s.lockSource(ctx)
+	defer unlock()
+	store, err := s.sourceStore(ctx, environmentID)
+	if err == nil && !nested {
+		err = store.refresh(ctx)
+	}
+	if err != nil {
 		return err
 	}
 
-	if deleteStackSourceErr := s.deleteStackSource(ctx, environmentID, stackName); deleteStackSourceErr != nil {
-		slog.WarnContext(ctx, "failed to remove persisted swarm stack source", "environmentId", cmp.Or(strings.TrimSpace(environmentID), "0"), "stackName", stackName, "error", deleteStackSourceErr)
+	stackName = strings.TrimSpace(stackName)
+	if removeErr := s.removeStackRuntime(ctx, environmentID, stackName, false); removeErr != nil {
+		return removeErr
 	}
 
-	return nil
+	return s.deleteStackSource(ctx, environmentID, stackName)
 }
 
 func (s *Service) UpStack(ctx context.Context, environmentID, stackName string) error {
+	return s.deploySavedStack(ctx, environmentID, stackName, "")
+}
+
+func (s *Service) deploySavedStack(ctx context.Context, environmentID, stackName, resolveImage string) error {
+	nested := ctx.Value(stackSourceLockKey{}) == s
+	ctx, unlock := s.lockSource(ctx)
+	defer unlock()
+	store, err := s.sourceStore(ctx, environmentID)
+	if err == nil && !nested {
+		err = store.refresh(ctx)
+	}
+	if err != nil {
+		return err
+	}
+
+	if _, revisionErr := store.deployRevision(); revisionErr != nil {
+		return revisionErr
+	}
+
 	stackName = strings.TrimSpace(stackName)
 	source, err := s.GetStackSource(ctx, environmentID, stackName)
 	if err != nil {
@@ -553,16 +842,32 @@ func (s *Service) UpStack(ctx context.Context, environmentID, stackName string) 
 	_, err = deployStackAfterSourceUpdate(s, ctx, environmentID, types.SwarmStackDeployRequest{
 		Name:             stackName,
 		ComposeContent:   source.ComposeContent,
+		ComposePath:      source.ComposePath,
 		OverrideContent:  source.OverrideContent,
 		EnvContent:       source.EnvContent,
 		Files:            source.Files,
+		ResolveImage:     resolveImage,
 		Prune:            true,
 		WithRegistryAuth: true,
 	})
+	if err == nil && s.kv != nil && !independentServiceSource(ctx) {
+		err = s.kv.SetBool(ctx, stackActivationKey(environmentID, stackName), true)
+	}
 	return err
 }
 
 func (s *Service) DownStack(ctx context.Context, environmentID, stackName string) error {
+	nested := ctx.Value(stackSourceLockKey{}) == s
+	ctx, unlock := s.lockSource(ctx)
+	defer unlock()
+	store, err := s.sourceStore(ctx, environmentID)
+	if err == nil && !nested {
+		err = store.refresh(ctx)
+	}
+	if err != nil {
+		return err
+	}
+
 	stackName = strings.TrimSpace(stackName)
 	source, err := s.GetStackSource(ctx, environmentID, stackName)
 	if errdefs.IsNotFound(err) {
@@ -579,7 +884,13 @@ func (s *Service) DownStack(ctx context.Context, environmentID, stackName string
 	}); renderErr != nil {
 		return common.Classify(common.ErrValidation, fmt.Errorf("swarm stack %s cannot be brought back up from its saved source: %s", stackName, renderErr.Error()))
 	}
-	return s.removeStackRuntime(ctx, environmentID, stackName, true)
+	if removeErr := s.removeStackRuntime(ctx, environmentID, stackName, true); removeErr != nil {
+		return removeErr
+	}
+	if s.kv != nil && !independentServiceSource(ctx) {
+		return s.kv.SetBool(ctx, stackActivationKey(environmentID, stackName), false)
+	}
+	return nil
 }
 
 func (s *Service) removeStackRuntime(ctx context.Context, environmentID, stackName string, requireServices bool) error {
@@ -613,7 +924,7 @@ func (s *Service) removeStackRuntime(ctx context.Context, environmentID, stackNa
 		return fmt.Errorf("failed to connect to Docker: %w", err)
 	}
 
-	if removeStackResourcesErr := libswarm.RemoveStackResources(ctx, dockerClient, stackName); removeStackResourcesErr != nil {
+	if removeStackResourcesErr := libswarm.RemoveOwnedResources(ctx, dockerClient, sourceOwnerLabel(ctx), stackName); removeStackResourcesErr != nil {
 		return classifySwarmStackError(removeStackResourcesErr, nil)
 	}
 	return nil
@@ -689,6 +1000,10 @@ func (s *Service) RenderStackConfig(ctx context.Context, environmentID string, r
 	if err != nil {
 		return nil, err
 	}
+	composePath, err := stackComposePath(ctx, stackSourceDir, req.ComposePath)
+	if err != nil {
+		return nil, err
+	}
 	dockerClient, err := s.docker.GetClient(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to connect to Docker: %w", err)
@@ -710,7 +1025,8 @@ func (s *Service) RenderStackConfig(ctx context.Context, environmentID string, r
 		ComposeContent:  req.ComposeContent,
 		OverrideContent: req.OverrideContent,
 		EnvContent:      req.EnvContent,
-		WorkingDir:      stackSourceDir,
+		WorkingDir:      filepath.Join(stackSourceDir, filepath.FromSlash(path.Dir(composePath))),
+		BundleRoot:      stackSourceDir,
 		PathMapper:      pm,
 	})
 	if err != nil {
@@ -741,7 +1057,7 @@ func (s *Service) listStackServicesRaw(ctx context.Context, stackName string) ([
 		return nil, errors.New("stack name is required")
 	}
 
-	stackFilter := make(client.Filters).Add("label", fmt.Sprintf("%s=%s", types.SwarmStackNamespaceLabel, stackName))
+	stackFilter := make(client.Filters).Add("label", fmt.Sprintf("%s=%s", sourceOwnerLabel(ctx), stackName))
 	servicesResult, err := s.docker.Call(ctx, func(ctx context.Context, dockerClient *client.Client) (client.ServiceListResult, error) {
 		return dockerClient.ServiceList(ctx, client.ServiceListOptions{
 			Filters: stackFilter,
@@ -767,7 +1083,7 @@ func (s *Service) waitForRemovedServiceTasks(ctx context.Context, stackName stri
 	defer ticker.Stop()
 
 	// Docker rejects a service filter naming a removed service, so filter by stack label.
-	taskFilters := make(client.Filters).Add("label", fmt.Sprintf("%s=%s", types.SwarmStackNamespaceLabel, stackName))
+	taskFilters := make(client.Filters).Add("label", fmt.Sprintf("%s=%s", sourceOwnerLabel(ctx), stackName))
 
 	for {
 		tasksResult, err := s.docker.Call(waitCtx, func(ctx context.Context, dockerClient *client.Client) (client.TaskListResult, error) {
@@ -802,13 +1118,18 @@ func (s *Service) waitForRemovedServiceTasks(ctx context.Context, stackName stri
 	}
 }
 
-func (s *Service) upsertStackSource(ctx context.Context, environmentID, stackName, composeContent, overrideContent, envContent string, files []types.SwarmSyncFile) error {
+func (s *Service) upsertStackSource(ctx context.Context, environmentID, stackName string, source *types.SwarmStackSource) error {
 	stackName = strings.TrimSpace(stackName)
 	if stackName == "" {
 		return errors.New("stack name is required")
 	}
 
 	rootDir, stackSourceDir, err := s.resolveSwarmStackSourceDir(ctx, environmentID, stackName)
+	if err != nil {
+		return err
+	}
+
+	syncFiles, err := s.stackSourceFiles(ctx, source, stackSourceDir)
 	if err != nil {
 		return err
 	}
@@ -822,35 +1143,6 @@ func (s *Service) upsertStackSource(ctx context.Context, environmentID, stackNam
 	}
 	if mkdirAllErr := (acfs.Root{Path: rootDir}).MkdirAll(ctx, stackLogical, kitfs.DirPerm); mkdirAllErr != nil {
 		return fmt.Errorf("failed to create swarm stack source directory: %w", mkdirAllErr)
-	}
-
-	syncFiles := make([]projects.SyncFile, 0, len(files)+3)
-	syncFiles = append(syncFiles, projects.SyncFile{
-		RelativePath: swarmStackComposeFilename,
-		Content:      []byte(composeContent),
-	})
-	if overrideContent != "" {
-		syncFiles = append(syncFiles, projects.SyncFile{
-			RelativePath: swarmStackOverrideFilename,
-			Content:      []byte(overrideContent),
-		})
-	}
-	if envContent != "" {
-		syncFiles = append(syncFiles, projects.SyncFile{
-			RelativePath: swarmStackEnvFilename,
-			Content:      []byte(envContent),
-		})
-	}
-
-	for _, file := range files {
-		relativePath := filepath.ToSlash(filepath.Clean(file.RelativePath))
-		if relativePath == "." {
-			return errors.New("swarm stack file path is required")
-		}
-		if relativePath == swarmStackComposeFilename || relativePath == swarmStackOverrideFilename || relativePath == swarmStackEnvFilename {
-			continue
-		}
-		syncFiles = append(syncFiles, projects.SyncFile{RelativePath: relativePath, Content: file.Content})
 	}
 
 	existingFiles := make([]string, 0)
@@ -877,7 +1169,99 @@ func (s *Service) upsertStackSource(ctx context.Context, environmentID, stackNam
 		return fmt.Errorf("failed to remove stale swarm stack files: %w", cleanupRemovedFilesErr)
 	}
 
-	return nil
+	store, err := s.sourceStore(ctx, environmentID)
+	if err != nil {
+		return err
+	}
+	return store.save(ctx, stackSourceDir, syncFiles)
+}
+
+func stackComposePath(ctx context.Context, root, requested string) (string, error) {
+	switch requested {
+	case swarmStackComposeFilename, types.SwarmCDComposePath:
+		return requested, nil
+	case "":
+		stack := acfs.Root{Path: root}
+		for _, candidate := range []string{swarmStackComposeFilename, types.SwarmCDComposePath} {
+			_, err := stack.Stat(ctx, "/"+candidate, acfstypes.StatOptions{})
+			if err == nil {
+				return candidate, nil
+			}
+			if !errors.Is(err, fs.ErrNotExist) {
+				return "", fmt.Errorf("failed to inspect stack bundle layout: %w", err)
+			}
+		}
+		return swarmStackComposeFilename, nil
+	default:
+		return "", common.Classify(common.ErrBadRequest, fmt.Errorf("unsupported stack Compose path %q", requested))
+	}
+}
+
+func (s *Service) stackSourceFiles(ctx context.Context, source *types.SwarmStackSource, existingDirectory string) ([]projects.SyncFile, error) {
+	for _, contents := range []string{source.ComposeContent, source.OverrideContent} {
+		var root map[string]yaml.Node
+		if err := yaml.Unmarshal([]byte(contents), &root); err == nil {
+			if _, hasName := root["name"]; hasName {
+				return nil, common.Classify(common.ErrBadRequest, errors.New("remove top-level name from Swarm Compose and use the stack name instead"))
+			}
+		}
+	}
+	overridePath := path.Join(path.Dir(source.ComposePath), swarmStackOverrideFilename)
+	envPath := path.Join(path.Dir(source.ComposePath), swarmStackEnvFilename)
+	syncFiles := make([]projects.SyncFile, 0, len(source.Files)+3)
+	syncFiles = append(syncFiles, projects.SyncFile{
+		RelativePath: source.ComposePath,
+		Content:      []byte(source.ComposeContent),
+	})
+	if source.OverrideContent != "" {
+		syncFiles = append(syncFiles, projects.SyncFile{
+			RelativePath: overridePath,
+			Content:      []byte(source.OverrideContent),
+		})
+	}
+	if source.EnvContent != "" {
+		syncFiles = append(syncFiles, projects.SyncFile{
+			RelativePath: envPath,
+			Content:      []byte(source.EnvContent),
+		})
+	}
+
+	recipients := s.settingsService.GetStringSetting(ctx, "swarmSopsAgeRecipients")
+	source.Files = slices.Clone(source.Files)
+	for i, file := range source.Files {
+		relativePath := filepath.ToSlash(filepath.Clean(file.RelativePath))
+		if relativePath == "." {
+			return nil, errors.New("swarm stack file path is required")
+		}
+		if relativePath == source.ComposePath || relativePath == overridePath || relativePath == envPath {
+			continue
+		}
+		if source.ComposePath == types.SwarmCDComposePath && relativePath == swarmStackComposeFilename {
+			return nil, common.Classify(common.ErrBadRequest, fmt.Errorf("stack bundle contains a second Compose entry point: %s", relativePath))
+		}
+		if !filepath.IsLocal(file.RelativePath) {
+			return nil, common.Classify(common.ErrBadRequest, fmt.Errorf("invalid stack bundle file path: %s", file.RelativePath))
+		}
+		protect := strings.HasPrefix(relativePath, "secrets/")
+		if existingDirectory != "" && strings.HasPrefix(relativePath, "files/") {
+			oldContent, readErr := (acfs.Root{Path: existingDirectory}).ReadFile(ctx, "/"+relativePath)
+			if readErr != nil && !errors.Is(readErr, fs.ErrNotExist) {
+				return nil, fmt.Errorf("failed to check existing config protection: %w", readErr)
+			}
+			protect = libswarm.IsEncryptedSourceFile(oldContent, relativePath)
+		}
+		if protect {
+			encrypted, err := libswarm.EncryptSourceSecret(file.Content, relativePath, recipients)
+			if err != nil {
+				return nil, common.Classify(common.ErrBadRequest, fmt.Errorf("could not protect %s: %w", relativePath, err))
+			}
+			file.Content = encrypted
+			file.NeedsSOPSKey = stackSecretNeedsKey(relativePath, encrypted)
+			source.Files[i] = file
+		}
+		syncFiles = append(syncFiles, projects.SyncFile{RelativePath: relativePath, Content: file.Content})
+	}
+	return syncFiles, nil
 }
 
 // reservedFileContent returns content, or when it is empty the workspace file saved under the reserved name,
@@ -917,42 +1301,64 @@ func (s *Service) deleteStackSource(ctx context.Context, environmentID, stackNam
 		}
 	}
 
+	store, err := s.sourceStore(ctx, environmentID)
+	if err != nil {
+		return err
+	}
+	if saveErr := store.save(ctx, stackSourceDir, nil); saveErr != nil {
+		return saveErr
+	}
+	if s.kv != nil && !independentServiceSource(ctx) {
+		key := stackDeploymentKey(environmentID, stackName)
+		s.scheduler.RemoveJob(ctx, key)
+		return errors.Join(s.kv.Delete(ctx, key), s.kv.Delete(ctx, stackActivationKey(environmentID, stackName)))
+	}
 	return nil
 }
 
 func (s *Service) resolveSwarmStackSourceDir(ctx context.Context, environmentID, stackName string) (string, string, error) {
-	normalizedStackName := projects.SanitizeProjectName(strings.TrimSpace(stackName))
-	if normalizedStackName == "" || strings.Trim(normalizedStackName, "_") == "" {
+	name := projects.SanitizeProjectName(strings.TrimSpace(stackName))
+	if name == "" || strings.Trim(name, "_") == "" {
 		return "", "", errors.New("invalid stack name")
 	}
 
-	rootDir, environmentDir, err := s.resolveSwarmStackSourceEnvironmentDir(ctx, environmentID)
-	if err != nil {
-		return "", "", err
+	root, directories := s.stackSourceDirectories(ctx, environmentID)
+	for _, directory := range directories {
+		candidate := filepath.Join(directory, name)
+		logical, err := (acfs.Root{Path: root}).LogicalPath(candidate)
+		if err != nil {
+			return "", "", err
+		}
+		exists, err := (acfs.Root{Path: root}).Exists(ctx, logical)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return "", "", err
+		}
+		if exists {
+			return root, candidate, nil
+		}
 	}
-
-	stackSourceDir := filepath.Clean(filepath.Join(environmentDir, normalizedStackName))
-	if !projects.IsSafeSubdirectory(rootDir, stackSourceDir) {
-		return "", "", errors.New("swarm stack source path escapes storage root")
-	}
-
-	return rootDir, stackSourceDir, nil
+	return root, filepath.Join(directories[0], name), nil
 }
 
-func (s *Service) resolveSwarmStackSourceEnvironmentDir(ctx context.Context, environmentID string) (string, string, error) {
-	normalizedEnvironmentID := projects.SanitizeProjectName(cmp.Or(strings.TrimSpace(environmentID), "0"))
-	if normalizedEnvironmentID == "" || strings.Trim(normalizedEnvironmentID, "_") == "" {
-		normalizedEnvironmentID = "0"
+func (s *Service) stackSourceDirectories(ctx context.Context, environmentID string) (string, [2]string) {
+	target := projects.SanitizeProjectName(cmp.Or(strings.TrimSpace(environmentID), "0"))
+	if strings.Trim(target, "_") == "" {
+		target = "0"
 	}
 
-	rootDir := projects.ResolveConfiguredContainerDirectory(ctx, s.settingsService.GetStringSetting(ctx, "swarmStackSourcesDirectory"), defaultSwarmStackSourceRootDir)
-
-	environmentDir := filepath.Clean(filepath.Join(rootDir, normalizedEnvironmentID))
-	if !projects.IsSafeSubdirectory(rootDir, environmentDir) {
-		return "", "", errors.New("swarm stack source environment path escapes storage root")
+	root := projects.ResolveConfiguredContainerDirectory(ctx, s.settingsService.GetStringSetting(ctx, "swarmStackSourcesDirectory"), defaultSwarmStackSourceRootDir)
+	folder := "stacks"
+	if independentServiceSource(ctx) {
+		folder = "services"
 	}
-
-	return rootDir, environmentDir, nil
+	directory := filepath.Join(root, folder)
+	if target != "0" {
+		directory = filepath.Join(root, "targets", target, folder)
+	}
+	if independentServiceSource(ctx) {
+		return root, [2]string{directory, directory}
+	}
+	return root, [2]string{directory, filepath.Join(root, target)}
 }
 
 func (s *Service) sharedStackInputs(ctx context.Context) ([]types.EnvVariable, error) {

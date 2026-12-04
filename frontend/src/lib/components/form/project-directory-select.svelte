@@ -13,11 +13,13 @@
 	let {
 		value = $bindable(''),
 		environmentId,
-		readonly = false
+		readonly = false,
+		showSeparator = true
 	}: {
 		value?: string;
 		environmentId: string;
 		readonly?: boolean;
+		showSeparator?: boolean;
 	} = $props();
 
 	const directoriesQuery = createQuery(() => projectDirectoriesQuery(environmentId, 'projects'));
@@ -49,7 +51,7 @@
 			<AlertIcon class="size-4 shrink-0" />
 			<span class="max-w-24 truncate sm:max-w-48">{loadError}</span>
 		</span>
-		{@render prefixSeparator()}
+		{#if showSeparator}{@render prefixSeparator()}{/if}
 	</div>
 {:else if readonly}
 	{#if directories.length > 1 && value}
@@ -58,7 +60,7 @@
 				<FolderOpenIcon class="size-4 shrink-0" />
 				<span class="max-w-24 truncate font-mono sm:max-w-48">{value}</span>
 			</span>
-			{@render prefixSeparator()}
+			{#if showSeparator}{@render prefixSeparator()}{/if}
 		</div>
 	{/if}
 {:else if options.length > 1 && current}
@@ -83,6 +85,6 @@
 				{/each}
 			</Select.Content>
 		</Select.Root>
-		{@render prefixSeparator()}
+		{#if showSeparator}{@render prefixSeparator()}{/if}
 	</div>
 {/if}

@@ -1,16 +1,11 @@
-import { browser } from '$app/env';
 import type { Completion } from '@codemirror/autocomplete';
 import Ajv, { type ValidateFunction } from 'ajv';
 
 import { m } from '#lib/paraglide/messages.js';
-import { tryCatch } from '#lib/utils/try-catch.js';
 
-import type { SchemaDoc, SchemaStatus } from './types';
-
-const DOCKER_COMPOSE_SCHEMA_URL =
-	'https://raw.githubusercontent.com/compose-spec/compose-go/refs/heads/main/schema/compose-spec.json';
-
-const SCHEMA_CACHE_KEY = 'arcane.compose.schema.v1';
+// From compose-go v2.16.2, matching the backend's Compose loader.
+import composeSpec from './compose-spec.json';
+import type { EditorContext, SchemaDoc, SchemaStatus } from './types';
 
 type SchemaObject = Record<string, unknown>;
 
@@ -27,8 +22,7 @@ type ArcaneCompletionSpec = {
 	info: string;
 };
 
-let composeSchemaPromise: Promise<ComposeSchemaContext> | null = null;
-let composeSchemaContext: ComposeSchemaContext | null = null;
+const composeSchemaContexts = new Map<EditorContext['composeTarget'], ComposeSchemaContext>();
 
 const ARCANE_ROOT_EXTENSION_COMPLETIONS: ArcaneCompletionSpec[] = [
 	{
@@ -171,27 +165,6 @@ function asSchemaObject(value: unknown): SchemaObject | null {
 	return value as SchemaObject;
 }
 
-function readCachedSchema(): SchemaObject | null {
-	if (!browser) return null;
-	try {
-		const raw = localStorage.getItem(SCHEMA_CACHE_KEY);
-		if (!raw) return null;
-		const parsed = JSON.parse(raw) as unknown;
-		return asSchemaObject(parsed);
-	} catch {
-		return null;
-	}
-}
-
-function writeCachedSchema(schema: SchemaObject): void {
-	if (!browser) return;
-	try {
-		localStorage.setItem(SCHEMA_CACHE_KEY, JSON.stringify(schema));
-	} catch {
-		// ignore cache write failures
-	}
-}
-
 function createValidator(schema: SchemaObject): ValidateFunction<unknown> {
 	const ajv = new Ajv({
 		allErrors: true,
@@ -260,7 +233,11 @@ function getSegmentCandidates(node: SchemaObject, segment: string | number): Sch
 		const properties = asSchemaObject(node['properties']);
 		candidates.push(properties?.[segment]);
 		const patterns = asSchemaObject(node['patternProperties']);
-		if (patterns) candidates.push(...Object.values(patterns));
+		if (patterns) {
+			for (const [pattern, schema] of Object.entries(patterns)) {
+				if (new RegExp(pattern).test(segment)) candidates.push(schema);
+			}
+		}
 		candidates.push(node['additionalProperties']);
 	}
 	return candidates.map(asSchemaObject).filter((candidate): candidate is SchemaObject => candidate !== null);
@@ -476,62 +453,50 @@ function getArcaneSchemaDocForPath(path: Array<string | number>): SchemaDoc | nu
 	return null;
 }
 
-export async function getComposeSchemaContext(): Promise<ComposeSchemaContext> {
-	if (composeSchemaContext) return composeSchemaContext;
-	if (composeSchemaPromise) return composeSchemaPromise;
-
-	composeSchemaPromise = (async () => {
-		try {
-			const requestResult1 = await tryCatch(
-				(async () => {
-					const response = await fetch(DOCKER_COMPOSE_SCHEMA_URL, { cache: 'no-store' });
-					if (!response.ok) {
-						throw new Error(`HTTP ${response.status}`);
-					}
-
-					const payload = (await response.json()) as unknown;
-					const schema = asSchemaObject(payload);
-					if (!schema) throw new Error('Invalid compose schema payload');
-
-					writeCachedSchema(schema);
-					composeSchemaContext = {
-						schema,
-						validate: createValidator(schema),
-						status: 'ready'
-					};
-					return composeSchemaContext;
-				})()
-			);
-			if (requestResult1.error !== null) {
-				const error = requestResult1.error;
-
-				const cached = readCachedSchema();
-				if (cached) {
-					composeSchemaContext = {
-						schema: cached,
-						validate: createValidator(cached),
-						status: 'cached',
-						message: 'Using cached Docker Compose schema'
-					};
-					return composeSchemaContext;
+export function getComposeSchemaContext(target?: EditorContext['composeTarget']): ComposeSchemaContext {
+	const cached = composeSchemaContexts.get(target);
+	if (cached) return cached;
+	const schema =
+		target === 'stack'
+			? {
+					...composeSpec,
+					properties: Object.fromEntries(Object.entries(composeSpec.properties).filter(([key]) => key !== 'name'))
 				}
+			: composeSpec;
+	const context: ComposeSchemaContext = { schema, validate: createValidator(schema), status: 'ready' };
+	composeSchemaContexts.set(target, context);
+	return context;
+}
 
-				composeSchemaContext = {
-					schema: null,
-					validate: null,
-					status: 'unavailable',
-					message: error instanceof Error ? error.message : 'Schema unavailable'
-				};
-				return composeSchemaContext;
-			} else {
-				return requestResult1.data;
-			}
-		} finally {
-			composeSchemaPromise = null;
+export type ComposeFieldType = 'object' | 'array' | 'string' | 'integer' | 'number' | 'boolean' | 'null';
+
+export const composeFieldTypes: ComposeFieldType[] = ['object', 'array', 'integer', 'number', 'boolean', 'string', 'null'];
+
+export function getComposeFormSchema(schema: SchemaObject, path: (string | number)[]) {
+	const candidates = getPathCandidates(schema, path).flatMap((candidate) => expandCandidates(schema, candidate, new Set()));
+	const types = new Set<ComposeFieldType>();
+	const enumValues = new Set<string>();
+	let namedKeys = false;
+	for (const candidate of candidates) {
+		const declared: unknown[] = Array.isArray(candidate['type']) ? candidate['type'] : [candidate['type']];
+		for (const type of composeFieldTypes) {
+			if (declared.includes(type)) types.add(type);
 		}
-	})();
-
-	return composeSchemaPromise;
+		if (Array.isArray(candidate['enum'])) {
+			for (const choice of candidate['enum']) if (typeof choice === 'string') enumValues.add(choice);
+		}
+		const patterns = Object.keys(asSchemaObject(candidate['patternProperties']) ?? {});
+		namedKeys ||=
+			candidate['additionalProperties'] === true ||
+			!!asSchemaObject(candidate['additionalProperties']) ||
+			patterns.some((pattern) => !pattern.startsWith('^x-'));
+	}
+	return {
+		fields: Array.from(collectPropertySchemas(schema, path).keys()).sort((a, b) => a.localeCompare(b)),
+		types: composeFieldTypes.filter((type) => types.has(type)),
+		enumValues: [...enumValues],
+		namedKeys
+	};
 }
 
 export function getCompletionOptionsForPath(

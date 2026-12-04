@@ -31,6 +31,7 @@ type (
 	IconSet = iconcatalog.IconSet
 
 	ArcaneComposeMetadata struct {
+		AdoptedContainers        map[string]string
 		ServiceIconSets          map[string]IconSet
 		ProjectIcon              IconSet
 		ProjectURLS              []string
@@ -165,6 +166,18 @@ func extractArcaneComposeMetadata(ctx context.Context, project *composetypes.Pro
 
 	if arcaneBlock, ok := project.Extensions[arcaneBlockKey]; ok {
 		meta.ProjectIcon, meta.ProjectURLS, meta.ProjectTags, meta.ProjectTagsAuthoritative = parseArcaneBlock(ctx, arcaneBlock)
+	}
+
+	if hiveMind, ok := project.Extensions["x-hivemind"].(map[string]any); ok {
+		if bindings, validBindings := hiveMind["adopted-containers"].(map[string]any); validBindings {
+			meta.AdoptedContainers = make(map[string]string, len(bindings))
+			for serviceName, rawID := range bindings {
+				id, valid := rawID.(string)
+				if _, declared := project.Services[serviceName]; declared && valid && id != "" {
+					meta.AdoptedContainers[serviceName] = id
+				}
+			}
+		}
 	}
 
 	for name, svc := range project.Services {

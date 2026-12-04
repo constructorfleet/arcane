@@ -1,3 +1,4 @@
+import { m } from '#lib/paraglide/messages.js';
 import type { Paginated } from '#lib/types/base.js';
 import type {
 	NodeAgentBindingRequest,
@@ -27,6 +28,8 @@ import type {
 	SwarmStackRenderConfigRequest,
 	SwarmStackRenderConfigResponse,
 	SwarmStackSource,
+	SwarmStackContinuousDeployment,
+	SwarmSyncFile,
 	SwarmUnlockKeyResponse,
 	SwarmUnlockRequest,
 	SwarmUpdateRequest
@@ -41,12 +44,14 @@ import type {
 	SwarmNodesPaginatedResponse,
 	SwarmServicesPaginatedResponse,
 	SwarmStackSourceUpdate,
+	SwarmStackSourceWritable,
 	SwarmStacksPaginatedResponse,
 	SwarmTasksPaginatedResponse
 } from '#lib/types/ui/swarm.js';
 import { transformPaginationParams } from '#lib/utils/tables.js';
+import { tryCatch } from '#lib/utils/try-catch.js';
 
-import BaseAPIService, { type APIRequestConfig } from './api-service';
+import BaseAPIService, { APIError, type APIRequestConfig } from './api-service';
 
 class SwarmService extends BaseAPIService {
 	async getServices(
@@ -204,24 +209,151 @@ class SwarmService extends BaseAPIService {
 		return this.handleResponse(this.api.get(`/agents/${environmentId}/swarm/stacks/${name}`));
 	}
 
-	async getStackSource(name: string, environmentId: string): Promise<SwarmStackSource> {
-		return this.handleResponse(this.api.get(`/agents/${environmentId}/swarm/stacks/${name}/source`));
+	async listIndependentSources(environmentId: string): Promise<string[]> {
+		return this.handleResponse(this.api.get(`/agents/${environmentId}/swarm/service-sources`));
 	}
 
-	async updateStackSource(name: string, request: SwarmStackSourceUpdate, environmentId: string): Promise<SwarmStackSource> {
-		return this.handleResponse(this.api.patch(`/agents/${environmentId}/swarm/stacks/${name}/source`, request));
+	async pruneStackFileVersions(name: string, environmentId: string): Promise<void> {
+		await this.handleResponse(
+			this.api.post(`/agents/${environmentId}/swarm/stacks/${encodeURIComponent(name)}/prune-file-versions`)
+		);
 	}
 
-	async removeStack(name: string, environmentId: string): Promise<void> {
-		await this.handleResponse(this.api.delete(`/agents/${environmentId}/swarm/stacks/${name}`));
+	async getContinuousDeployment(name: string, environmentId: string): Promise<SwarmStackContinuousDeployment> {
+		return this.handleResponse(
+			this.api.get(`/agents/${environmentId}/swarm/stacks/${encodeURIComponent(name)}/continuous-deployment`)
+		);
 	}
 
-	async upStack(name: string, environmentId: string): Promise<void> {
-		await this.handleResponse(this.api.post(`/agents/${environmentId}/swarm/stacks/${name}/up`));
+	async setContinuousDeployment(
+		name: string,
+		environmentId: string,
+		policy: SwarmStackContinuousDeployment
+	): Promise<SwarmStackContinuousDeployment> {
+		return this.handleResponse(
+			this.api.put(`/agents/${environmentId}/swarm/stacks/${encodeURIComponent(name)}/continuous-deployment`, policy)
+		);
 	}
 
-	async downStack(name: string, environmentId: string): Promise<void> {
-		await this.handleResponse(this.api.post(`/agents/${environmentId}/swarm/stacks/${name}/down`));
+	async getStackSource(name: string, environmentId: string, serviceSource?: boolean): Promise<SwarmStackSource> {
+		return this.handleResponse(
+			this.api.get(`/agents/${environmentId}/swarm/stacks/${encodeURIComponent(name)}/source`, { params: { serviceSource } })
+		);
+	}
+
+	async getIndependentServiceSource(name: string, environmentId: string): Promise<SwarmStackSource> {
+		try {
+			return await this.getStackSource(name, environmentId, true);
+		} catch (error) {
+			if (!(error instanceof APIError) || error.response?.status !== 404) throw error;
+			const legacy = await this.getStackSource(name, environmentId);
+			if (!legacy.composeContent.includes('adopted-service:')) throw error;
+			return legacy;
+		}
+	}
+
+	async revealStackSourceSecret(
+		name: string,
+		environmentId: string,
+		file: string,
+		serviceSource?: boolean
+	): Promise<SwarmSyncFile> {
+		return this.handleResponse(
+			this.api.get(`/agents/${environmentId}/swarm/stacks/${encodeURIComponent(name)}/source/secret`, {
+				params: { file, serviceSource }
+			})
+		);
+	}
+
+	async getObservedStackCompose(
+		name: string,
+		environmentId: string,
+		options?: { serviceId?: string; adoptConfigs?: boolean; serviceSource?: boolean }
+	): Promise<{ composeContent: string; ownedConfigs?: Record<string, SwarmSyncFile> }> {
+		return this.handleResponse(
+			this.api.get(`/agents/${environmentId}/swarm/stacks/${encodeURIComponent(name)}/observed-compose`, {
+				params: options
+			})
+		);
+	}
+
+	async importStackSource(
+		environmentId: string,
+		request: { repositoryId: string; branch: string; composePath: string; stackName: string; serviceSource?: boolean }
+	): Promise<SwarmStackSource> {
+		return this.handleResponse(this.api.post(`/agents/${environmentId}/gitops/stack-source`, request));
+	}
+
+	async createStackSource(
+		name: string,
+		request: Pick<SwarmStackSource, SwarmStackSourceWritable>,
+		environmentId: string,
+		serviceSource?: boolean
+	): Promise<SwarmStackSource> {
+		try {
+			return await this.handleResponse(
+				this.api.post(`/agents/${environmentId}/swarm/stacks/${encodeURIComponent(name)}/source`, request, {
+					suppressAccessDeniedToast: true,
+					params: { serviceSource }
+				})
+			);
+		} catch (error) {
+			if (!(error instanceof APIError)) throw error;
+			const status = error.response?.status;
+			if (status !== 403 && status !== 404 && status !== 405) throw error;
+			// Older managers deny methods absent from their proxy permission map.
+			const { data: operation } = await tryCatch(
+				(async () => {
+					const response = await fetch('/api/openapi.json', { signal: AbortSignal.timeout(2500) });
+					if (!response.ok) return undefined;
+					const schema = (await response.json()) as {
+						paths?: Record<string, { get?: unknown; patch?: unknown; post?: unknown }>;
+					};
+					return schema.paths?.['/agents/{id}/swarm/stacks/{name}/source'];
+				})()
+			);
+			if (operation?.get && operation.patch && !operation.post) {
+				throw new Error(m.swarm_stack_save_backend_unsupported(), { cause: error });
+			}
+			// Let the form report a genuine permission rejection once.
+			if (status === 403) throw new Error(error.message, { cause: error });
+			throw error;
+		}
+	}
+
+	async updateStackSource(
+		name: string,
+		request: SwarmStackSourceUpdate,
+		environmentId: string,
+		serviceSource?: boolean
+	): Promise<SwarmStackSource> {
+		return this.handleResponse(
+			this.api.patch(`/agents/${environmentId}/swarm/stacks/${encodeURIComponent(name)}/source`, request, {
+				params: { serviceSource }
+			})
+		);
+	}
+
+	async removeStack(name: string, environmentId: string, serviceSource?: boolean): Promise<void> {
+		await this.handleResponse(
+			this.api.delete(`/agents/${environmentId}/swarm/stacks/${encodeURIComponent(name)}`, { params: { serviceSource } })
+		);
+	}
+
+	async upStack(name: string, environmentId: string, serviceSource?: boolean): Promise<void> {
+		await this.handleResponse(
+			this.api.post(`/agents/${environmentId}/swarm/stacks/${encodeURIComponent(name)}/up`, undefined, {
+				params: { serviceSource }
+			})
+		);
+	}
+
+	async downStack(name: string, environmentId: string, serviceSource?: boolean): Promise<void> {
+		await this.handleResponse(
+			this.api.post(`/agents/${environmentId}/swarm/stacks/${encodeURIComponent(name)}/down`, undefined, {
+				params: { serviceSource }
+			})
+		);
 	}
 
 	async getStackServices(

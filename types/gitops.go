@@ -5,6 +5,26 @@ import (
 )
 
 type (
+	GitStackSourceImportRequest struct {
+		RepositoryID  string `json:"repositoryId" minLength:"1" maxLength:"128"`
+		Branch        string `json:"branch" minLength:"1" maxLength:"255"`
+		ComposePath   string `json:"composePath" minLength:"1" maxLength:"512"`
+		StackName     string `json:"stackName" minLength:"1" maxLength:"128"`
+		ServiceSource bool   `json:"serviceSource,omitempty"`
+	}
+
+	GitComposeSourceImportRequest struct {
+		RepositoryID string `json:"repositoryId" minLength:"1" maxLength:"128"`
+		Branch       string `json:"branch" minLength:"1" maxLength:"255"`
+		ComposePath  string `json:"composePath" minLength:"1" maxLength:"512"`
+		ProjectName  string `json:"projectName" minLength:"1" maxLength:"128"`
+	}
+
+	GitComposeSourceImportResponse struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	}
+
 	GitRepository struct {
 		CreatedAt              time.Time `json:"createdAt" readOnly:"true"`
 		UpdatedAt              time.Time `json:"updatedAt" readOnly:"true"`

@@ -27,7 +27,8 @@ type (
 		Registry string `query:"registry" doc:"Filter by exact template registry ID"`
 		Tags     string `query:"tags" doc:"Filter by template tag"`
 		Author   string `query:"author" doc:"Filter by declared author"`
-		Type     string `query:"type" doc:"Filter by template type (comma-separated: false,true)"`
+		Type     string `query:"type" doc:"Filter by source (comma-separated: false,true)"`
+		Kind     string `query:"kind" doc:"Filter by resource type (compose, stack, or service)"`
 		Start    int    `query:"start" default:"0" doc:"Start index"`
 		Limit    int    `query:"limit" default:"20" doc:"Items per page"`
 	}
@@ -89,7 +90,7 @@ type (
 func (h *TemplateHandler) ListTemplates(ctx context.Context, input *ListTemplatesInput) (*handlerutil.Page[types.Template], error) {
 	params := handlerutil.PaginationParams(input.Start, input.Limit, input.Sort, input.Order, input.Search)
 	params.Limit = cmp.Or(params.Limit, 20)
-	params.Filters = map[string]string{"type": input.Type, "registry": input.Registry, "tags": input.Tags, "author": input.Author}
+	params.Filters = map[string]string{"type": input.Type, "kind": input.Kind, "registry": input.Registry, "tags": input.Tags, "author": input.Author}
 	for key, value := range params.Filters {
 		if value == "" {
 			delete(params.Filters, key)
@@ -178,6 +179,8 @@ func (h *TemplateHandler) GetTemplateContent(ctx context.Context, input *GetTemp
 
 func (h *TemplateHandler) CreateTemplate(ctx context.Context, input *CreateTemplateInput) (*handlerutil.Out[types.Template], error) {
 	tmpl := &ComposeTemplate{
+		Kind:        input.Body.Kind,
+		Bundle:      input.Body.Bundle,
 		Name:        input.Body.Name,
 		Description: input.Body.Description,
 		Content:     input.Body.Content,

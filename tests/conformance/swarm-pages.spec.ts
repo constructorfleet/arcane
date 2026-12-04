@@ -270,3 +270,1233 @@ for (const [tab, name, glyph, linked] of [
 		await expectIdentityRows(page, { names: [name], glyph, linked });
 	});
 }
+
+test('standalone service onboarding saves Compose without updating the running service', async ({
+	page
+}) => {
+	const name = 'standalone';
+	const id = 'service-1';
+	const constraint = 'node.labels.media.has-gpu == true';
+	const fixture = structuredClone(serviceInspect);
+	fixture.spec['Name'] = name;
+	fixture.spec['Labels'] = {};
+	const taskTemplate = fixture.spec['TaskTemplate'] as Record<string, unknown>;
+	taskTemplate['Placement'] = { Constraints: [constraint] };
+	(taskTemplate['ContainerSpec'] as Record<string, unknown>)['Env'] = [
+		'DB_PASSWORD=fixture-secret'
+	];
+
+	const api = await installResourcePageAPI(page, {
+		responses: { ...responses(), '/swarm/services/service-1': { success: true, data: fixture } }
+	});
+	let saved: typeof stackSource | undefined;
+	await page.route(
+		/\/api\/agents\/manager-a\/swarm\/stacks\/standalone\/source(?:\?.*)?$/,
+		async (route) => {
+			if (route.request().method() === 'POST') {
+				expect(new URL(route.request().url()).searchParams.get('serviceSource')).toBe('true');
+				saved = { name, serviceSource: true, ...route.request().postDataJSON() };
+			}
+			return saved
+				? route.fulfill({ json: { success: true, data: saved } })
+				: route.fulfill({ status: 404, json: { message: 'No saved Compose source' } });
+		}
+	);
+	await page.route(
+		'**/api/agents/manager-a/swarm/stacks/standalone/observed-compose?*',
+		async (route) => {
+			expect(new URL(route.request().url()).searchParams.get('serviceId')).toBe(id);
+			const composeContent = [
+				'services:',
+				'  standalone:',
+				'    image: busybox:1.37',
+				'    deploy:',
+				'      placement:',
+				'        constraints:',
+				'          - ' + constraint,
+				'x-hivemind:',
+				'  adopted-service: ' + id,
+				''
+			].join('\n');
+			await route.fulfill({ json: { success: true, data: { composeContent } } });
+		}
+	);
+	await page.route('**/api/agents/manager-a/swarm/stacks/standalone', (route) =>
+		route.fulfill({
+			json: { success: true, data: { ...stackInspect, name, id: name, hasSource: true } }
+		})
+	);
+	await page.goto('/swarm/services/service-1?env=manager-a&tab=inspect');
+	const inspect = page.getByRole('tabpanel', { name: 'Inspect' });
+	await expect(inspect.getByText(new RegExp(constraint))).toBeVisible();
+	await expect(inspect.getByText('DB_PASSWORD=fixture-secret', { exact: false })).toHaveCount(0);
+	await inspect.getByRole('button', { name: 'Show', exact: true }).click();
+	await expect(inspect.getByText('DB_PASSWORD=fixture-secret', { exact: false })).toBeVisible();
+	await page.getByRole('button', { name: 'Edit', exact: true }).click();
+	await expect(page).toHaveURL(/fromService=service-1/);
+	await expect(page.locator('.cm-content:visible')).toContainText('image: busybox:1.37');
+	await expect(page.getByRole('dialog')).toHaveCount(0);
+	await page.getByRole('button', { name: 'Save Compose source', exact: true }).last().click();
+	await expect(page).toHaveURL(/swarm\/services\/source.*fromStack=standalone.*serviceSource=1/);
+	expect(saved?.composeContent).toContain('adopted-service: service-1');
+	expect(saved?.composeContent).toContain(constraint);
+	expect(api.mutations).toEqual([]);
+
+	await page.goto('/swarm/services/service-1?env=manager-a');
+	await page.getByRole('button', { name: 'Edit', exact: true }).click();
+	await expect(page).toHaveURL(/fromStack=standalone/);
+	await expect(page.locator('.cm-content:visible')).toContainText('image: busybox:1.37');
+});
+
+test('Compose editor opens service list actions on the first try for discovered and saved stacks', async ({
+	page,
+	isMobile
+}) => {
+	test.skip(isMobile, 'This covers the desktop service table action sequence');
+	const discovered = {
+		...serviceSummary,
+		id: 'service-2',
+		name: 'discovered_demo',
+		stackName: 'discovered'
+	};
+	await installResourcePageAPI(page, {
+		responses: {
+			...responses(),
+			'/swarm/services': resourcePage([serviceSummary, discovered]),
+			'/swarm/services/service-2': {
+				success: true,
+				data: {
+					...serviceInspect,
+					id: discovered.id,
+					name: discovered.name,
+					spec: {
+						...serviceInspect.spec,
+						Name: discovered.name,
+						Labels: { 'com.docker.stack.namespace': discovered.stackName }
+					}
+				}
+			},
+			'/swarm/stacks/discovered/observed-compose': {
+				success: true,
+				data: { composeContent: 'services:\n  demo:\n    image: busybox:1.37\n' }
+			}
+		}
+	});
+	await page.route('**/api/agents/manager-a/swarm/stacks/discovered/source', (route) =>
+		route.fulfill({ status: 404, json: { message: 'No saved Compose source' } })
+	);
+	await page.goto('/swarm/services?env=manager-a');
+	await page.getByRole('button', { name: 'Actions for discovered_demo', exact: true }).click();
+	await page.getByRole('menuitem', { name: 'Edit', exact: true }).click();
+	await expect(page).toHaveURL(/adoptStack=discovered/);
+	await expect(page.locator('.cm-content:visible')).toContainText('image: busybox:1.37');
+	await expect(page.locator('a[href="/swarm/services"][data-active="true"]')).toBeVisible();
+	await page.getByRole('link', { name: /^Back(?: to .+)?$/ }).click();
+	await expect(page).toHaveURL(/\/swarm\/services\?env=manager-a/);
+	await page
+		.getByRole('button', { name: 'Actions for observability_prometheus', exact: true })
+		.click();
+	await page.getByRole('menuitem', { name: 'Edit', exact: true }).click();
+	await expect(page).toHaveURL(/fromStack=observability/);
+	await expect(page.locator('.cm-content:visible')).toContainText(
+		'registry.example.test/observability/prometheus:3.0'
+	);
+});
+
+test('Compose form edits existing fields and appends newly activated schema fields to the same YAML', async ({
+	page
+}) => {
+	const pageErrors: string[] = [];
+	page.on('pageerror', (error) => pageErrors.push(error.message));
+	await installResourcePageAPI(page, {
+		responses: {
+			...responses(),
+			'/swarm/stacks/observability/source': {
+				success: true,
+				data: {
+					...stackSource,
+					composeContent:
+						'# keep this comment\nservices:\n  prometheus:\n    init: false\n    image: busybox:1.37\n    command: [sleep, "100"]\n'
+				}
+			}
+		}
+	});
+
+	let savedCompose = '';
+	await page.route('**/api/agents/manager-a/swarm/stacks/observability/source', async (route) => {
+		if (route.request().method() !== 'PATCH') return route.fallback();
+		const payload = route.request().postDataJSON() as { composeContent: string };
+		savedCompose = payload.composeContent;
+		await route.fulfill({
+			json: { success: true, data: { ...stackSource, composeContent: savedCompose } }
+		});
+	});
+
+	await page.goto('/swarm/services/service-1?env=manager-a&tab=inspect');
+	await expect(page.getByRole('tabpanel', { name: 'Inspect' })).toBeVisible();
+	await page.getByRole('button', { name: 'Edit', exact: true }).click();
+
+	await page.getByRole('button', { name: 'Form', exact: true }).click();
+	const form = page.getByRole('region', { name: 'Compose form' });
+	const saveSource = page
+		.getByRole('button', { name: 'Save stack source', exact: true })
+		.and(page.locator('button'));
+	await expect(saveSource).toBeDisabled();
+	await expect(form.getByRole('textbox', { name: 'image', exact: true })).toHaveValue(
+		'busybox:1.37'
+	);
+	await expect(form.getByRole('checkbox', { name: 'init', exact: true })).not.toBeChecked();
+	await expect(form.locator(':scope > div > details > summary')).toHaveText([
+		'command',
+		'image',
+		'init'
+	]);
+	await form.getByRole('combobox', { name: 'Compose file', exact: true }).click();
+	await page.getByRole('option', { name: 'Compose file', exact: true }).click();
+	const services = form
+		.locator('details')
+		.filter({ has: page.locator('summary').filter({ hasText: /^services$/ }) })
+		.first();
+	await services.locator(':scope > summary').click();
+	const service = services.locator(':scope > div > div > details');
+	await service.locator(':scope > summary').click();
+	await expect(services).toHaveJSProperty('open', true);
+	await expect(service).toHaveJSProperty('open', true);
+	await service.getByRole('textbox', { name: 'image', exact: true }).fill('busybox:1.37.0');
+	await service.getByRole('combobox', { name: 'Add field', exact: true }).click();
+	await page.getByRole('option', { name: 'deploy', exact: true }).click();
+	await expect(services).toHaveJSProperty('open', true);
+	await expect(service).toHaveJSProperty('open', true);
+	await expect(service.locator(':scope > div > div > details > summary')).toHaveText([
+		'command',
+		'image',
+		'init',
+		'deploy'
+	]);
+	const deploy = service
+		.locator('summary')
+		.filter({ hasText: /^deploy$/ })
+		.locator('..');
+	await deploy.getByRole('combobox', { name: 'Add field', exact: true }).click();
+	const longField = page.getByRole('option', { name: 'rollback_config', exact: true });
+	await expect(longField).toBeVisible();
+	expect(
+		await longField
+			.locator('[title="rollback_config"]')
+			.evaluate((label) => label.scrollWidth <= label.clientWidth + 1)
+	).toBe(true);
+	const menuBounds = await longField.boundingBox();
+	expect(menuBounds).not.toBeNull();
+	expect(menuBounds!.x).toBeGreaterThanOrEqual(0);
+	expect(menuBounds!.x + menuBounds!.width).toBeLessThanOrEqual(page.viewportSize()!.width + 1);
+	await page.getByRole('option', { name: 'replicas', exact: true }).click();
+	await form.getByRole('spinbutton', { name: 'replicas' }).fill('3');
+	await deploy.getByRole('combobox', { name: 'Add field', exact: true }).click();
+	await page.getByRole('option', { name: 'labels', exact: true }).click();
+	const labels = form
+		.locator('summary')
+		.filter({ hasText: /^labels$/ })
+		.locator('..');
+	await expect(labels.getByRole('textbox', { name: 'Field name' })).toBeVisible();
+	await labels.getByRole('combobox', { name: 'Change value type' }).click();
+	await page.getByRole('option', { name: 'array', exact: true }).click();
+	await labels.getByRole('button', { name: 'Add item', exact: true }).click();
+	await labels.getByRole('textbox', { name: 'labels 1' }).fill('qa.label=left=right');
+	await labels.getByRole('combobox', { name: 'Change value type' }).click();
+	await page.getByRole('option', { name: 'object', exact: true }).click();
+	await expect(labels.getByRole('textbox', { name: 'qa.label', exact: true })).toHaveValue(
+		'left=right'
+	);
+	await labels.locator(':scope > div > [role="combobox"]').click();
+	await page.getByRole('option', { name: 'array', exact: true }).click();
+	await expect(labels.getByRole('textbox', { name: 'labels 1' })).toHaveValue(
+		'qa.label=left=right'
+	);
+	expect(pageErrors).toEqual([]);
+
+	await page.getByRole('button', { name: 'Advanced YAML', exact: true }).click();
+	const yaml = page.locator('.cm-content:visible').first();
+	await expect(yaml).toContainText('# keep this comment');
+	await expect(yaml).toContainText('image: busybox:1.37.0');
+	await expect(yaml).toContainText('replicas: 3');
+	await expect(yaml).toContainText('qa.label=left=right');
+	await expect(yaml).toContainText(/command: \[\s*sleep,\s*"100"\s*\]/);
+	await expect(saveSource).toBeEnabled();
+	await saveSource.click();
+	await expect.poll(() => savedCompose).toContain('replicas: 3');
+	expect(savedCompose).toContain('# keep this comment');
+});
+
+test('stack Compose displays the saved YAML as read-only source', async ({ page }) => {
+	await installResourcePageAPI(page, { responses: responses() });
+	await page.goto('/swarm/stacks/observability?env=manager-a&tab=config');
+	await expect(page.getByRole('tab', { name: 'Compose', exact: true })).toHaveAttribute(
+		'aria-selected',
+		'true'
+	);
+	const editor = page.getByRole('tabpanel', { name: 'Compose' }).locator('.cm-content');
+	await expect(editor).toContainText('prometheus');
+	await expect(editor).not.toBeEditable();
+});
+
+test('config detail edits and saves the contents of an owned file', async ({ page }) => {
+	const relativePath = 'files/settings';
+	const content = '{"hello":true}';
+	const changed = '{"hello":false}';
+	const bundle = {
+		...stackSource,
+		composePath: 'compose/compose.yml',
+		composeContent:
+			stackSource.composeContent +
+			'configs:\n  prometheus:\n    name: prometheus-config\n    file: ../files/settings\n',
+		files: [{ relativePath, content: Buffer.from(content).toString('base64') }]
+	};
+	const api = await installResourcePageAPI(page, { responses: responses() });
+	let savedFiles: typeof bundle.files | undefined;
+	await page.route('**/api/agents/manager-a/swarm/stacks/observability/source', async (route) => {
+		if (route.request().method() === 'PATCH') savedFiles = route.request().postDataJSON().files;
+		await route.fulfill({
+			json: { success: true, data: { ...bundle, files: savedFiles ?? bundle.files } }
+		});
+	});
+	await page.goto('/swarm/configs/config-1?env=manager-a&tab=services');
+	const originalUrl = page.url();
+	await expect(page.getByRole('tab', { name: 'Configuration' })).toHaveCount(0);
+
+	await page.getByRole('button', { name: 'Edit', exact: true }).click();
+	await expect(page).toHaveURL(/workspaceFile=/);
+	await expect(page.getByRole('heading', { name: config.spec.Name, exact: true })).toBeVisible();
+	await page.reload();
+	await page.getByRole('link', { name: /^Back(?: to .+)?$/ }).click();
+	await expect(page).toHaveURL(originalUrl);
+	await expect(page.getByRole('tab', { name: 'Services', exact: true })).toHaveAttribute(
+		'aria-selected',
+		'true'
+	);
+	await page.getByRole('button', { name: 'Edit', exact: true }).click();
+	const editor = page.locator('.cm-content[contenteditable="true"]:visible');
+	await expect(editor).toContainText(content);
+	await editor.fill(changed);
+	await page.getByRole('button', { name: 'Save stack source', exact: true }).last().click();
+	await expect(page).toHaveURL(/\/swarm\/stacks\/observability\?.*tab=source/);
+	expect(savedFiles).toEqual([{ relativePath, content: Buffer.from(changed).toString('base64') }]);
+	expect(api.mutations).toEqual([]);
+});
+
+test('Compose editor opens the actual file when editing a managed secret', async ({ page }) => {
+	const relativePath = 'secrets/password';
+	await installResourcePageAPI(page, {
+		responses: {
+			...responses(),
+			'/swarm/stacks/observability/source': {
+				success: true,
+				data: {
+					...stackSource,
+					composePath: 'compose/compose.yml',
+					composeContent:
+						stackSource.composeContent +
+						'secrets:\n  app:\n    name: api-key\n    file: ../secrets/password\n',
+					files: [{ relativePath, content: 'RU5DW2ZpeHR1cmVd' }]
+				}
+			}
+		}
+	});
+	await page.route('**/api/agents/manager-a/swarm/stacks/observability/source/secret?*', (route) =>
+		route.fulfill({ json: { success: true, data: { relativePath, content: 'c3ludGhldGlj' } } })
+	);
+	await page.goto('/swarm/secrets/secret-1?env=manager-a');
+	await expect(page.getByRole('tab', { name: 'Configuration' })).toHaveCount(0);
+	await expect(page.getByText('synthetic', { exact: true })).toHaveCount(0);
+	await page.getByRole('button', { name: 'Edit', exact: true }).click();
+	await expect(page).toHaveURL(/workspaceFile=/);
+	await expect(page.getByRole('button', { name: 'Reveal value', exact: true })).toBeVisible();
+	await expect(page.getByRole('textbox', { name: 'Secret value', exact: true })).toHaveCount(0);
+	await page.getByRole('button', { name: 'Reveal value', exact: true }).click();
+	await expect(page.getByRole('textbox', { name: 'Secret value', exact: true })).toHaveValue(
+		'synthetic'
+	);
+});
+
+test('external configs show read-only contents and external secrets explain why their value is unavailable', async ({
+	page
+}) => {
+	const content = 'fixture text';
+	await installResourcePageAPI(page, {
+		responses: {
+			...responses(),
+			'/swarm/configs/config-1': {
+				success: true,
+				data: { ...config, spec: { ...config.spec, Data: Buffer.from(content).toString('base64') } }
+			},
+			'/swarm/stacks/observability/source': {
+				success: true,
+				data: {
+					...stackSource,
+					composeContent:
+						stackSource.composeContent +
+						'configs:\n  prometheus-config:\n    external: true\nsecrets:\n  api-key:\n    external: true\n'
+				}
+			}
+		}
+	});
+	await page.goto('/swarm/configs/config-1?env=manager-a');
+	const contentEditor = page.locator('.cm-content');
+	await expect(contentEditor).toContainText(content);
+	await expect(contentEditor).not.toBeEditable();
+	await expect(page.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0);
+	await page.getByRole('tab', { name: 'Inspect' }).click();
+	await expect(page.getByRole('heading', { name: 'Raw Inspect' })).toBeVisible();
+	await expect(
+		page.getByText(Buffer.from(content).toString('base64'), { exact: false })
+	).toHaveCount(0);
+
+	await page.goto('/swarm/secrets/secret-1?env=manager-a');
+	await expect(
+		page.getByText('Docker does not return deployed secret values.', { exact: false })
+	).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Reveal value', exact: true })).toHaveCount(0);
+	await expect(page.getByRole('button', { name: 'Edit', exact: true })).toBeVisible();
+	await page.getByRole('tab', { name: 'Inspect' }).click();
+	await expect(page.getByRole('heading', { name: 'Raw Inspect' })).toBeVisible();
+});
+
+for (const managed of [false, true]) {
+	test(`discovered secret replacement uses the ${managed ? 'saved' : 'observed'} bundle without deploying`, async ({
+		page
+	}) => {
+		const composeContent =
+			'services:\n  prometheus:\n    image: busybox\n    secrets: [api-key]\nsecrets:\n  api-key:\n    external: true\n';
+		const bundle = {
+			...stackSource,
+			composePath: 'compose/compose.yml',
+			composeContent,
+			files: []
+		};
+		await installResourcePageAPI(page, { responses: responses() });
+		let persisted:
+			| { composeContent?: string; files?: { relativePath: string; content: string }[] }
+			| undefined;
+		const operations: string[] = [];
+		await page.route('**/swarm/stacks/observability/observed-compose?*', (route) =>
+			route.fulfill({ json: { success: true, data: { composeContent } } })
+		);
+		await page.route('**/swarm/stacks/observability/source', async (route) => {
+			if (route.request().method() === 'GET') {
+				return managed || persisted
+					? route.fulfill({ json: { success: true, data: { ...bundle, ...persisted } } })
+					: route.fulfill({ status: 404, json: { detail: 'Source not found' } });
+			}
+			operations.push(route.request().method());
+			persisted = route.request().postDataJSON();
+			return route.fulfill({ json: { success: true, data: { ...bundle, ...persisted } } });
+		});
+		await page.route('**/swarm/stacks/observability/up', async (route) => {
+			operations.push('deploy');
+			return route.fulfill({ json: { success: true } });
+		});
+		await page.goto('/swarm/secrets/secret-1?env=manager-a');
+		await page.getByRole('button', { name: 'Edit', exact: true }).click();
+		await expect(page).toHaveURL(/replaceSecret=api-key/);
+		const save = page.getByRole('button', { name: 'Save stack source', exact: true });
+		await expect(save).toBeDisabled();
+		await expect(page.getByRole('button', { name: 'Reveal value', exact: true })).toHaveCount(0);
+		await page.getByRole('button', { name: 'Enter replacement', exact: true }).click();
+		await page
+			.getByRole('textbox', { name: 'Secret value', exact: true })
+			.fill('synthetic replacement');
+		await save.click();
+		await expect(page).toHaveURL(/\/swarm\/stacks\/observability\?.*tab=source/);
+		expect(operations).toEqual([managed ? 'PATCH' : 'POST']);
+		expect(persisted?.composeContent).toContain('file: ../secrets/api-key');
+		expect(persisted?.composeContent).not.toContain('external: true');
+		expect(persisted?.files).toEqual([
+			{
+				relativePath: 'secrets/api-key',
+				content: Buffer.from('synthetic replacement').toString('base64')
+			}
+		]);
+	});
+}
+
+test('Compose editor reveals a saved secret only on request', async ({ page }) => {
+	const relativePath = 'secrets/password';
+	const savedBundle = {
+		...stackSource,
+		files: [{ relativePath, content: 'RU5DW2ZpeHR1cmVd' }]
+	};
+	await installResourcePageAPI(page, {
+		responses: {
+			...responses(),
+			'/swarm/stacks/observability/source': { success: true, data: savedBundle }
+		}
+	});
+	let revealRequests = 0;
+	await page.route(
+		'**/api/agents/manager-a/swarm/stacks/observability/source/secret?*',
+		async (route) => {
+			revealRequests += 1;
+			expect(new URL(route.request().url()).searchParams.get('file')).toBe(relativePath);
+			await route.fulfill({
+				json: { success: true, data: { relativePath, content: 'c3ludGhldGlj' } }
+			});
+		}
+	);
+	await page.goto('/swarm/stacks/new?env=manager-a&fromStack=observability');
+	await page.getByRole('button', { name: 'Expand secrets', exact: true }).click();
+	await page.getByRole('button', { name: 'password', exact: true }).first().click();
+	const input = page.getByRole('textbox', { name: 'Secret value', exact: true });
+	await expect(input).toHaveCount(0);
+	expect(revealRequests).toBe(0);
+	await page.getByRole('button', { name: 'Reveal value', exact: true }).click();
+	await expect(input).toHaveValue('synthetic');
+	expect(revealRequests).toBe(1);
+	await page.getByRole('button', { name: 'Hide value', exact: true }).click();
+	await expect(input).toHaveCount(0);
+});
+
+test('Compose editor saves a new stack under its name without deploying', async ({ page }) => {
+	const api = await installResourcePageAPI(page, { responses: responses() });
+	let created: { composeContent: string; composePath: string } | undefined;
+	await page.route('**/api/agents/manager-a/swarm/stacks/observability/source', async (route) => {
+		if (route.request().method() !== 'POST') return route.fallback();
+		created = route.request().postDataJSON() as { composeContent: string; composePath: string };
+		await route.fulfill({ json: { success: true, data: { ...stackSource, ...created } } });
+	});
+	await page.goto('/swarm/stacks/new?env=manager-a');
+	const save = page.getByRole('button', { name: 'Save stack', exact: true }).last();
+	await expect(save).toBeDisabled();
+	await page.getByRole('button', { name: 'My New Project', exact: true }).click();
+	const name = page.getByPlaceholder('My New Project');
+	await name.fill('observability');
+	await name.press('Enter');
+	const yaml = page.locator('.cm-content:visible').first();
+	await yaml.fill('services:\n  web:\n    image: nginx:alpine\n');
+	await expect(save).toBeEnabled();
+	await save.click();
+	await expect(page).toHaveURL(/\/swarm\/stacks\/observability\?.*tab=source/);
+	expect(created?.composeContent).toContain('image: nginx:alpine');
+	expect(created?.composePath).toBe('compose/compose.yml');
+	expect(api.mutations).toEqual([]);
+});
+
+test('Compose editor adopts observed Compose without deploying the discovered stack', async ({
+	page
+}) => {
+	const composeContent =
+		'services:\n  prometheus:\n    image: busybox:1.37\nconfigs:\n  owned:\n    file: ../files/owned\n  shared:\n    external: true\n';
+	const file = {
+		relativePath: 'files/owned',
+		content: Buffer.from('fixture bytes').toString('base64')
+	};
+	const api = await installResourcePageAPI(page, {
+		responses: {
+			...responses(),
+			'/swarm/stacks/observability/observed-compose': {
+				success: true,
+				data: { composeContent, ownedConfigs: { owned: file } }
+			}
+		}
+	});
+	let created: { composeContent: string; composePath: string; files: (typeof file)[] } | undefined;
+	await page.route('**/api/agents/manager-a/swarm/stacks/observability/source', async (route) => {
+		if (route.request().method() === 'POST') {
+			created = route.request().postDataJSON();
+		}
+		if (!created) {
+			return route.fulfill({ status: 404, json: { message: 'Swarm stack source not found' } });
+		}
+		await route.fulfill({ json: { success: true, data: { ...stackSource, ...created } } });
+	});
+	await page.goto('/swarm/stacks/observability?env=manager-a&tab=source');
+	await expect(page.getByRole('heading', { name: 'Observed Compose', exact: true })).toBeVisible();
+	await page.getByRole('link', { name: 'Adopt local Compose' }).click();
+	await expect(page.locator('.cm-content:visible').first()).toContainText('image: busybox:1.37');
+	const save = page.getByRole('button', { name: 'Save stack source', exact: true }).last();
+	await expect(save).toBeEnabled();
+	await save.click();
+	await expect(page).toHaveURL(/\/swarm\/stacks\/observability\?.*tab=source/);
+	await page.getByRole('button', { name: 'Edit', exact: true }).click();
+	await expect(page.locator('.cm-content:visible').first()).toContainText('image: busybox:1.37');
+	expect(created).toMatchObject({
+		composeContent,
+		composePath: 'compose/compose.yml',
+		files: [file]
+	});
+	expect(api.mutations).toEqual([]);
+});
+
+test('an existing stack can onboard owned config files without touching shared references or running services', async ({
+	page
+}) => {
+	const relativePath = 'files/prometheus-config';
+	const file = { relativePath, content: Buffer.from('fixture bytes').toString('base64') };
+	const bundle = {
+		...stackSource,
+		composePath: 'compose/compose.yml',
+		composeContent:
+			'# preserve this comment\n' +
+			stackSource.composeContent +
+			'configs:\n  local_alias:\n    external: true\n    name: prometheus-config\n  shared:\n    external: true\n'
+	};
+	const api = await installResourcePageAPI(page, {
+		responses: {
+			...responses(),
+			'/swarm/stacks/observability/observed-compose': {
+				success: true,
+				data: {
+					composeContent: stackSource.composeContent,
+					ownedConfigs: { 'prometheus-config': file }
+				}
+			}
+		}
+	});
+	let saved: { composeContent: string; files: (typeof file)[] } | undefined;
+	await page.route('**/api/agents/manager-a/swarm/stacks/observability/source', async (route) => {
+		if (route.request().method() === 'PATCH') saved = route.request().postDataJSON();
+		await route.fulfill({ json: { success: true, data: { ...bundle, ...saved } } });
+	});
+
+	await page.goto('/swarm/stacks/new?fromStack=observability&env=manager-a&onboardConfigs=1');
+	const editor = page.locator('.cm-content[contenteditable="true"]:visible');
+	await expect(editor).toContainText('fixture bytes');
+	await editor.fill('changed fixture bytes');
+	await page.getByRole('button', { name: 'Save stack source', exact: true }).last().click();
+	await expect(page).toHaveURL(/\/swarm\/stacks\/observability\?.*tab=source/);
+	expect(saved?.composeContent).toContain('# preserve this comment');
+	expect(saved?.composeContent).toContain('name: prometheus-config');
+	expect(saved?.composeContent).toContain('file: ../files/prometheus-config');
+	expect(saved?.composeContent).toContain('shared:\n    external: true');
+	expect(saved?.files).toEqual([
+		{ relativePath, content: Buffer.from('changed fixture bytes').toString('base64') }
+	]);
+	expect(api.mutations).toEqual([]);
+});
+
+test('Compose editor adopts a discovered stack from Git and opens the saved bundle', async ({
+	page
+}) => {
+	const imported = {
+		...stackSource,
+		composePath: 'compose/compose.yml',
+		composeContent: 'services:\n  prometheus:\n    image: nginx:alpine\n',
+		files: [
+			{ relativePath: 'files/settings', content: 'RU5DW2NvbmZpZ10=' },
+			{ relativePath: 'files/binary.dat', content: '//4A' },
+			{ relativePath: 'secrets/password', content: 'RU5DW3NlY3JldF0=' }
+		]
+	};
+	const api = await installResourcePageAPI(page, {
+		responses: {
+			...responses(),
+			'/gitops/repositories': resourcePage([
+				{ id: 'fixture-repo', name: 'Fixture repository', enabled: true }
+			]),
+			'/gitops/repositories/fixture-repo/branches': {
+				success: true,
+				data: { branches: [{ name: 'main', isDefault: true }] }
+			},
+			'/swarm/stacks/observability/observed-compose': {
+				success: true,
+				data: { composeContent: 'services:\n  prometheus:\n    image: busybox:1.37\n' }
+			}
+		}
+	});
+	let requestedImport: unknown;
+	let savedFiles: typeof imported.files | undefined;
+	await page.route('**/api/agents/manager-a/swarm/stacks/observability/source', async (route) => {
+		if (route.request().method() === 'PATCH') {
+			savedFiles = route.request().postDataJSON().files;
+		}
+		if (!requestedImport) {
+			await route.fulfill({ status: 404, json: { message: 'Swarm stack source not found' } });
+			return;
+		}
+		await route.fulfill({ json: { success: true, data: imported } });
+	});
+	await page.route('**/api/agents/manager-a/gitops/stack-source', async (route) => {
+		requestedImport = route.request().postDataJSON();
+		await route.fulfill({ json: { success: true, data: imported } });
+	});
+	await page.goto('/swarm/stacks/observability?env=manager-a&tab=source');
+	await expect(page.getByRole('heading', { name: 'Observed Compose', exact: true })).toBeVisible();
+	await expect(page.getByRole('link', { name: 'Adopt local Compose' })).toHaveAttribute(
+		'href',
+		/adoptStack=observability/
+	);
+	await page.getByRole('button', { name: 'Import Compose from Git', exact: true }).click();
+	const dialog = page.getByRole('dialog', { name: 'Import Compose from Git' });
+	await expect(dialog.getByRole('textbox', { name: 'Stack name' })).toHaveValue('observability');
+	await dialog.getByRole('combobox', { name: 'Git Repository' }).click();
+	await page.getByRole('option', { name: 'Fixture repository' }).click();
+	await dialog
+		.getByRole('textbox', { name: 'Compose path in repository' })
+		.fill('observability/compose/compose.yml');
+	await dialog.getByRole('button', { name: 'Import Compose from Git', exact: true }).click();
+	await expect(page.getByRole('button', { name: 'Edit', exact: true })).toBeVisible();
+	await page.getByRole('button', { name: 'Edit', exact: true }).click();
+	await expect(page).toHaveURL(/fromStack=observability/);
+	await expect(page.locator('.cm-content:visible').first()).toContainText('image: nginx:alpine');
+	await page.getByRole('button', { name: 'Expand files', exact: true }).click();
+	await page.getByRole('button', { name: 'binary.dat', exact: true }).first().click();
+	await expect(page.getByText('Binary files cannot be edited in the workspace.')).toBeVisible();
+	await page.getByRole('button', { name: 'settings', exact: true }).first().click();
+	await page.locator('.cm-content:visible').first().fill('changed config');
+	await page.getByRole('button', { name: 'Save stack source', exact: true }).last().click();
+	await expect(page).toHaveURL(/\/swarm\/stacks\/observability\?.*tab=source/);
+	expect(savedFiles).toEqual(
+		expect.arrayContaining([
+			{ relativePath: 'files/settings', content: 'Y2hhbmdlZCBjb25maWc=' },
+			{ relativePath: 'files/binary.dat', content: '//4A' },
+			{ relativePath: 'secrets/password', content: 'RU5DW3NlY3JldF0=' }
+		])
+	);
+	expect(requestedImport).toEqual({
+		repositoryId: 'fixture-repo',
+		branch: 'main',
+		composePath: 'observability/compose/compose.yml',
+		stackName: 'observability'
+	});
+	expect(api.mutations).toEqual([]);
+});
+
+test('Compose editor explains when the backend cannot save a new stack', async ({ page }) => {
+	const api = await installResourcePageAPI(page, { responses: responses() });
+	await page.route('**/api/agents/manager-a/swarm/stacks/qa-stack/source', async (route) => {
+		if (route.request().method() !== 'POST') return route.fallback();
+		await route.fulfill({
+			status: 403,
+			json: { message: "You don't have permission to perform this action on this environment" }
+		});
+	});
+	await page.route('**/api/openapi.json', (route) =>
+		route.fulfill({
+			json: { paths: { '/agents/{id}/swarm/stacks/{name}/source': { get: {}, patch: {} } } }
+		})
+	);
+	await page.goto('/swarm/stacks/new?env=manager-a');
+	await page.getByRole('button', { name: 'My New Project', exact: true }).click();
+	const name = page.getByPlaceholder('My New Project');
+	await name.fill('qa-stack');
+	await name.press('Enter');
+	const yaml = page.locator('.cm-content:visible').first();
+	await yaml.fill('services:\n  web:\n    image: nginx:alpine\n');
+	await page.getByRole('button', { name: 'Save stack', exact: true }).last().click();
+	await expect(
+		page.getByText(
+			'This backend needs an update before it can save a new stack without deploying it.'
+		)
+	).toBeVisible();
+	await expect(yaml).toContainText('image: nginx:alpine');
+	expect(api.mutations).toEqual([]);
+});
+
+test('Compose editor Cancel discards both the unsaved edits and the recovery draft', async ({
+	page
+}) => {
+	const api = await installResourcePageAPI(page, { responses: responses() });
+	const editPath = '/swarm/stacks/new?fromStack=observability&env=manager-a';
+	await page.goto(editPath);
+	const yaml = page.locator('.cm-content:visible').first();
+	await yaml.fill('services:\n  web:\n    image: discard-me:latest\n');
+	await expect(
+		page.getByText('Unsaved changes · Compose recovery draft saved in this tab', { exact: true })
+	).toBeVisible();
+	await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+	await expect(page).toHaveURL(/\/swarm\/stacks\/observability/);
+	await page.goto(editPath);
+	await expect(yaml).not.toContainText('discard-me:latest');
+	await expect(
+		page.getByRole('button', { name: 'Save stack source', exact: true }).and(page.locator('button'))
+	).toBeDisabled();
+	expect(api.mutations).toEqual([]);
+});
+
+test('Compose form shows and edits boolean fields added in new stack YAML', async ({ page }) => {
+	const pageErrors: string[] = [];
+	page.on('pageerror', (error) => pageErrors.push(error.message));
+	await installResourcePageAPI(page, { responses: responses() });
+	await page.goto('/swarm/stacks/new?env=manager-a');
+	const yaml = page.locator('.cm-content:visible').first();
+	await yaml.fill(
+		'services:\n  web:\n    image: nginx:alpine\n    init: true\n    read_only: false\n'
+	);
+	await expect(yaml).toContainText('read_only: false');
+	await page.getByRole('button', { name: 'Form', exact: true }).click();
+	const form = page.getByRole('region', { name: 'Compose form' });
+	await form.getByRole('combobox', { name: 'Compose file', exact: true }).click();
+	await page.getByRole('option', { name: 'web', exact: true }).click();
+	const init = form.getByRole('checkbox', { name: 'init', exact: true });
+	const readOnly = form.getByRole('checkbox', { name: 'read_only', exact: true });
+	await expect(init).toBeChecked();
+	await expect(readOnly).not.toBeChecked();
+	await init.click();
+	await readOnly.click();
+	await page.getByRole('button', { name: 'Advanced YAML', exact: true }).click();
+	await expect(yaml).toContainText('init: false');
+	await expect(yaml).toContainText('read_only: true');
+	expect(pageErrors).toEqual([]);
+});
+
+test('Compose form builds a service from an empty file and adds and removes list items', async ({
+	page
+}) => {
+	const pageErrors: string[] = [];
+	page.on('pageerror', (error) => pageErrors.push(error.message));
+	await installResourcePageAPI(page, { responses: responses() });
+	await page.goto('/swarm/stacks/new?env=manager-a');
+	const yaml = page.locator('.cm-content:visible').first();
+	await yaml.fill('');
+	await page.getByRole('button', { name: 'Form', exact: true }).click();
+	const form = page.getByRole('region', { name: 'Compose form' });
+	await form.getByRole('combobox', { name: 'Add field', exact: true }).click();
+	await page.getByRole('option', { name: 'services', exact: true }).click();
+	await form.getByRole('textbox', { name: 'Field name' }).fill('web');
+	await form.getByRole('textbox', { name: 'Field name' }).press('Enter');
+	const service = form.locator('summary').filter({ hasText: /^web$/ }).locator('..');
+	const addField = service.locator(':scope > div > div > [role="combobox"]');
+	await addField.click();
+	await page.getByRole('option', { name: 'image', exact: true }).click();
+	await service.getByRole('textbox', { name: 'image', exact: true }).fill('busybox:1.37');
+	await addField.click();
+	await page.getByRole('option', { name: 'command', exact: true }).click();
+	const command = service
+		.locator('summary')
+		.filter({ hasText: /^command$/ })
+		.locator('..');
+	await command.getByRole('button', { name: 'Add item', exact: true }).click();
+	await command.getByRole('textbox', { name: 'command 1' }).fill('date');
+	await command.getByRole('button', { name: 'Add item', exact: true }).click();
+	await command.getByRole('textbox', { name: 'command 2' }).fill('discard-me');
+	await command.getByRole('button', { name: 'Remove', exact: true }).nth(1).click();
+	await expect(command.getByRole('textbox', { name: 'command 2' })).toHaveCount(0);
+	await page.getByRole('button', { name: 'Advanced YAML', exact: true }).click();
+	await expect(yaml).toContainText(/image: ["']?busybox:1\.37["']?/);
+	await expect(yaml).toContainText(/command:\s*(?:-\s+|\[\s*)["']?date["']?/);
+	await expect(yaml).not.toContainText('discard-me');
+	expect(pageErrors).toEqual([]);
+});
+
+test('Compose form converts a field value without clearing the existing value', async ({
+	page
+}) => {
+	const pageErrors: string[] = [];
+	page.on('pageerror', (error) => pageErrors.push(error.message));
+	await installResourcePageAPI(page, { responses: responses() });
+	await page.goto('/swarm/stacks/new?env=manager-a');
+	const yaml = page.locator('.cm-content:visible').first();
+	await yaml.fill(
+		'services:\n  web:\n    image: nginx:alpine\n    environment:\n      RETRIES: "12"\n      MODE: stable\n'
+	);
+	await page.getByRole('button', { name: 'Form', exact: true }).click();
+	const form = page.getByRole('region', { name: 'Compose form' });
+	await form.getByRole('combobox', { name: 'Compose file', exact: true }).click();
+	await page.getByRole('option', { name: 'web', exact: true }).click();
+	await form.getByText('environment', { exact: true }).click();
+	const retries = form
+		.locator('summary')
+		.filter({ hasText: /^RETRIES$/ })
+		.locator('..');
+	await retries.getByRole('combobox', { name: 'Change value type' }).click();
+	await page.getByRole('option', { name: 'number', exact: true }).click();
+	await expect(retries.getByRole('spinbutton', { name: 'RETRIES' })).toHaveValue('12');
+	const mode = form
+		.locator('summary')
+		.filter({ hasText: /^MODE$/ })
+		.locator('..');
+	await mode.getByRole('combobox', { name: 'Change value type' }).click();
+	await page.getByRole('option', { name: 'number', exact: true }).click();
+	await expect(mode.getByRole('alert')).toBeVisible();
+	await expect(mode.getByRole('textbox', { name: 'MODE' })).toHaveValue('stable');
+	await page.getByRole('button', { name: 'Advanced YAML', exact: true }).click();
+	await expect(yaml).toContainText('RETRIES: 12');
+	await expect(yaml).toContainText('MODE: stable');
+	expect(pageErrors).toEqual([]);
+});
+
+test('Compose form preserves map and list entries when changing a field type', async ({ page }) => {
+	await installResourcePageAPI(page, { responses: responses() });
+	await page.goto('/swarm/stacks/new?env=manager-a');
+	const yaml = page.locator('.cm-content:visible').first();
+	await yaml.fill(
+		'services:\n  web:\n    image: nginx:alpine\n    environment:\n      MODE: left=right\n      INHERITED:\n      EMPTY: ""\n'
+	);
+	await page.getByRole('button', { name: 'Form', exact: true }).click();
+	const form = page.getByRole('region', { name: 'Compose form' });
+	await form.getByRole('combobox', { name: 'Compose file', exact: true }).click();
+	await page.getByRole('option', { name: 'web', exact: true }).click();
+	const environment = form
+		.locator('summary')
+		.filter({ hasText: /^environment$/ })
+		.locator('..');
+	await environment.locator(':scope > summary').click();
+	const fieldType = environment.locator(':scope > div > [role="combobox"]');
+	await fieldType.click();
+	await page.getByRole('option', { name: 'array', exact: true }).click();
+	await expect(environment.getByRole('textbox', { name: 'environment 1' })).toHaveValue(
+		'MODE=left=right'
+	);
+	await expect(environment.getByRole('textbox', { name: 'environment 2' })).toHaveValue(
+		'INHERITED'
+	);
+	await expect(environment.getByRole('textbox', { name: 'environment 3' })).toHaveValue('EMPTY=');
+	await fieldType.click();
+	await page.getByRole('option', { name: 'object', exact: true }).click();
+	await expect(environment.getByRole('textbox', { name: 'MODE' })).toHaveValue('left=right');
+	await page.getByRole('button', { name: 'Advanced YAML', exact: true }).click();
+	await expect(yaml).toContainText('MODE: left=right');
+	await expect(yaml).toContainText('INHERITED: null');
+	await expect(yaml).toContainText('EMPTY: ""');
+});
+
+test('Compose form recovers from invalid YAML without replacing the draft', async ({ page }) => {
+	const pageErrors: string[] = [];
+	page.on('pageerror', (error) => pageErrors.push(error.message));
+	await installResourcePageAPI(page, { responses: responses() });
+	await page.goto('/swarm/stacks/new?env=manager-a');
+	const yaml = page.locator('.cm-content:visible').first();
+	await yaml.fill('services:\n  web:\n    image: [');
+	await page.getByRole('button', { name: 'Form', exact: true }).click();
+	const form = page.getByRole('region', { name: 'Compose form' });
+	await expect(form.getByRole('status')).toContainText('Fix the YAML syntax');
+	await page.getByRole('button', { name: 'Advanced YAML', exact: true }).click();
+	await expect(yaml).toContainText('image: [');
+	await yaml.fill('services:\n  web:\n    image: nginx:alpine\n');
+	await page.getByRole('button', { name: 'Form', exact: true }).click();
+	await form.getByRole('combobox', { name: 'Compose file', exact: true }).click();
+	await page.getByRole('option', { name: 'web', exact: true }).click();
+	await expect(form.getByRole('textbox', { name: 'image', exact: true })).toHaveValue(
+		'nginx:alpine'
+	);
+	expect(pageErrors).toEqual([]);
+});
+
+test('Compose form opens after a YAML edit when the external schema host stalls', async ({
+	page
+}) => {
+	await installResourcePageAPI(page, { responses: responses() });
+	await page.route('https://raw.githubusercontent.com/**/compose-spec.json', () => {});
+	await page.goto('/swarm/stacks/new?fromStack=observability&env=manager-a');
+	const yaml = page.locator('.cm-content:visible').first();
+	await yaml.fill('services:\n  prometheus:\n    image: busybox:1.37.0\n');
+	await expect(yaml).toContainText('busybox:1.37.0');
+	await page.getByRole('button', { name: 'Form', exact: true }).click();
+	const form = page.getByRole('region', { name: 'Compose form' });
+	await form.getByRole('combobox', { name: 'Compose file', exact: true }).click();
+	await page.getByRole('option', { name: 'prometheus', exact: true }).click();
+	await expect(form.getByRole('textbox', { name: 'image', exact: true })).toHaveValue(
+		'busybox:1.37.0'
+	);
+
+	await page.reload();
+	await expect(yaml).toContainText('busybox:1.37.0');
+	await page.getByRole('button', { name: 'Form', exact: true }).click();
+	await form.getByRole('combobox', { name: 'Compose file', exact: true }).click();
+	await page.getByRole('option', { name: 'prometheus', exact: true }).click();
+	await expect(form.getByRole('textbox', { name: 'image', exact: true })).toHaveValue(
+		'busybox:1.37.0'
+	);
+});
+
+test('stack editor deploys saved source and only deploys a dirty draft after its save succeeds', async ({
+	page
+}) => {
+	const api = await installResourcePageAPI(page, { responses: responses() });
+	const operations: string[] = [];
+	let failSave = true;
+	await page.route('**/api/agents/manager-a/swarm/stacks/observability/source', async (route) => {
+		if (route.request().method() !== 'PATCH') return route.fallback();
+		operations.push('save');
+		return failSave
+			? route.fulfill({ status: 409, json: { detail: 'Fixture save conflict' } })
+			: route.fulfill({
+					json: { success: true, data: { ...stackSource, ...route.request().postDataJSON() } }
+				});
+	});
+	await page.route('**/api/agents/manager-a/swarm/stacks/observability/up', (route) => {
+		operations.push('deploy');
+		return route.fulfill({ json: { success: true, data: {} } });
+	});
+	await page.goto('/swarm/stacks/new?fromStack=observability&env=manager-a');
+	await page.getByRole('button', { name: 'Deploy saved source', exact: true }).click();
+	await expect.poll(() => operations).toEqual(['deploy']);
+	await page
+		.locator('.cm-content[contenteditable="true"]:visible')
+		.first()
+		.fill('services:\n  prometheus:\n    image: nginx:alpine\n');
+
+	await page.getByRole('button', { name: 'Save & Deploy', exact: true }).click();
+	await expect(page.getByText('Fixture save conflict')).toBeVisible();
+	expect(operations).toEqual(['deploy', 'save']);
+	await expect(page).toHaveURL(/fromStack=observability/);
+
+	failSave = false;
+	await page.getByRole('button', { name: 'Save & Deploy', exact: true }).click();
+	await expect(page).toHaveURL(/\/swarm\/stacks\/observability\?.*tab=source/);
+	expect(operations).toEqual(['deploy', 'save', 'save', 'deploy']);
+	expect(api.mutations).toEqual([]);
+});
+
+for (const [surface, url] of [
+	['service list', '/swarm/services'],
+	['stack Services tab', '/swarm/stacks/observability?env=manager-a&tab=services'],
+	['service detail', '/swarm/services/service-1?env=manager-a']
+] as const) {
+	test(`${surface} scales only the live service and offers its saved stack deployment`, async ({
+		page
+	}) => {
+		const api = await installResourcePageAPI(page, { responses: responses() });
+		const changes: unknown[] = [];
+		await page.route('**/api/agents/manager-a/swarm/services/service-1', async (route) => {
+			if (route.request().method() !== 'PATCH') return route.fallback();
+			changes.push(route.request().postDataJSON());
+			return route.fulfill({ json: { success: true, data: {} } });
+		});
+		await page.goto(url);
+		const menu =
+			surface === 'service detail'
+				? page.getByRole('button', { name: 'More actions', exact: true })
+				: page.getByRole('button', { name: `Actions for ${serviceSummary.name}`, exact: true });
+		await menu.click();
+		await expect(
+			page.getByRole('menuitem', { name: 'Deploy saved source', exact: true })
+		).toBeVisible();
+		await page.getByRole('menuitem', { name: 'Scale', exact: true }).click();
+		const dialog = page.getByRole('dialog', { name: 'Scale' });
+		await expect(
+			dialog.getByText('The replica count in saved source stays the same.', { exact: false })
+		).toBeVisible();
+		await dialog.getByRole('spinbutton', { name: 'Replicas' }).fill('2');
+		await dialog.getByRole('button', { name: 'Scale', exact: true }).click();
+		await expect(dialog).toHaveCount(0);
+		expect(changes).toEqual([{ replicas: 2 }]);
+		expect(api.mutations).toEqual([]);
+	});
+}
+
+test('service deployment identifies the owning stack before applying its saved source', async ({
+	page
+}) => {
+	const api = await installResourcePageAPI(page, { responses: responses() });
+	let deployments = 0;
+	await page.route('**/api/agents/manager-a/swarm/stacks/observability/up', (route) => {
+		deployments++;
+		return route.fulfill({ json: { success: true, data: {} } });
+	});
+	await page.goto('/swarm/services');
+	const menu = page.getByRole('button', {
+		name: `Actions for ${serviceSummary.name}`,
+		exact: true
+	});
+	await menu.click();
+	await page.getByRole('menuitem', { name: 'Deploy saved source', exact: true }).click();
+	const dialog = page.getByRole('dialog', { name: 'Deploy saved source' });
+	await expect(
+		dialog.getByText('This applies to every service in the stack.', { exact: false })
+	).toBeVisible();
+	expect(deployments).toBe(0);
+	await dialog.getByRole('button', { name: 'Deploy saved source', exact: true }).click();
+	await expect.poll(() => deployments).toBe(1);
+	expect(api.mutations).toEqual([]);
+});
+
+test('global services do not offer Scale and discovered services do not offer Deploy saved source', async ({
+	page
+}) => {
+	const global = { ...serviceSummary, mode: 'global', stackName: undefined };
+	await installResourcePageAPI(page, {
+		responses: { ...responses(), '/swarm/services': resourcePage([global]) }
+	});
+	await page.goto('/swarm/services');
+	await page.getByRole('button', { name: `Actions for ${global.name}`, exact: true }).click();
+	await expect(page.getByRole('menuitem', { name: 'Edit', exact: true })).toBeVisible();
+	await expect(page.getByRole('menuitem', { name: 'Scale', exact: true })).toHaveCount(0);
+	await expect(
+		page.getByRole('menuitem', { name: 'Deploy saved source', exact: true })
+	).toHaveCount(0);
+});
+
+for (const [surface, url] of [
+	['service', '/swarm/services/service-1?env=manager-a&tab=tasks'],
+	['stack', '/swarm/stacks/observability?env=manager-a&tab=tasks'],
+	['node', '/swarm/nodes/node-1?env=manager-a&tab=tasks']
+] as const) {
+	test(`${surface} task cell opens the verified container overview`, async ({ page }) => {
+		const api = await installResourcePageAPI(page, {
+			responses: {
+				...responses(),
+				'/swarm/nodes/node-1/tasks': resourcePage([runtimeTask]),
+				'/containers/container-1': {
+					success: true,
+					data: {
+						...containerInspect,
+						labels: { ...containerInspect.labels, 'com.docker.swarm.task.id': runtimeTask.id }
+					}
+				}
+			}
+		});
+		await page.goto(url);
+		await page.getByRole('link', { name: runtimeTask.name, exact: true }).click();
+		await expect(page).toHaveURL(/\/containers\/container-1\?.*tab=overview/);
+		expect(api.mutations).toEqual([]);
+	});
+}
+
+test('shared resource lists align with the API Keys page top inset', async ({ page, isMobile }) => {
+	await installResourcePageAPI(page, {
+		responses: { ...responses(), '/apikeys': resourcePage([]) }
+	});
+	await page.goto('/system/api-keys');
+	const reference = page.getByRole('heading', { name: 'API Keys', exact: true });
+	await expect(reference).toBeVisible();
+	const referenceTop = (await reference.boundingBox())!.y;
+	const topInset = (element: Element) =>
+		parseFloat(getComputedStyle(element.closest('.page-top-inset')!).paddingTop);
+	const referenceInset = await reference.evaluate(topInset);
+	expect(referenceInset).toBeGreaterThan(0);
+
+	for (const path of ['/swarm/services', '/swarm/stacks']) {
+		await page.goto(path);
+		const actions = page.locator('[data-slot="resource-list-actions"]');
+		const heading = page
+			.locator('header')
+			.filter({ has: actions })
+			.getByRole('heading', { level: 1 });
+		await expect(heading).toBeVisible();
+		expect(await heading.evaluate(topInset)).toBe(referenceInset);
+		if (!isMobile) {
+			expect(Math.abs((await heading.boundingBox())!.y - referenceTop)).toBeLessThanOrEqual(2);
+			const action = actions.getByRole('button').filter({ visible: true }).first();
+			await expect(action).toBeVisible();
+			expect(Math.abs((await action.boundingBox())!.y - referenceTop)).toBeLessThanOrEqual(2);
+		}
+	}
+});
+
+for (const [kind, url, title] of [
+	['service', '/swarm/services/service-1?env=manager-a', serviceSummary.name],
+	['stack', '/swarm/stacks/observability?env=manager-a', stackSummary.name]
+] as const) {
+	test(`${kind} keeps the detail title and icon when opening its editor`, async ({ page }) => {
+		await installResourcePageAPI(page, { responses: responses() });
+		const measure = async () => {
+			const information = page
+				.locator('[data-slot="resource-header-information"]')
+				.filter({ visible: true });
+			const heading = information.getByRole('heading', { name: title, exact: true });
+			await expect(heading).toBeVisible();
+			const icon = information.locator('svg').first();
+			await expect(icon).toBeVisible();
+			return {
+				text: await heading.evaluate((element) => {
+					const style = getComputedStyle(element);
+					return { size: style.fontSize, height: style.lineHeight, weight: style.fontWeight };
+				}),
+				icon: await icon.innerHTML()
+			};
+		};
+		await page.goto(url);
+		await expect(page.getByRole('button', { name: 'Edit', exact: true })).toBeVisible();
+		const original = await measure();
+		const detailTitlebar = (await page
+			.locator('[data-slot="resource-detail-titlebar"]')
+			.boundingBox())!;
+		const detailBand = (await page.locator('[data-slot="resource-header-band"]').boundingBox())!;
+		await page.getByRole('button', { name: 'Edit', exact: true }).click();
+		await expect(page).toHaveURL(/\/swarm\/stacks\/new\?.*fromStack=/);
+		expect(await measure()).toEqual(original);
+		const titlebar = page.locator('[data-source-editor-titlebar]');
+		const status = titlebar.getByRole('status');
+		await expect(status).toHaveText('No unsaved changes');
+		const editorTitlebar = (await titlebar.boundingBox())!;
+		const editorBand = (await titlebar
+			.locator('[data-slot="resource-header-band"]')
+			.boundingBox())!;
+		expect(editorBand.height).toBeCloseTo(detailBand.height, 0);
+		expect(editorTitlebar.y + editorTitlebar.height).toBeCloseTo(
+			detailTitlebar.y + detailTitlebar.height,
+			0
+		);
+		const hint = page.locator('[data-workspace-variable-hint]');
+		await expect(hint).toContainText('${KEY}');
+		expect((await hint.boundingBox())!.y).toBeGreaterThanOrEqual(
+			editorTitlebar.y + editorTitlebar.height
+		);
+		const back = page
+			.locator('[data-source-editor-titlebar]')
+			.getByRole('link', { name: /^Back to / });
+		await expect(back).toBeVisible();
+		expect(
+			await back.evaluate((element) => parseFloat(getComputedStyle(element).borderTopWidth))
+		).toBeGreaterThan(0);
+		await back.click();
+		await expect(page).toHaveURL(new RegExp(url.replace('?', '\\?')));
+	});
+}
+
+test('stack continuous deployment changes the policy without deploying the stack', async ({
+	page
+}) => {
+	const policyPath = '/swarm/stacks/observability/continuous-deployment';
+	let policy = { enabled: false, intervalMinutes: 1, resolveImage: 'always' };
+	const api = await installResourcePageAPI(page, { responses: responses() });
+	await page.route(`**/api/agents/*${policyPath}`, async (route) => {
+		if (route.request().method() === 'PUT') policy = route.request().postDataJSON();
+		await route.fulfill({ json: { success: true, data: policy } });
+	});
+	await page.goto('/swarm/stacks/observability?env=manager-a&tab=source');
+	const configure = page.getByRole('button', { name: 'Continuous deployment', exact: true });
+	await configure.click();
+	const dialog = page.getByRole('dialog', { name: 'Continuous deployment' });
+	await dialog.getByLabel('Enable timed redeploys').check();
+	await dialog.getByLabel('Interval in minutes').fill('5');
+	await dialog.getByLabel('Resolve image digests').selectOption('changed');
+	await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+	await expect(dialog).toBeHidden();
+	expect(policy).toEqual({ enabled: true, intervalMinutes: 5, resolveImage: 'changed' });
+	await configure.click();
+	await expect(dialog.getByLabel('Interval in minutes')).toHaveValue('5');
+	expect(api.mutations).toEqual([]);
+});
+
+test('an unreadable imported secret is clean until the user enters a replacement', async ({
+	page
+}) => {
+	const relativePath = 'secrets/protected';
+	const sourcePath = '/swarm/stacks/observability/source';
+	await installResourcePageAPI(page, {
+		responses: {
+			...responses(),
+			[sourcePath]: {
+				success: true,
+				data: {
+					...stackSource,
+					files: [{ relativePath, content: 'Y2lwaGVydGV4dA==', needsSopsKey: true }]
+				}
+			}
+		}
+	});
+	let replacement: unknown;
+	await page.route(`**/api/agents/*${sourcePath}*`, async (route) => {
+		if (route.request().method() !== 'PATCH') return route.fallback();
+		replacement = route.request().postDataJSON();
+		await route.fulfill({ json: { success: true, data: stackSource } });
+	});
+	const params = new URLSearchParams({
+		env: 'manager-a',
+		fromStack: 'observability',
+		workspaceFile: relativePath
+	});
+	await page.goto('/swarm/stacks/new?' + params);
+	const save = page.getByRole('button', { name: 'Save stack source', exact: true });
+	await expect(save).toBeDisabled();
+	await expect(page.getByText(/encrypted with a key HiveMind cannot use/)).toBeVisible();
+	const field = page.getByRole('textbox', { name: 'Secret value' });
+	await expect(field).toBeHidden();
+	await page.getByRole('button', { name: 'Enter replacement' }).click();
+	await expect(save).toBeDisabled();
+	await field.fill('replacement');
+	await save.click();
+	await expect
+		.poll(() => replacement)
+		.toEqual({ files: [{ relativePath, content: 'cmVwbGFjZW1lbnQ=' }] });
+});

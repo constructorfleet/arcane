@@ -40,7 +40,6 @@
 		ProjectsIcon,
 		InspectIcon,
 		UpdateIcon,
-		RedeployIcon,
 		PauseIcon,
 		ZapIcon,
 		AlertIcon,
@@ -58,7 +57,6 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { activityStore } from '#lib/stores/activity.store.svelte.js';
-	import settingsStore from '#lib/stores/config-store.svelte.js';
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
 	import type { ContainerPaginatedResponse, ContainerSummary } from '#lib/types/container.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
@@ -211,7 +209,6 @@
 		performContainerAction,
 		handleRemoveContainer,
 		handleUpdateContainer,
-		handleRedeployContainer,
 		handleBulkStart,
 		handleBulkStop,
 		handleBulkRestart,
@@ -294,24 +291,34 @@
 	const canStopContainers = $derived(hasShownPermission('containers:stop'));
 	const canRestartContainers = $derived(hasShownPermission('containers:restart'));
 	const canDeleteContainers = $derived(hasShownPermission('containers:delete'));
-	const canConvertToCompose = $derived(
-		hasShownPermission('projects:create') && settingsStore.current?.experimentalFeaturesEnabled === true
-	);
+	const canConvertToCompose = $derived(hasShownPermission('projects:create'));
 	const selectedEnvironmentIds = $derived(
 		new Set(containers.data?.filter((c) => selectedIds?.includes(rowKey(c))).map((c) => c.environmentId))
 	);
 
 	function handleBulkConvert(ids: string[]) {
-		const convertible = (containers.data ?? []).filter((c) => ids.includes(rowKey(c)) && !c.labels?.[COMPOSE_PROJECT_LABEL]);
+		const convertible = (containers.data ?? []).filter(
+			(c) =>
+				ids.includes(rowKey(c)) &&
+				!c.adoptedSource &&
+				!c.labels?.[COMPOSE_PROJECT_LABEL] &&
+				!c.labels?.['com.docker.swarm.service.id'] &&
+				!c.redeployDisabled &&
+				hasPermission('projects:create', c.environmentId)
+		);
 		if (convertible.length === 0) return;
 		const fromEnv = encodeURIComponent(convertible[0]!.environmentId);
-		goto(resolve(`/(app)/projects/new?fromContainers=${convertible.map((c) => c.id).join(',')}&fromEnv=${fromEnv}`));
+		goto(
+			resourceDetailHref(
+				resolve(`/(app)/projects/new?fromContainers=${convertible.map((c) => c.id).join(',')}&fromEnv=${fromEnv}`)
+			)
+		);
 	}
 
 	function filterUpdatableContainerIds() {
 		return selectedIds?.filter((id) => {
 			const container = containers.data?.find((c) => rowKey(c) === id);
-			return container?.updateInfo?.hasUpdate;
+			return !!container?.labels?.[COMPOSE_PROJECT_LABEL] && container.updateInfo?.hasUpdate;
 		});
 	}
 
@@ -738,7 +745,7 @@
 {#snippet NameCell({ item, view }: { item: ContainerRow; view: TableViewMode })}
 	{@const displayName = getContainerDisplayName(item)}
 	{@const iconUrl = getThemedIconUrl(item, mode.current)}
-	{@const projectLabel = groupByProject ? undefined : item.labels?.[COMPOSE_PROJECT_LABEL]}
+	{@const projectLabel = groupByProject ? undefined : (item.adoptedSource?.projectName ?? item.labels?.[COMPOSE_PROJECT_LABEL])}
 	{@const href = resolve(`/(app)/containers/[containerId]?env=${encodeURIComponent(item.environmentId)}`, {
 		containerId: item.id
 	})}
@@ -844,7 +851,7 @@
 {/snippet}
 
 {#snippet StateUpdateAction(item: ContainerRow, status: ActionStatus)}
-	{#if !status && item.updateInfo?.hasUpdate && hasPermission('image-updates:apply', item.environmentId)}
+	{#if !status && item.labels?.[COMPOSE_PROJECT_LABEL] && item.updateInfo?.hasUpdate && hasPermission('image-updates:apply', item.environmentId)}
 		<ArcaneButton
 			action="base"
 			tone="ghost"
@@ -1049,35 +1056,36 @@
 					{ value: 'config', label: m.common_configuration(), icon: ConfigurationIcon },
 					{ value: 'network', label: m.resource_networks_cap(), icon: NetworksIcon, related: true },
 					{ value: 'storage', label: m.resource_volumes_cap(), icon: VolumesIcon, related: true, visible: !!item.mounts?.length },
-					{ value: 'compose', label: m.compose(), icon: CodeIcon, visible: !!item.labels?.[COMPOSE_PROJECT_LABEL] },
+					{
+						value: 'compose',
+						label: m.compose(),
+						icon: CodeIcon,
+						visible: !!(item.adoptedSource || item.labels?.[COMPOSE_PROJECT_LABEL]) && hasPermission('projects:read', envId)
+					},
 					{ value: 'inspect', label: m.common_inspect(), icon: InspectIcon }
 				]}
 			/>
 
-			{#if hasPermission('containers:update', envId) && !item.redeployDisabled && !item.labels?.[COMPOSE_PROJECT_LABEL]}
+			{#if hasPermission('containers:read', envId) && (item.adoptedSource ? hasPermission('projects:update', envId) && hasPermission('projects:read', envId) : hasPermission('projects:create', envId) || item.labels?.[COMPOSE_PROJECT_LABEL] || item.labels?.['com.docker.swarm.service.id']) && !item.redeployDisabled}
 				<DropdownMenu.Item
 					onclick={() =>
-						goto(resolve(`/(app)/containers/[containerId]/edit?env=${encodeURIComponent(envId)}`, { containerId: item.id }))}
+						goto(
+							resourceDetailHref(
+								resolve(`/(app)/containers/[containerId]/edit?env=${encodeURIComponent(envId)}`, { containerId: item.id })
+							)
+						)}
 					disabled={isBulkActionRunning || !!status}
 				>
 					<EditIcon class="size-4" />
-					{m.common_edit()}
-				</DropdownMenu.Item>
-			{/if}
-
-			{#if canConvertToCompose && hasPermission('projects:create', envId) && !item.labels?.[COMPOSE_PROJECT_LABEL]}
-				<DropdownMenu.Item
-					onclick={() => goto(resolve(`/(app)/projects/new?fromContainers=${item.id}&fromEnv=${encodeURIComponent(envId)}`))}
-					disabled={isBulkActionRunning || !!status}
-				>
-					<ProjectsIcon class="size-4" />
-					{m.compose_convert_action()}
+					{item.adoptedSource || item.labels?.[COMPOSE_PROJECT_LABEL] || item.labels?.['com.docker.swarm.service.id']
+						? m.common_edit()
+						: m.swarm_adopt()}
 				</DropdownMenu.Item>
 			{/if}
 
 			<DropdownMenu.Separator />
 
-			{#if !inlineStateActions && item.updateInfo?.hasUpdate && hasPermission('image-updates:apply', envId)}
+			{#if !inlineStateActions && item.labels?.[COMPOSE_PROJECT_LABEL] && item.updateInfo?.hasUpdate && hasPermission('image-updates:apply', envId)}
 				<ActionMenuItem
 					onclick={() => handleUpdateContainer(item)}
 					disabled={isBulkActionRunning || !!status}
@@ -1146,23 +1154,6 @@
 					{m.common_kill()}
 				</DropdownMenu.Item>
 			{/if}
-
-			<IfPermitted perm="containers:redeploy" {envId}>
-				{#if item.redeployDisabled}
-					<DropdownMenu.Item disabled title={m.common_redeploy_disabled_arcane_self()}>
-						<RedeployIcon class="size-4 opacity-50" />
-						{m.common_redeploy()}
-					</DropdownMenu.Item>
-				{:else}
-					<ActionMenuItem
-						onclick={() => handleRedeployContainer(item)}
-						disabled={isBulkActionRunning || !!status}
-						icon={RedeployIcon}
-						label={m.common_redeploy()}
-						loading={status === 'redeploying'}
-					/>
-				{/if}
-			</IfPermitted>
 
 			<DropdownMenu.Separator />
 

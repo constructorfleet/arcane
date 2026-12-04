@@ -9,6 +9,7 @@
 	import { ArrowRightIcon } from '#lib/icons/index.js';
 	import userStore from '#lib/stores/user-store.svelte.js';
 	import type { ShortcutKey } from '#lib/utils/navigation.js';
+	import { previousResourcePath } from '#lib/utils/resource-parent.js';
 
 	import SidebarCollapsibleItem from './sidebar-collapsible-item.svelte';
 	import SidebarItemTooltipContent from './sidebar-item-tooltip-content.svelte';
@@ -34,8 +35,18 @@
 
 	const sidebar = useSidebar();
 
+	const activePath = $derived.by(() => {
+		const url = page.shallow?.url ?? page.url;
+		const route = page.route.id;
+		const editing =
+			route === '/(app)/swarm/stacks/new' ||
+			route === '/(app)/projects/new' ||
+			(route === '/(app)/projects/[projectId]' && url.searchParams.get('tab') === 'compose');
+		return editing ? new URL(previousResourcePath(url.href, url.pathname), url.href).pathname : url.pathname;
+	});
+
 	function isActiveItem(url: string): boolean {
-		return page.url.pathname === url || (page.url.pathname.startsWith(url) && url !== '/');
+		return activePath === url || activePath.startsWith(`${url}/`);
 	}
 
 	function hasActiveChild(items?: { url: string }[]): boolean {

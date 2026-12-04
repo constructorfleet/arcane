@@ -11,6 +11,29 @@ import (
 )
 
 func RegisterRoutes(api huma.API, h *Handler) {
+	handlerutil.RegisterSecured(api,
+		handlerutil.Operation("prune-swarm-stack-file-versions", http.MethodPost, "/agents/{id}/swarm/stacks/{name}/prune-file-versions",
+			"Prune unused file versions", "Remove unreferenced generated configs and secrets", "Swarm"),
+		authz.PermSwarmStacksUpdate, h.PruneFileVersions,
+	)
+	const policyPath = "/agents/{id}/swarm/stacks/{name}/continuous-deployment"
+	handlerutil.RegisterSecured(api,
+		handlerutil.Operation("get-stack-continuous-deployment", http.MethodGet, policyPath,
+			"Get continuous deployment", "Read the saved stack deployment schedule and image policy", "Swarm"),
+		authz.PermSwarmStacksRead, h.GetContinuousDeployment,
+	)
+	handlerutil.RegisterSecured(api,
+		handlerutil.Operation("set-stack-continuous-deployment", http.MethodPut, policyPath,
+			"Set continuous deployment", "Save the schedule for deploying the managed stack bundle", "Swarm"),
+		authz.PermSwarmStacksUpdate, h.SetContinuousDeployment,
+	)
+
+	handlerutil.RegisterSecured(api,
+		handlerutil.Operation("list-independent-service-sources", http.MethodGet, "/agents/{id}/swarm/service-sources",
+			"List independent Swarm service sources", "List saved service bundles, including stopped services", "Swarm"),
+		authz.PermSwarmServicesRead, h.ListIndependentSources,
+	)
+
 	middleware.RegisterWithPermission(
 		api,
 		huma.Operation{
@@ -57,6 +80,13 @@ func RegisterRoutes(api huma.API, h *Handler) {
 		authz.PermSwarmStacksRead,
 		h.GetStack,
 	)
+	handlerutil.RegisterSecured(
+		api,
+		handlerutil.Operation("get-swarm-observed-compose", http.MethodGet, "/agents/{id}/swarm/stacks/{name}/observed-compose",
+			"Get observed Compose", "Read a Compose projection of a running Swarm stack", "Swarm"),
+		authz.PermSwarmStacksRead,
+		h.GetObservedCompose,
+	)
 	middleware.RegisterWithPermission(
 		api,
 		huma.Operation{
@@ -71,6 +101,26 @@ func RegisterRoutes(api huma.API, h *Handler) {
 		},
 		authz.PermSwarmStacksRead,
 		h.GetStackSource,
+	)
+	middleware.RegisterWithPermission(
+		api,
+		handlerutil.Operation("get-swarm-stack-source-secret", http.MethodGet, "/agents/{id}/swarm/stacks/{name}/source/secret",
+			"Reveal a protected stack file", "Read the decrypted value of a saved SOPS file", "Swarm"),
+		authz.PermSwarmStacksRead,
+		h.GetStackSourceSecret,
+	)
+	middleware.RegisterWithPermission(
+		api,
+		huma.Operation{
+			OperationID: "create-swarm-stack-source",
+			Method:      http.MethodPost,
+			Path:        "/agents/{id}/swarm/stacks/{name}/source",
+			Summary:     "Save new swarm stack source",
+			Tags:        []string{"Swarm"},
+			Security:    handlerutil.DefaultOperationSecurity(),
+		},
+		authz.PermSwarmStacksCreate,
+		h.CreateStackSource,
 	)
 	middleware.RegisterWithPermission(
 		api,

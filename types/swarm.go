@@ -375,6 +375,7 @@ type (
 	SwarmStackRenderConfigRequest struct {
 		Name            string `json:"name" doc:"Stack name (namespace)"`
 		ComposeContent  string `json:"composeContent"`
+		ComposePath     string `json:"composePath,omitempty" doc:"Compose path within the stack bundle; defaults to the saved layout"`
 		OverrideContent string `json:"overrideContent,omitempty" doc:"Compose override merged over composeContent"`
 		EnvContent      string `json:"envContent,omitempty" doc:"Content of the stack's .env file"`
 	}
@@ -394,14 +395,22 @@ type (
 	SwarmStackSource struct {
 		Name            string          `json:"name" readOnly:"true"`
 		ComposeContent  string          `json:"composeContent" required:"false" doc:"Saved compose file; saving never deploys the stack"`
+		ComposePath     string          `json:"composePath,omitempty" doc:"Compose path within the stack bundle; defaults to the saved layout"`
 		OverrideContent string          `json:"overrideContent,omitempty" doc:"Compose override merged over composeContent"`
 		EnvContent      string          `json:"envContent,omitempty" doc:"Content of the stack's .env file"`
 		Files           []SwarmSyncFile `json:"files,omitempty" doc:"Extra stack files, such as env files, configs and secrets"`
+		ServiceSource   bool            `json:"serviceSource,omitempty" readOnly:"true"`
+	}
+
+	SwarmObservedCompose struct {
+		OwnedConfigs   map[string]SwarmSyncFile `json:"ownedConfigs,omitempty" doc:"Recoverable stack-owned config files by Docker config name"`
+		ComposeContent string                   `json:"composeContent" doc:"Compose projection of live Swarm service specs"`
 	}
 
 	SwarmStackDeployRequest struct {
 		Name            string `json:"name" doc:"Stack name (namespace); required"`
 		ComposeContent  string `json:"composeContent" doc:"Compose file content; saved as the stack source"`
+		ComposePath     string `json:"composePath,omitempty" doc:"Compose path within the stack bundle; defaults to the saved layout"`
 		OverrideContent string `json:"overrideContent,omitempty" doc:"Compose override merged over composeContent"`
 		EnvContent      string `json:"envContent,omitempty" doc:"Content of the stack's .env file"`
 		ResolveImage    string `json:"resolveImage,omitempty" doc:"Registry digest lookup: always (default), changed (changed images only) or never"`
@@ -417,6 +426,7 @@ type (
 	SwarmSyncFile struct {
 		RelativePath string `json:"relativePath" doc:"Path relative to the stack directory"`
 		Content      []byte `json:"content" doc:"File content, base64-encoded"`
+		NeedsSOPSKey bool   `json:"needsSopsKey,omitempty" readOnly:"true" doc:"The encrypted secret cannot be read with the current SOPS keys"`
 	}
 
 	SwarmStackDeployResponse struct {
@@ -445,6 +455,9 @@ type (
 )
 
 const (
+	// SwarmCDComposePath is the Compose entry point relative to its stack bundle.
+	SwarmCDComposePath = "compose/compose.yml"
+
 	SwarmJoinEnvironmentRoleWorker             SwarmJoinEnvironmentRole        = "worker"
 	SwarmJoinEnvironmentRoleManager            SwarmJoinEnvironmentRole        = "manager"
 	SwarmJoinEnvironmentResultJoined           SwarmJoinEnvironmentResultState = "joined"
@@ -464,6 +477,7 @@ const (
 	NodeAgentBindingKindDiscovered  NodeAgentBindingKind = "discovered"
 
 	SwarmStackNamespaceLabel = "com.docker.stack.namespace"
+	SwarmServiceSourceLabel  = "app.getarcane.swarm.service-source"
 )
 
 func NewSwarmInfo(s swarm.Swarm) SwarmInfo {

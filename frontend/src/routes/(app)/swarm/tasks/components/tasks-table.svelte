@@ -9,11 +9,10 @@
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
 	import ResourceNameLink from '#lib/components/arcane-table/resource-name-link.svelte';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
-	import { confirmForceUpdateService } from '#lib/components/swarm/force-update-service.js';
 	import SwarmTaskContainer from '#lib/components/swarm/swarm-task-container.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
-	import { ConnectionIcon, RestartIcon, EditIcon, StacksIcon, ServicesIcon } from '#lib/icons/index.js';
+	import { ConnectionIcon, EditIcon, StacksIcon, ServicesIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { SwarmTaskSummary } from '#lib/types/swarm.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
@@ -242,7 +241,7 @@
 	{@const canReadService = hasPermission('swarm-services:read', item.environmentId)}
 	{@const canUpdateService = hasPermission('swarm-services:update', item.environmentId)}
 	{@const canReadStack = !!item.stackName && hasPermission('swarm-stacks:read', item.environmentId)}
-	{@const canReadContainer = !!item.containerId && hasPermission('containers:read', item.environmentId)}
+	{@const canReadContainer = !!item.containerId && !!item.nodeId && hasPermission('swarm-nodes:read', item.environmentId)}
 	{#if (item.serviceId && (canReadService || (item.desiredState === 'running' && canUpdateService))) || canReadStack || canReadContainer}
 		{@const href = item.serviceId
 			? resourceTableHref(
@@ -299,20 +298,6 @@
 						{m.swarm_edit_service()}
 					</DropdownMenu.Item>
 				{/if}
-			{/if}
-			{#if item.serviceId && item.desiredState === 'running' && canUpdateService}
-				<DropdownMenu.Item
-					onclick={() =>
-						confirmForceUpdateService({
-							serviceId: item.serviceId,
-							serviceName: item.serviceName || item.serviceId,
-							environmentId: item.environmentId,
-							refresh: onRetry
-						})}
-				>
-					<RestartIcon class="size-4" />
-					{m.swarm_service_force_update()}
-				</DropdownMenu.Item>
 			{/if}
 		</RowActionsMenu>
 	{/if}

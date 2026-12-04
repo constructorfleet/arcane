@@ -3276,6 +3276,25 @@ func TestProjectService_UpdateProject_UsesExistingEnvFileDuringComposeValidation
 	assert.Equal(t, "FOO=bar\n", string(envBytes))
 }
 
+func TestAdoptedContainerSourcesUseSavedContainerIdentity(t *testing.T) {
+	service, project, projectPath := newProjectServiceForOverrideTest(t, "renamed-workload")
+	ctx := t.Context()
+	path := filepath.Join(projectPath, "compose.yaml")
+	source := "services:\n  original-container:\n    image: busybox\nx-hivemind:\n  adopted-containers:\n    original-container: existing-container-id\n    missing-service: unrelated-container-id\n"
+	require.NoError(t, os.WriteFile(path, []byte(source), 0o600))
+
+	sources, err := service.AdoptedContainerSources(ctx, []string{"existing-container-id", "unrelated-container-id", "replacement-id"})
+	require.NoError(t, err)
+	require.Equal(t, map[string]*types.ContainerAdoptedSource{
+		"existing-container-id": {ProjectID: project.ID, ProjectName: project.Name, ServiceName: "original-container"},
+	}, sources)
+
+	require.NoError(t, os.WriteFile(path, []byte("services:\n  original-container:\n    image: busybox\n"), 0o600))
+	sources, err = service.AdoptedContainerSources(ctx, []string{"existing-container-id"})
+	require.NoError(t, err)
+	require.Empty(t, sources)
+}
+
 func newProjectServiceForOverrideTest(t *testing.T, dirName string) (*ProjectService, *Project, string) {
 	t.Helper()
 	db := setupProjectTestDB(t)

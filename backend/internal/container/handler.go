@@ -579,6 +579,7 @@ func (h *ContainerHandler) RedeployContainer(ctx context.Context, input *GetCont
 		Body: types.ApiResponse[types.ContainerDetails]{
 			Success: true,
 			Data: types.ContainerDetails{ //exhaustruct:enforce
+				AdoptedSource:     details.AdoptedSource,
 				ID:                details.ID,
 				Name:              details.Name,
 				Image:             details.Image,
@@ -679,6 +680,7 @@ func (h *ContainerHandler) EditContainer(ctx context.Context, input *EditContain
 		Body: types.ApiResponse[types.ContainerDetails]{
 			Success: true,
 			Data: types.ContainerDetails{ //exhaustruct:enforce
+				AdoptedSource:     details.AdoptedSource,
 				ID:                details.ID,
 				Name:              details.Name,
 				Image:             details.Image,

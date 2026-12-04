@@ -7,7 +7,7 @@ export type TemplateRegistryCreate = CreateRequest<TemplateRegistry, TemplateReg
 
 export type TemplateRegistryUpdate = UpdateRequest<TemplateRegistry, TemplateRegistryWritable>;
 
-export type TemplateWritable = 'name' | 'description' | 'content' | 'envContent';
+export type TemplateWritable = 'name' | 'description' | 'content' | 'envContent' | 'kind' | 'bundle';
 
 export type TemplateCreate = CreateRequest<Template, TemplateWritable, 'name' | 'content'>;
 

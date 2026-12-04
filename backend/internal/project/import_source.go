@@ -1,0 +1,209 @@
+package project
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"path"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/moby/moby/client"
+	"go.yaml.in/yaml/v4"
+
+	"kit.getarcane.app/acfs"
+	acfstypes "kit.getarcane.app/acfs/types"
+
+	"getarcane.dev/arcane/v3/internal/common"
+	"getarcane.dev/arcane/v3/pkg/projects"
+	"getarcane.dev/types/v3"
+)
+
+func ComposeImportOptions(name, entry string, files []projects.SyncFile, actor types.Actor) (CreateProjectOptions, error) {
+	options := CreateProjectOptions{
+		Name: name, Actor: actor, ExactName: true,
+		Uploads:           make(map[int][]byte),
+		ExecutableUploads: make(map[int]bool),
+	}
+	nested := entry != filepath.Base(entry)
+	if nested {
+		options.ComposeContent = fmt.Sprintf("name: %q\ninclude:\n  - path: %q\n", name, entry)
+	}
+	for _, file := range files {
+		switch {
+		case file.RelativePath == entry && !nested:
+			options.ComposeContent = string(file.Content)
+		case file.RelativePath == ".env":
+			options.EnvContent = new(string(file.Content))
+		case slices.Contains(projects.ComposeOverrideFileCandidates, file.RelativePath):
+			if options.OverrideContent != nil {
+				return options, common.Classify(common.ErrBadRequest, errors.New("repository has multiple Compose override files"))
+			}
+			options.OverrideContent = new(string(file.Content))
+		default:
+			index := len(options.Uploads)
+			options.Uploads[index] = file.Content
+			if file.Executable {
+				options.ExecutableUploads[index] = true
+			}
+			options.Manifest.FileChanges = append(options.Manifest.FileChanges, types.WorkspaceFileChange{
+				Operation: types.FileOpCreateFile, RelativePath: file.RelativePath, UploadIndex: new(index),
+			})
+		}
+	}
+	if strings.TrimSpace(options.ComposeContent) == "" {
+		return options, common.Classify(common.ErrBadRequest, errors.New("source Compose file is empty"))
+	}
+	return options, nil
+}
+
+// AdoptComposeContainer copies the project directory recorded by an existing
+// container. Docker state and the source directory are unchanged.
+func (s *ProjectService) AdoptComposeContainer(ctx context.Context, id string, actor types.Actor) (*types.GitComposeSourceImportResponse, error) {
+	dockerClient, err := s.dockerService.GetClient(ctx)
+	if err != nil {
+		return nil, err
+	}
+	result, err := dockerClient.ContainerInspect(ctx, id, client.ContainerInspectOptions{})
+	if err != nil {
+		return nil, err
+	}
+	details := result.Container
+	if details.Config == nil {
+		return nil, common.Classify(common.ErrBadRequest, errors.New("container configuration is unavailable"))
+	}
+	labels := details.Config.Labels
+	name := labels["com.docker.compose.project"]
+	service := labels["com.docker.compose.service"]
+	directory := filepath.Clean(labels["com.docker.compose.project.working_dir"])
+	if name == "" || service == "" || labels["com.docker.swarm.service.id"] != "" ||
+		!filepath.IsAbs(directory) || directory == string(filepath.Separator) {
+		return nil, common.Classify(common.ErrBadRequest, errors.New("container has no standalone Compose source directory"))
+	}
+	entry, override, err := observedComposeFilePaths(directory, labels["com.docker.compose.project.config_files"])
+	if err != nil {
+		return nil, err
+	}
+	files, err := readObservedComposeDirectory(ctx, directory)
+	if err != nil {
+		return nil, err
+	}
+	for i := range files {
+		if override != "" && files[i].RelativePath == override {
+			files[i].RelativePath = projects.DefaultComposeOverrideFileName
+		}
+	}
+	options, err := ComposeImportOptions(name, entry, files, actor)
+	if err != nil {
+		return nil, err
+	}
+	options.ComposeContent, err = bindAdoptedComposeSource(options.ComposeContent, name, service, details.ID)
+	if err != nil {
+		return nil, err
+	}
+	project, err := s.CreateProject(ctx, options)
+	if err != nil {
+		return nil, err
+	}
+	return &types.GitComposeSourceImportResponse{ID: project.ID, Name: project.Name}, nil
+}
+
+func observedComposeFilePaths(directory, recordedPaths string) (string, string, error) {
+	parts := strings.Split(recordedPaths, ",")
+	invalid := common.Classify(common.ErrBadRequest, errors.New("adoption requires a Compose file and optional override in the recorded project directory"))
+	if len(parts) > 2 {
+		return "", "", invalid
+	}
+	for i, file := range parts {
+		relative, err := filepath.Rel(directory, strings.TrimSpace(file))
+		if err != nil || !filepath.IsLocal(relative) || relative == "." || filepath.Dir(relative) != "." {
+			return "", "", invalid
+		}
+		parts[i] = relative
+	}
+	if len(parts) == 2 && parts[0] != parts[1] {
+		return parts[0], parts[1], nil
+	}
+	return parts[0], "", nil
+}
+
+func readObservedComposeDirectory(ctx context.Context, directory string) ([]projects.SyncFile, error) {
+	root := acfs.Root{Path: directory}
+	files := make([]projects.SyncFile, 0)
+	var size int64
+	_, err := root.Walk(ctx, "/", acfstypes.WalkOptions{}, func(entry acfstypes.Entry) error {
+		if entry.IsDirectory || entry.IsSymlink || entry.Path == "/.git" || strings.HasPrefix(entry.Path, "/.git/") {
+			return nil
+		}
+		if len(files) >= 500 || entry.Size > (64<<20)-size {
+			return common.Classify(common.ErrBadRequest, errors.New("observed Compose directory exceeds import limits"))
+		}
+		mode := fs.FileMode(entry.UnixMode)
+		if !mode.IsRegular() {
+			return nil
+		}
+		reader, _, err := root.OpenRead(ctx, entry.Path, max(1, (64<<20)-size))
+		if errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("source directory changed during import: %w", err)
+		}
+		if err != nil {
+			return err
+		}
+		data, readErr := io.ReadAll(reader)
+		closeErr := reader.Close()
+		if readFileErr := errors.Join(readErr, closeErr); readFileErr != nil {
+			return readFileErr
+		}
+		size += int64(len(data))
+		if size > 64<<20 {
+			return common.Classify(common.ErrBadRequest, errors.New("observed Compose directory exceeds import limits"))
+		}
+		files = append(files, projects.SyncFile{
+			RelativePath: strings.TrimPrefix(path.Clean(entry.Path), "/"), Content: data,
+			Executable: mode.Perm()&0o111 != 0,
+		})
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("read the recorded Compose directory on this host: %w", err)
+	}
+	return files, nil
+}
+
+func bindAdoptedComposeSource(source, project, service, containerID string) (string, error) {
+	var model map[string]any
+	if err := yaml.Unmarshal([]byte(source), &model); err != nil {
+		return "", err
+	}
+	if model == nil {
+		return "", common.Classify(common.ErrBadRequest, errors.New("observed Compose source is empty"))
+	}
+	model["name"] = project
+	metadata, _ := model["x-hivemind"].(map[string]any)
+	if metadata == nil {
+		metadata = make(map[string]any)
+		model["x-hivemind"] = metadata
+	}
+	metadata["adopted-containers"] = map[string]string{service: containerID}
+	content, err := yaml.Marshal(model)
+	return string(content), err
+}
+
+func writeExecutableProjectUploads(ctx context.Context, projectsDirectory, projectPath string, opts CreateProjectOptions, uploads map[int][]byte) error {
+	if len(opts.ExecutableUploads) == 0 {
+		return nil
+	}
+	var files []projects.SyncFile
+	for _, change := range opts.Manifest.FileChanges {
+		if change.UploadIndex != nil && opts.ExecutableUploads[*change.UploadIndex] && !protectedProjectSecretPath(change.RelativePath) {
+			files = append(files, projects.SyncFile{
+				RelativePath: change.RelativePath, Content: uploads[*change.UploadIndex], Executable: true,
+			})
+		}
+	}
+	_, err := projects.WriteSyncedDirectory(ctx, projectsDirectory, projectPath, files)
+	return err
+}

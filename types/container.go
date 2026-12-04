@@ -289,6 +289,7 @@ type (
 	}
 
 	ContainerSummary struct {
+		AdoptedSource   *ContainerAdoptedSource  `json:"adoptedSource,omitempty"`
 		Labels          map[string]string        `json:"labels"`
 		NetworkSettings ContainerNetworkSettings `json:"networkSettings"`
 		UpdateInfo      *ImageUpdateInfo         `json:"updateInfo,omitempty"`
@@ -316,6 +317,12 @@ type (
 		Hidden            bool `json:"hidden,omitempty"`
 	}
 
+	ContainerAdoptedSource struct {
+		ProjectID   string `json:"projectId"`
+		ProjectName string `json:"projectName"`
+		ServiceName string `json:"serviceName"`
+	}
+
 	ContainerComposeInfo struct {
 		ProjectName string `json:"projectName"`
 		ServiceName string `json:"serviceName"`
@@ -329,6 +336,7 @@ type (
 	}
 
 	ContainerDetails struct {
+		AdoptedSource   *ContainerAdoptedSource  `json:"adoptedSource,omitempty"`
 		Config          ContainerConfig          `json:"config"`
 		State           ContainerState           `json:"state"`
 		NetworkSettings ContainerNetworkSettings `json:"networkSettings"`

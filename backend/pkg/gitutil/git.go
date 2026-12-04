@@ -133,6 +133,11 @@ func NewClient(workDir string) *Client {
 	}
 }
 
+// TransportAuth resolves the credentials for an existing managed worktree.
+func (c *Client) TransportAuth(ctx context.Context, url string, auth AuthConfig) (transport.AuthMethod, error) {
+	return c.getAuth(ctx, url, auth)
+}
+
 func (c *Client) getAuth(ctx context.Context, url string, localConfig AuthConfig) (transport.AuthMethod, error) {
 	switch localConfig.AuthType {
 	case "http":
@@ -620,22 +625,30 @@ func (c *Client) ReadFile(ctx context.Context, repoPath, filePath string) (strin
 func (c *Client) WalkDirectory(ctx context.Context, repoPath, composePath string,
 	maxFiles int, maxTotalSize, maxBinarySize int64,
 ) (*DirectoryWalkResult, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-
 	if err := ValidatePath(repoPath, composePath); err != nil {
 		return nil, fmt.Errorf("invalid compose path: %w", err)
 	}
+	return c.WalkDirectoryRoot(ctx, repoPath, filepath.Dir(composePath), maxFiles, maxTotalSize, maxBinarySize)
+}
 
-	syncDir := filepath.Dir(filepath.Join(repoPath, composePath))
+func (c *Client) WalkDirectoryRoot(ctx context.Context, repoPath, directory string,
+	maxFiles int, maxTotalSize, maxBinarySize int64,
+) (*DirectoryWalkResult, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if err := ValidatePath(repoPath, directory); err != nil {
+		return nil, fmt.Errorf("invalid sync directory: %w", err)
+	}
+	repo := acfs.Root{Path: repoPath}
+	logicalDir := path.Join("/", filepath.ToSlash(directory))
 
 	result := &DirectoryWalkResult{
 		Files: make([]SyncFileInfo, 0),
 	}
-	_, err := acfs.Root{Path: syncDir}.Walk(
+	_, err := repo.Walk(
 		ctx,
-		"/",
+		logicalDir,
 		acfstypes.WalkOptions{},
 		func(entry acfstypes.Entry) error {
 			if err := ctx.Err(); err != nil {
@@ -651,13 +664,13 @@ func (c *Client) WalkDirectory(ctx context.Context, repoPath, composePath string
 				return nil
 			}
 
-			relativePath := strings.TrimPrefix(entry.Path, "/")
+			relativePath := strings.TrimPrefix(entry.Path, strings.TrimSuffix(logicalDir, "/")+"/")
 			if maxFiles > 0 && result.TotalFiles >= maxFiles {
 				return fmt.Errorf("file count limit exceeded (max %d files)", maxFiles)
 			}
 
 			if maxBinarySize > 0 && entry.Size > maxBinarySize {
-				reader, _, openErr := acfs.Root{Path: syncDir}.OpenRead(ctx, entry.Path, binarySniffBytes)
+				reader, _, openErr := repo.OpenRead(ctx, entry.Path, binarySniffBytes)
 				if openErr != nil {
 					return fmt.Errorf("failed to inspect file %s: %w", relativePath, openErr)
 				}
@@ -676,7 +689,7 @@ func (c *Client) WalkDirectory(ctx context.Context, repoPath, composePath string
 				}
 			}
 
-			content, readErr := acfs.Root{Path: syncDir}.ReadFile(ctx, entry.Path)
+			content, readErr := repo.ReadFile(ctx, entry.Path)
 			if readErr != nil {
 				return fmt.Errorf("failed to read file %s: %w", relativePath, readErr)
 			}

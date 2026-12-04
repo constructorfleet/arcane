@@ -161,11 +161,15 @@ func TestCleanupStaleManagedResourcesMatchesCurrentAndLegacyLabels(t *testing.T)
 			)
 			require.NoError(t, clientErr)
 			t.Cleanup(func() { _ = dockerClient.Close() })
-			cleanupErr := cleanupStackResources(t.Context(), dockerClient, "stack",
+			cleanupErr := cleanupOwnedResources(t.Context(), dockerClient, types.SwarmStackNamespaceLabel, "stack",
 				map[string]resourceMeta{"config": {Name: "desired-config"}},
 				map[string]resourceMeta{"secret": {Name: "desired-secret"}},
 			)
-			require.NoError(t, cleanupErr)
+			if tc.failure != "" {
+				require.ErrorContains(t, cleanupErr, "reference inventory unavailable")
+			} else {
+				require.NoError(t, cleanupErr)
+			}
 			api.mu.Lock()
 			defer api.mu.Unlock()
 			if tc.failure != "" {

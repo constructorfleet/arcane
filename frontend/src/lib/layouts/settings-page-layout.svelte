@@ -43,7 +43,7 @@
 	const isMobile = new IsMobile();
 </script>
 
-<div class={cn('pt-3 pb-5 sm:pb-10 md:pt-5', className)}>
+<div class={cn('page-top-inset pb-5 sm:pb-10', className)}>
 	<div>
 		<div class="flex flex-wrap items-start justify-between gap-4">
 			<div class="min-w-0 flex-1">

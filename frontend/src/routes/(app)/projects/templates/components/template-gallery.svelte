@@ -31,7 +31,7 @@
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { templateService } from '#lib/services/template-service.js';
 	import type { Paginated } from '#lib/types/base.js';
-	import type { Template, TemplateRegistry } from '#lib/types/template.js';
+	import type { Template, TemplateKind, TemplateRegistry } from '#lib/types/template.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { getThemedIconUrl } from '#lib/utils/docker.js';
@@ -39,6 +39,7 @@
 	import { withOccurrenceKeys } from '#lib/utils/formatting.js';
 	import { resourceDetailHref } from '#lib/utils/resource-navigation.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
+	import { templateAuthoringHref, templateCreatePermission, templateKindLabel } from '#lib/utils/typed-template.js';
 
 	import TemplateCard from './template-card.svelte';
 
@@ -63,6 +64,16 @@
 
 	const columns = $derived([
 		{ accessorKey: 'name', title: m.common_name(), sortable: true, card: 'title', cell: TemplateName },
+		{
+			id: 'kind',
+			accessorFn: (item) => item.kind ?? 'compose',
+			title: m.templates_type(),
+			hidden: true,
+			filterOptions: (['compose', 'stack', 'service'] as const satisfies readonly TemplateKind[]).map((kind) => ({
+				label: templateKindLabel(kind),
+				value: kind
+			}))
+		},
 		{
 			id: 'type',
 			accessorFn: (item) => item.isRemote,
@@ -143,7 +154,9 @@
 			href={resourceDetailHref(resolve('/(app)/projects/templates/[id]', { id: item.id }) + '?tab=overview')}
 		>
 			<div class="min-w-0">
-				<span class="block truncate" title={item.name}>{item.name}</span>{#if item.description}<span
+				<span class="block truncate" title={item.name}>{item.name}</span><span class="block text-xs text-muted-foreground"
+					>{templateKindLabel(item.kind)}</span
+				>{#if item.description}<span
 						class="block max-w-80 truncate text-xs font-normal text-muted-foreground"
 						title={item.description}>{item.description}</span
 					>{/if}
@@ -193,12 +206,14 @@
 				onclick={() => goto(resourceDetailHref(resolve('/(app)/projects/templates/[id]', { id: localVersion.id })))}
 				>{m.templates_view_local_version()}</DropdownMenu.Item
 			>{/if}
-		<IfPermitted perm="projects:create">
-			<DropdownMenu.Item onclick={() => goto(resolve(`/(app)/projects/new?templateId=${encodeURIComponent(item.id)}`))}>
-				<MoveToFolderIcon class="size-4" />
-				{m.compose_create_project()}
-			</DropdownMenu.Item>
-		</IfPermitted>
+		{#if hasShownPermission('templates:read')}
+			<IfPermitted perm={templateCreatePermission(item.kind)}>
+				<DropdownMenu.Item onclick={() => goto(resourceDetailHref(templateAuthoringHref(item)))}>
+					<MoveToFolderIcon class="size-4" />
+					{m.common_use_template()}
+				</DropdownMenu.Item>
+			</IfPermitted>
+		{/if}
 
 		{#if (item.isRemote && canCreateTemplate) || (!item.isRemote && canDeleteTemplate)}
 			<DropdownMenu.Separator />

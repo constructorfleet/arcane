@@ -9,6 +9,7 @@ import type { EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
 import type { ContainerListRequestOptions } from '#lib/types/ui/container.js';
 import { fetchAcrossEnvironments } from '#lib/utils/environments.js';
 import { verifiedConsumerServices } from '#lib/utils/resource-consumers.js';
+import { readSwarmPlacement } from '#lib/utils/swarm-placement.js';
 
 export function containerListQuery(scope: string, environments: EnvironmentRef[], requestOptions: ContainerListRequestOptions) {
 	return queryOptions({
@@ -61,7 +62,7 @@ export function containerOwnershipQuery(scope: { environmentId: string; containe
 			const labels = service.spec['Labels'] as Record<string, unknown> | undefined;
 			const stackName =
 				typeof labels?.['com.docker.stack.namespace'] === 'string' ? labels['com.docker.stack.namespace'] : undefined;
-			return { manager, serviceId, serviceName, stackName };
+			return { manager, serviceId, serviceName, stackName, placement: readSwarmPlacement(service.spec) };
 		}
 	});
 }

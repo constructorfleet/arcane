@@ -6,6 +6,7 @@
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { templateService } from '#lib/services/template-service.js';
+	import type { TemplateKind } from '#lib/types/template.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { createForm } from '#lib/utils/settings.svelte.js';
 	import {
@@ -16,12 +17,14 @@
 	} from '#lib/utils/template-editor.js';
 	import { globalVariablesToMap } from '#lib/utils/template-load.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
+	import { reusableComposeSource, templateKindLabel } from '#lib/utils/typed-template.js';
 
 	import TemplateEditorWorkspace from '../components/template-editor-workspace.svelte';
 
 	let { data } = $props();
 
 	let saving = $state(false);
+	let kind = $state<TemplateKind>('compose');
 	let validation = $state({
 		composeHasErrors: false,
 		envHasErrors: false,
@@ -70,12 +73,15 @@
 		saving = true;
 		await handleApiResultWithCallbacks({
 			result: await tryCatch(
-				templateService.createTemplate({
-					name: validated.name,
-					description: validated.description,
-					content: validated.composeContent,
-					envContent: validated.envContent
-				})
+				Promise.resolve().then(() =>
+					templateService.createTemplate({
+						name: validated.name,
+						description: validated.description,
+						content: reusableComposeSource(validated.composeContent),
+						kind,
+						envContent: validated.envContent
+					})
+				)
 			),
 			message: m.templates_create_template_failed(),
 			setLoadingState: (value) => (saving = value),
@@ -96,6 +102,14 @@
 	onSubmit={handleCreate}
 >
 	{#snippet toolbarActions()}
+		<label class="flex items-center gap-2 text-sm">
+			<span>{m.templates_type()}</span>
+			<select class="rounded-lg border border-input bg-background px-3 py-2" bind:value={kind} disabled={saving}>
+				{#each ['compose', 'stack', 'service'] as option (option)}
+					<option value={option}>{templateKindLabel(option as TemplateKind)}</option>
+				{/each}
+			</select>
+		</label>
 		<ArcaneButton action="cancel" onclick={() => goto(resolve('/(app)/projects/templates'))} disabled={saving} />
 		<ArcaneButton
 			action="create"

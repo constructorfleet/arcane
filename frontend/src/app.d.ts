@@ -4,7 +4,7 @@ import 'temporal-polyfill/types/global';
 declare global {
 	namespace App {
 		interface PageState {
-			swarmServiceAction?: 'edit' | 'scale' | 'rollback';
+			swarmServiceAction?: 'edit';
 		}
 
 		interface Error {

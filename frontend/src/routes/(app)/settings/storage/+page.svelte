@@ -12,6 +12,7 @@
 		'projectsDirectories',
 		'templatesDirectory',
 		'swarmStackSourcesDirectory',
+		'swarmSopsAgeRecipients',
 		'diskUsagePath',
 		'followProjectSymlinks',
 		'maxImageUploadSize',

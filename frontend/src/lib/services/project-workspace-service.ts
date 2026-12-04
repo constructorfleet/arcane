@@ -16,11 +16,16 @@ class ProjectWorkspaceService extends BaseAPIService {
 		);
 	}
 
-	async getWorkspaceFile(projectId: string, relativePath: string, environmentId: string): Promise<WorkspaceFileContent> {
+	async getWorkspaceFile(
+		projectId: string,
+		relativePath: string,
+		environmentId: string,
+		reveal = false
+	): Promise<WorkspaceFileContent> {
 		return this.handleResponse(
 			this.api.get(`/agents/${environmentId}/projects/${projectId}/workspace/file`, {
 				cache: 'no-store',
-				params: { relativePath }
+				params: { relativePath, reveal: reveal || undefined }
 			})
 		);
 	}

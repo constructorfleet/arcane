@@ -47,7 +47,48 @@ The twelve wireframes do not exhaust the application. Apply shared menu/header/t
 
 ## Source-management implementation boundary
 
-Importing a discovered stack may require desired-spec reconstruction; Docker state cannot restore comments, anchors, author inputs or secret payloads. Show a reconstruction report. Saving/importing never deploys. Review conflicting imports before explicit replacement. Sync-from is read-only input; manual sync-to targets another repository, with an explicit branch/path. Deployment is a separate manual action or GitOps-owned operation.
+Importing a discovered stack may require reconstructing Compose from Docker state. Show which author inputs and secret values need to be supplied. Import saves a reviewable source without changing the running workload. An operator can apply it explicitly and choose continuous deployment for subsequent changes.
+
+### Import layout and unresolved secrets
+
+Accept a selected Compose entry point such as `<stackname>/compose.yml` in the source repository. Resolve file-backed environment files, configs, and secrets using Compose path rules within the repository checkout. Copy those inputs into the managed SwarmCD-shaped bundle and rewrite relative references for the saved layout. Preserve logical resource keys and mount targets. External Docker resources remain external references.
+
+If a secret cannot be decrypted, preserve its encrypted source and mark it unresolved during onboarding. Allow the operator to supply the key or enter a replacement that HiveMind saves with SOPS encryption. The source remains editable while a required secret is unresolved. Deploying the stack requires all referenced file-backed inputs to be available.
+
+### Continuous deployment from managed source
+
+HiveMind owns the saved source for a managed workload. Git and filesystem storage use the same source and deployment contract. A Git import creates a managed copy. Legacy bidirectional sync is retired. Upgrades disable its schedules and local webhooks, release linked projects for local editing, and preserve records for read-only history. The saved Compose, files, and SOPS-encrypted secrets must remain usable for independent recovery.
+
+- **Save and reapply on a timer.** Each stack opts in and sets its deployment interval. Save persists a complete revision to the configured store. On each tick, HiveMind reads the latest complete saved revision and reapplies it through the existing Swarm deploy path, including when the source files are unchanged. Reuse the GitOps scheduler and job reporting. Read the managed bundle in place of cloning an import repository, and keep the timer from rewriting the source it just read. Serialize deployments per workload and skip intentionally stopped workloads.
+- **Resolve images during deployment.** Store the image resolution policy per stack. With `always`, each reapply resolves the configured tag again and Swarm rolls out a changed digest. With `changed`, resolve images whose configured reference changed or which are being deployed for the first time. Ensure registry authentication works with either policy and that supplying credentials does not override the selected resolution mode.
+- **Rotate configs and secrets.** When a file-backed payload changes, deploy its new Docker object version and update the affected service references. Compare effective payloads so re-encrypting identical bytes does not rotate the Docker object. Keep previous objects required by Docker rollback and leave pruning to an explicit operation. Keep encrypted source in the store throughout deployment.
+- **Honor Swarm health and rollout behavior.** Apply configured dependency readiness checks before deploying. Swarm owns task retries and rollback once a rollout starts. Report a failed rollout against the saved revision so the operator can correct the source.
+
+Configure continuous deployment on a stack's Source tab. The schedule is stored
+on the manager that owns the workload and restored on startup. An initial
+manual deployment starts the workload. A stopped stack skips scheduled runs.
+Reapply uses the existing Swarm deployment path and never rewrites the saved
+bundle. The **Prune unused configs and secrets** action removes generated
+versions without active, historical task, or rollback references.
+
+Use a plain directory for filesystem storage. For Git storage, point
+`swarmStackSourcesDirectory` at a dedicated Git checkout with a checked-out
+branch. A tracking branch enables fetch on deployment and commit and
+non-force push on save. For private remotes, register the remote URL and
+credentials on the manager using the checkout. The import repository is
+independent of this location.
+
+Use `x-hivemind.depends_on` in the saved Compose to list exact Swarm service
+names outside the stack, for example `depends_on: [postgres_db]`. A dependency
+needs running replicas whose containers report healthy. For a replica on a
+different node, HiveMind checks the agent registered to that exact node.
+The Compose extension is ignored during a manual Docker deployment.
+
+The manager reads recovery keys through its SOPS environment, such as
+`SOPS_AGE_KEY_FILE`. The public recipients configured for storage encrypt new
+and replacement values.
+
+Acceptance uses an isolated workload to verify that a timer tick reapplies saved source, an unchanged image digest leaves running tasks in place, a changed digest rolls out on the next tick, and changed config and secret payloads rotate their references on that same deployment path. Verify that deployment failure leaves the saved revision available for correction. Repeat against filesystem storage and Git-backed storage, and recover a saved bundle without HiveMind.
 
 ## Validation ledger
 

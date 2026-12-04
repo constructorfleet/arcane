@@ -27,12 +27,13 @@ type (
 	}
 
 	CreateProject struct {
-		EnvContent     *string                    `json:"envContent,omitempty"`
-		TagColors      map[string]ProjectTagColor `json:"tagColors,omitempty"`
-		Name           string                     `json:"name" binding:"required"`
-		ComposeContent string                     `json:"composeContent" binding:"required"`
-		Directory      string                     `json:"directory,omitempty"`
-		Tags           []string                   `json:"tags,omitempty"`
+		OverrideContent *string                    `json:"overrideContent,omitempty"`
+		EnvContent      *string                    `json:"envContent,omitempty"`
+		TagColors       map[string]ProjectTagColor `json:"tagColors,omitempty"`
+		Name            string                     `json:"name" binding:"required"`
+		ComposeContent  string                     `json:"composeContent" binding:"required"`
+		Directory       string                     `json:"directory,omitempty"`
+		Tags            []string                   `json:"tags,omitempty"`
 	}
 
 	ProjectsDirectoryStatus struct {

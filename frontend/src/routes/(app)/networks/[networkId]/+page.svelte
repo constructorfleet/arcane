@@ -9,6 +9,7 @@
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import { DetailSection, KeyValueCard, KeyValueGrid } from '#lib/components/resource-detail/index.js';
+	import RawInspect from '#lib/components/resource-detail/raw-inspect.svelte';
 	import { swarmManagerQueryOptions } from '#lib/components/swarm/swarm-environments.js';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
@@ -18,6 +19,7 @@
 		AlertIcon,
 		NetworksIcon,
 		SettingsIcon,
+		InspectIcon,
 		TagIcon,
 		type IconType,
 		ServicesIcon,
@@ -125,9 +127,11 @@
 	const urlTab = useUrlTab({
 		tabs: () => [
 			{ value: 'overview', label: m.common_overview(), icon: OverviewIcon },
+			{ value: 'inspect', label: m.common_inspect(), icon: InspectIcon },
 			{ value: 'services', label: m.services(), icon: ServicesIcon, visible: swarmScoped },
 			{ value: 'tasks', label: m.tasks(), icon: TasksIcon, visible: swarmScoped }
 		],
+		aliases: () => ({ config: 'inspect' }),
 		defaultTab: () => 'overview',
 		history: true
 	});
@@ -352,6 +356,9 @@
 				{@render keyValueSection(m.common_labels(), TagIcon, network.labels)}
 				{@render keyValueSection(m.networks_options_title(), SettingsIcon, network.options)}
 			</div>
+		</Tabs.Content>
+		<Tabs.Content value="inspect">
+			<RawInspect data={network} />
 		</Tabs.Content>
 		{#if swarmScoped}
 			{@const clusterId = network.clusterId ?? ''}

@@ -115,16 +115,18 @@ type (
 	}
 
 	CreateProjectOptions struct {
-		EnvContent     *string
-		Uploads        map[int][]byte
-		TagColors      map[string]types.ProjectTagColor
-		Actor          types.Actor
-		Manifest       types.CreateProjectWorkspaceManifest
-		Name           string
-		ComposeContent string
-		Directory      string
-		Tags           []string
-		ExactName      bool
+		OverrideContent   *string
+		EnvContent        *string
+		Uploads           map[int][]byte
+		ExecutableUploads map[int]bool
+		TagColors         map[string]types.ProjectTagColor
+		Actor             types.Actor
+		Manifest          types.CreateProjectWorkspaceManifest
+		Name              string
+		ComposeContent    string
+		Directory         string
+		Tags              []string
+		ExactName         bool
 	}
 
 	GitOpsProjectRequest struct {
@@ -1197,7 +1199,7 @@ func (s *ProjectService) updateProjectServices(ctx context.Context, projectID st
 	}
 	previousStatus := proj.Status
 
-	prepare := deployment.PrepareProjectBindDirectories(proj.Path)
+	prepare := deployment.PrepareProjectDeployment(proj.Path)
 	compProj, err := s.loadComposeProjectForProject(ctx, proj, prepare, options.Services...)
 	if err != nil {
 		return fmt.Errorf("failed to load compose project: %w", err)
@@ -1386,7 +1388,7 @@ func (s *ProjectService) deployProject(ctx context.Context, projectID string, us
 			return s.lifecycleService.runPreDeploy(ctx, projectFromDb, user)
 		},
 		Load: func(ctx context.Context) (*composetypes.Project, error) {
-			model, loadComposeProjectForProjectErr := s.loadComposeProjectForProject(ctx, projectFromDb, deployment.PrepareProjectBindDirectories(projectFromDb.Path))
+			model, loadComposeProjectForProjectErr := s.loadComposeProjectForProject(ctx, projectFromDb, deployment.PrepareProjectDeployment(projectFromDb.Path))
 			if loadComposeProjectForProjectErr == nil {
 				closeSuppression = s.eventService.BeginComposeSuppressionWindow(model.Name)
 			}
@@ -1524,6 +1526,9 @@ func (s *ProjectService) CreateProject(ctx context.Context, opts CreateProjectOp
 	undo := func() error { return acfs.Root{Path: projectsDirectory}.RemoveAll(cleanupCtx, projectLogical) }
 	if reused {
 		targets := []string{projects.DefaultComposeFileName, projects.EffectiveEnvFileName}
+		if opts.OverrideContent != nil {
+			targets = append(targets, projects.DefaultComposeOverrideFileName)
+		}
 		for _, change := range opts.Manifest.FileChanges {
 			targets = append(targets, workspace.ChangeTargetPaths(change)...)
 		}
@@ -1564,11 +1569,19 @@ func (s *ProjectService) CreateProject(ctx context.Context, opts CreateProjectOp
 		return cause
 	}
 
-	if applyProjectWorkspaceChangesErr := workspacepkg.Apply(ctx, projectPath, opts.Manifest.FileChanges, opts.Uploads, workspacepkg.Options{
+	uploads, err := s.protectProjectUploads(ctx, acfs.Root{Path: projectPath}, opts.Manifest.FileChanges, opts.Uploads)
+	if err != nil {
+		return nil, rollback(err)
+	}
+	if applyProjectWorkspaceChangesErr := workspacepkg.Apply(ctx, projectPath, opts.Manifest.FileChanges, uploads, workspacepkg.Options{
 		ProtectedFiles:   projects.ProtectedProjectFilePaths(projects.DefaultComposeFileName),
 		MaxFileSizeBytes: workspacepkg.MaxFileSizeBytes(s.settingsService.GetIntSetting(ctx, "projectWorkspaceMaxFileSizeMb")),
 	}); applyProjectWorkspaceChangesErr != nil {
 		return nil, rollback(workspace.WrapProjectWorkspaceError(applyProjectWorkspaceChangesErr))
+	}
+
+	if writeErr := writeExecutableProjectUploads(ctx, projectsDirectory, projectPath, opts, uploads); writeErr != nil {
+		return nil, rollback(writeErr)
 	}
 
 	// GitOps creates tolerate unset ${VAR} references like git sync updates; interactive creates stay strict.
@@ -1577,6 +1590,7 @@ func (s *ProjectService) CreateProject(ctx context.Context, opts CreateProjectOp
 		ProjectPath:       projectPath,
 		ProjectName:       name,
 		ComposeContent:    opts.ComposeContent,
+		OverrideContent:   opts.OverrideContent,
 		EnvContent:        envContent,
 		Lenient:           opts.ExactName,
 	}); validateComposeContentForUpdateErr != nil {
@@ -1590,6 +1604,11 @@ func (s *ProjectService) CreateProject(ctx context.Context, opts CreateProjectOp
 		Content:            opts.ComposeContent,
 	}, envContent); writeProjectFilesErr != nil {
 		return nil, rollback(fmt.Errorf("failed to save project files: %w", writeProjectFilesErr))
+	}
+	if opts.OverrideContent != nil {
+		if writeErr := projects.WriteComposeOverrideFile(ctx, projectsDirectory, projectPath, opts.OverrideContent, projects.DefaultComposeOverrideFileName); writeErr != nil {
+			return nil, rollback(fmt.Errorf("failed to save project override: %w", writeErr))
+		}
 	}
 	composeMeta, err := projects.ParseArcaneComposeMetadata(
 		ctx,
@@ -2619,6 +2638,40 @@ func (s *ProjectService) CountProjectsWithPendingUpdates(ctx context.Context, al
 	return count + s.listing.CountDiscoveredUpdates(ctx, visibleContainers, known, IconCatalogForContext(ctx))
 }
 
+// AdoptedContainerSources resolves persisted Compose ownership for exact container IDs.
+func (s *ProjectService) AdoptedContainerSources(ctx context.Context, containerIDs []string) (map[string]*types.ContainerAdoptedSource, error) {
+	sources := make(map[string]*types.ContainerAdoptedSource)
+	if len(containerIDs) == 0 {
+		return sources, nil
+	}
+	requested := make(map[string]bool, len(containerIDs))
+	for _, id := range containerIDs {
+		requested[id] = true
+	}
+
+	var candidates []Project
+	if err := s.db.WithContext(ctx).Select("id", "name", "path", "gitops_managed_by").Find(&candidates).Error; err != nil {
+		return nil, err
+	}
+	env := s.newProjectMetadataEnv(ctx, candidates)
+	for _, candidate := range candidates {
+		for key, id := range s.ProjectMetadata(ctx, candidate, env).AdoptedContainers {
+			if !requested[id] {
+				continue
+			}
+			if _, exists := sources[id]; exists {
+				// An ambiguous source must never route an edit to one arbitrary owner.
+				sources[id] = nil
+				continue
+			}
+			sources[id] = &types.ContainerAdoptedSource{
+				ProjectID: candidate.ID, ProjectName: candidate.Name, ServiceName: key,
+			}
+		}
+	}
+	return sources, nil
+}
+
 // ProjectMetadata is cached until a merged compose or env file changes; a nil env resolves inputs here.
 func (s *ProjectService) ProjectMetadata(ctx context.Context, p Project, env *projectMetadataEnv) projects.ArcaneComposeMetadata {
 	empty := projects.ArcaneComposeMetadata{ServiceIconSets: map[string]projects.IconSet{}}
@@ -3588,13 +3641,17 @@ func (s *ProjectService) GetProjectWorkspace(ctx context.Context, projectID, fol
 	return s.workspace.Read(ctx, proj.Path, s.workspaceComposeFileName(ctx, proj), folderPath, kit.Ternary(ownedErr == nil, ownedPaths, nil))
 }
 
-func (s *ProjectService) GetProjectWorkspaceFile(ctx context.Context, projectID, relativePath string) (*types.WorkspaceFileContent, error) {
+func (s *ProjectService) GetProjectWorkspaceFile(ctx context.Context, projectID, relativePath string, reveal bool) (*types.WorkspaceFileContent, error) {
 	proj, err := s.GetProjectFromDatabaseByID(ctx, projectID)
 	if err != nil {
 		return nil, err
 	}
 	ownedPaths, ownedErr := s.gitOpsOwnedWorkspacePaths(ctx, proj)
-	return s.workspace.File(ctx, proj.Path, s.workspaceComposeFileName(ctx, proj), relativePath, kit.Ternary(ownedErr == nil, ownedPaths, nil))
+	file, err := s.workspace.File(ctx, proj.Path, s.workspaceComposeFileName(ctx, proj), relativePath, kit.Ternary(ownedErr == nil, ownedPaths, nil))
+	if err != nil {
+		return nil, err
+	}
+	return file, projectWorkspaceProtectedView(file, reveal)
 }
 
 func (s *ProjectService) DownloadProjectWorkspaceFile(ctx context.Context, projectID, relativePath string) (io.ReadCloser, int64, string, error) {
@@ -3645,6 +3702,10 @@ func (s *ProjectService) UpdateProjectWorkspace(
 		return ensureProjectEnvReadableErr
 	}
 	projectRoot, err := s.ProjectRootDirectory(ctx, proj.Path)
+	if err != nil {
+		return err
+	}
+	uploads, err = s.protectProjectUploads(ctx, acfs.Root{Path: proj.Path}, manifest.FileChanges, uploads)
 	if err != nil {
 		return err
 	}

@@ -904,6 +904,29 @@ func TestMigration116_AddsLdapUserColumns(t *testing.T) {
 	assert.Zero(t, schemaObjects())
 }
 
+func TestMigration117_TypesComposeTemplatesAndPreservesExistingRows(t *testing.T) {
+	ctx := t.Context()
+	rawDB, _ := newSQLiteSQLDB(t, t.TempDir(), "arcane-template-kinds.db")
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 116))
+	_, err := rawDB.ExecContext(ctx, `INSERT INTO compose_templates (id, name, content) VALUES ('legacy', 'Existing template', 'services: {}')`)
+	require.NoError(t, err)
+
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 117))
+	var kind string
+	require.NoError(t, rawDB.QueryRowContext(ctx, "SELECT kind FROM compose_templates WHERE id = 'legacy'").Scan(&kind))
+	assert.Equal(t, "compose", kind)
+	_, err = rawDB.ExecContext(ctx, `UPDATE compose_templates SET kind = 'stack', bundle = '{"composePath":"compose/compose.yaml"}' WHERE id = 'legacy'`)
+	require.NoError(t, err)
+
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{AllowDowngrade: true}, 116))
+	var content string
+	require.NoError(t, rawDB.QueryRowContext(ctx, "SELECT content FROM compose_templates WHERE id = 'legacy'").Scan(&content))
+	assert.Equal(t, "services: {}", content)
+	var columns int
+	require.NoError(t, rawDB.QueryRowContext(ctx, "SELECT COUNT(*) FROM pragma_table_info('compose_templates') WHERE name IN ('kind', 'bundle')").Scan(&columns))
+	assert.Zero(t, columns)
+}
+
 func TestMigrateDatabase_BlocksFutureGooseVersionWithoutFlag(t *testing.T) {
 	ctx := t.Context()
 	rawDB, dsn := newSQLiteSQLDB(t, t.TempDir(), "arcane-future.db")
@@ -1302,4 +1325,44 @@ func TestConfigureSQLiteConnectionPool_AgentMode(t *testing.T) {
 	sqlDBNormal, err := dbNormal.DB.DB()
 	require.NoError(t, err)
 	assert.Equal(t, sqliteWriteConns, sqlDBNormal.Stats().MaxOpenConnections)
+}
+
+func TestMigration118_RetiresOnlyBidirectionalSyncs(t *testing.T) {
+	ctx := t.Context()
+	rawDB, _ := newSQLiteSQLDB(t, t.TempDir(), "retire-gitops.db")
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 117))
+	_, err := rawDB.ExecContext(ctx, `
+INSERT INTO environments (id, api_url) VALUES ('local', 'http://localhost');
+INSERT INTO git_repositories (id, name, url, auth_type) VALUES ('repo', 'Fixture', 'https://example.invalid/repo', 'none');
+INSERT INTO projects (id, name, path, status, gitops_managed_by) VALUES
+ ('two-project', 'Two-way project', '/two', 'running', 'two'),
+ ('one-project', 'Pull project', '/one', 'running', 'one');
+INSERT INTO gitops_syncs (id, name, environment_id, repository_id, project_id, branch, compose_path, project_name, mode, auto_sync, backup_on_save) VALUES
+ ('two', 'Two-way sync', 'local', 'repo', 'two-project', 'main', 'compose.yml', 'two', 'bidirectional', true, true),
+ ('one', 'Pull sync', 'local', 'repo', 'one-project', 'main', 'compose.yml', 'one', 'deploy', true, true),
+ ('backup', 'Backup sync', 'local', 'repo', 'one-project', 'main', 'compose.yml', 'one', 'backup', true, true);
+INSERT INTO webhooks (id, name, token_hash, token_prefix, target_type, target_id, environment_id, enabled) VALUES
+ ('hook-two', 'Two-way hook', 'hash-two', '', 'gitops', 'two', 'local', true),
+ ('hook-one', 'Pull hook', 'hash-one', '', 'gitops', 'one', 'local', true);
+`)
+	require.NoError(t, err)
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 118))
+
+	var projectID, projectStatus, pullOwner string
+	var autoSync, backupOnSave, webhookEnabled bool
+	require.NoError(t, rawDB.QueryRowContext(ctx, "SELECT project_id, auto_sync, backup_on_save FROM gitops_syncs WHERE id = 'two'").Scan(&projectID, &autoSync, &backupOnSave))
+	assert.Equal(t, "two-project", projectID)
+	assert.False(t, autoSync)
+	assert.False(t, backupOnSave)
+	require.NoError(t, rawDB.QueryRowContext(ctx, "SELECT status FROM projects WHERE id = 'two-project' AND gitops_managed_by IS NULL").Scan(&projectStatus))
+	assert.Equal(t, "running", projectStatus)
+	require.NoError(t, rawDB.QueryRowContext(ctx, "SELECT gitops_managed_by FROM projects WHERE id = 'one-project'").Scan(&pullOwner))
+	assert.Equal(t, "one", pullOwner)
+	require.NoError(t, rawDB.QueryRowContext(ctx, "SELECT auto_sync, backup_on_save FROM gitops_syncs WHERE id = 'backup'").Scan(&autoSync, &backupOnSave))
+	assert.True(t, autoSync)
+	assert.True(t, backupOnSave)
+	require.NoError(t, rawDB.QueryRowContext(ctx, "SELECT enabled FROM webhooks WHERE id = 'hook-two'").Scan(&webhookEnabled))
+	assert.False(t, webhookEnabled)
+	require.NoError(t, rawDB.QueryRowContext(ctx, "SELECT enabled FROM webhooks WHERE id = 'hook-one'").Scan(&webhookEnabled))
+	assert.True(t, webhookEnabled)
 }

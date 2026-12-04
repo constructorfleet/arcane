@@ -91,8 +91,8 @@
 			aria-errormessage={error ? `${uid}-error` : ariaErrormessage}
 			{id}
 		>
-			<span class="flex items-center gap-2">
-				{selected?.label ?? placeholder}
+			<span class="flex min-w-0 items-center gap-2">
+				<span class="truncate" title={selected?.label}>{selected?.label ?? placeholder}</span>
 				{#if selected?.badge}
 					<Badge variant="purple" size="xs" class="relative -top-px">{selected.badge}</Badge>
 				{/if}

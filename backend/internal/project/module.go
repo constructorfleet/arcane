@@ -43,6 +43,11 @@ func RegisterProjects(api huma.API, projectService *ProjectService, activityServ
 		activityService: activityService,
 		appCtx:          appCtx.Context(),
 	}
+	adopt := handlerutil.Operation("adoptComposeContainerSource", http.MethodPost, "/agents/{id}/projects/adopt-compose",
+		"Adopt the source of a running Compose workload", "Copy the original Compose directory referenced by an existing container", "Projects")
+	adopt.Metadata = map[string]any{authz.MetaRequireGlobalAdmin: true}
+	handlerutil.RegisterSecured(api, adopt, authz.PermProjectsCreate, h.AdoptComposeContainer)
+
 	middleware.RegisterWithPermission(api, huma.Operation{
 		OperationID: "get-project-workspace",
 		Method:      http.MethodGet,

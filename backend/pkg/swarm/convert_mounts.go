@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 
@@ -15,8 +16,6 @@ import (
 	"github.com/moby/moby/api/types/swarm"
 
 	"kit.getarcane.app/acfs"
-
-	"getarcane.dev/arcane/v3/pkg/projects"
 )
 
 type (
@@ -196,7 +195,7 @@ func convertServiceConfigRefs(configs []composegotypes.ServiceConfigObjConfig, c
 func resolveFileObjectContent(
 	ctx context.Context,
 	fileConfig composegotypes.FileObjectConfig,
-	workingDir string,
+	workingDir, bundleRoot string,
 	environment composegotypes.Mapping,
 ) ([]byte, error) {
 	if fileConfig.Content != "" {
@@ -210,11 +209,21 @@ func resolveFileObjectContent(
 		return []byte(value), nil
 	}
 	if fileConfig.File != "" {
-		path, err := projects.ResolvePathWithinDir(workingDir, fileConfig.File)
+		root := cmp.Or(bundleRoot, workingDir)
+		filename := fileConfig.File
+		if !filepath.IsAbs(filename) {
+			filename = filepath.Join(workingDir, filename)
+		}
+		bundle := acfs.Root{Path: root}
+		logicalPath, err := bundle.LogicalPath(filename)
 		if err != nil {
 			return nil, err
 		}
-		return acfs.Host{}.ReadFile(ctx, path)
+		data, err := bundle.ReadFile(ctx, logicalPath)
+		if err != nil {
+			return nil, err
+		}
+		return DecryptSourceFile(data, filename)
 	}
 	return nil, errors.New("config or secret content is required")
 }

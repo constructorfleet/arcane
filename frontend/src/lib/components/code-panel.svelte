@@ -1,5 +1,8 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
+
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
+	import type { ComposeResourceScope } from '#lib/components/code-editor/analysis/types.js';
 	import type {
 		CodeLanguage,
 		CodeValidationMode,
@@ -11,6 +14,7 @@
 	import { IsMobile } from '#lib/hooks/is-mobile.svelte.js';
 	import { AlertIcon, CodeIcon, FileTextIcon, SearchIcon, ArrowsUpDownIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
+	import userStore from '#lib/stores/user-store.svelte.js';
 
 	let {
 		title,
@@ -19,6 +23,8 @@
 		validationMode,
 		value = $bindable(''),
 		error,
+		composeService,
+		composeResource,
 		autoHeight = false,
 		readOnly = false,
 		hasErrors = $bindable(false),
@@ -50,6 +56,8 @@
 		validationMode?: CodeValidationMode;
 		value?: string;
 		error?: string;
+		composeService?: string;
+		composeResource?: ComposeResourceScope;
 		autoHeight?: boolean;
 		readOnly?: boolean;
 		hasErrors?: boolean;
@@ -69,6 +77,16 @@
 	// Physical viewport only: auto height is about screen space, not the layout preference.
 	const isMobile = new IsMobile({ honorLayoutMode: false });
 	const effectiveAutoHeight = $derived(autoHeight || isMobile.current);
+	const hasComposeForm = $derived(language === 'yaml' && validationMode === 'compose');
+	const startInComposeForm = untrack(() => !readOnly && userStore.current?.preferences?.defaultComposeEditorView === 'form');
+	let showComposeForm = $state(startInComposeForm);
+	let hasOpenedComposeForm = $state(startInComposeForm);
+
+	function switchComposeView() {
+		showComposeForm = !showComposeForm;
+		hasOpenedComposeForm ||= showComposeForm;
+	}
+
 	const editUrl = $derived(readOnly && !(enableDiff && diffOpen) && gitEditUrl ? gitEditUrl : null);
 
 	// CodeMirror's gutters, search panel and tooltips share this wrapper.
@@ -91,9 +109,35 @@
 </script>
 
 {#snippet editorBody()}
+	{#if hasComposeForm}
+		<div class="flex shrink-0 justify-end border-b border-border px-3 py-2">
+			<ArcaneButton
+				action="base"
+				tone="outline"
+				type="button"
+				size="sm"
+				customLabel={showComposeForm ? m.compose_form_yaml_view() : m.compose_form_view()}
+				onclick={switchComposeView}
+			/>
+		</div>
+		{#if hasOpenedComposeForm}
+			<div class="flex min-h-0 flex-1 flex-col" class:hidden={!showComposeForm}>
+				{#await import('#lib/components/compose/compose-schema-form.svelte') then { default: ComposeSchemaForm }}
+					<ComposeSchemaForm
+						bind:value
+						{readOnly}
+						initialService={composeService}
+						resource={composeResource}
+						target={editorContext?.composeTarget}
+					/>
+				{/await}
+			</div>
+		{/if}
+	{/if}
 	<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 	<div
 		class="{effectiveAutoHeight ? '' : 'relative flex-1'} min-h-0 w-full min-w-0 {editUrl ? 'cursor-pointer' : ''}"
+		class:hidden={hasComposeForm && showComposeForm}
 		role={editUrl ? 'link' : undefined}
 		tabindex={editUrl ? 0 : undefined}
 		title={editUrl ? m.git_edit_file_in_repository() : undefined}

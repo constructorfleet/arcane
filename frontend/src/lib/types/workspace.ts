@@ -29,6 +29,7 @@ export interface WorkspaceFileContent {
 	mimeType: string;
 	content?: string;
 	previewData?: string;
+	protected?: boolean;
 	editable: boolean;
 	readOnlyReason?: WorkspaceReadOnlyReason;
 }

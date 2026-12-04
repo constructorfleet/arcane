@@ -324,6 +324,22 @@ test('actual Templates browse keeps categories bounded and registry filtering in
 	);
 	await page.keyboard.press('Escape');
 	if (isMobile) await page.getByRole('button', { name: 'Filter', exact: true }).click();
+	await page.getByTestId('facet-template type-trigger').filter({ visible: true }).click();
+	await page.getByTestId('facet-template type-option-service').click();
+	await expect
+		.poll(() =>
+			api.requests.some(
+				(request) => request.path === '/templates' && request.search['kind'] === 'service'
+			)
+		)
+		.toBeTruthy();
+	await page.keyboard.press('Escape');
+	if (
+		isMobile &&
+		!(await page.getByTestId('facet-registry-trigger').filter({ visible: true }).count())
+	) {
+		await page.getByRole('button', { name: 'Filter', exact: true }).click();
+	}
 	await page.getByTestId('facet-registry-trigger').filter({ visible: true }).click();
 	await page.getByTestId('facet-registry-option-registry-contract').click();
 	await expect
@@ -413,3 +429,58 @@ for (const [resource, name, glyph] of [
 		await expectIdentityRows(page, { names: [name], glyph, linked: true });
 	});
 }
+
+test('a saved Compose workload has one clear deploy action in its editor', async ({ page }) => {
+	const api = await installResourcePageAPI(page, { responses: responses() });
+	const operations: string[] = [];
+	let failSave = true;
+	await page.route('**/api/agents/manager-a/projects/project-contract', async (route) => {
+		if (route.request().method() !== 'PATCH') return route.fallback();
+		operations.push('save');
+		return failSave
+			? route.fulfill({ status: 409, json: { detail: 'Workload save conflict' } })
+			: route.fulfill({
+					json: { success: true, data: { ...contractProject, ...route.request().postDataJSON() } }
+				});
+	});
+	await page.route(
+		'**/api/agents/manager-a/projects/project-contract/deploy?action=up',
+		(route) => {
+			operations.push('deploy');
+			return route.fulfill({ contentType: 'application/x-ndjson', body: '{"done":true}\n' });
+		}
+	);
+	await page.goto('/projects/project-contract?env=manager-a&tab=compose');
+	const deploy = page.getByRole('button', { name: 'Deploy saved source', exact: true });
+	await expect(deploy).toBeEnabled();
+	for (const name of ['Up', 'Redeploy', 'More actions']) {
+		await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0);
+	}
+	await expect(page.getByText('All changes saved', { exact: true })).toBeVisible();
+	await deploy.click();
+	await expect.poll(() => operations).toEqual(['deploy']);
+
+	await page
+		.locator('.cm-content[contenteditable="true"]:visible')
+		.first()
+		.fill('services:\n  web:\n    image: nginx:alpine\n');
+	const saveAndDeploy = page
+		.locator('button[data-action=deploy]')
+		.and(page.getByRole('button', { name: 'Save & Deploy', exact: true }));
+	await saveAndDeploy.click();
+	await page
+		.getByRole('dialog')
+		.getByRole('button', { name: 'Save & Deploy', exact: true })
+		.click();
+	await expect(page.getByText('Workload save conflict')).toBeVisible();
+	expect(operations).toEqual(['deploy', 'save']);
+
+	failSave = false;
+	await saveAndDeploy.click();
+	await page
+		.getByRole('dialog')
+		.getByRole('button', { name: 'Save & Deploy', exact: true })
+		.click();
+	await expect.poll(() => operations).toEqual(['deploy', 'save', 'save', 'deploy']);
+	expect(api.mutations).toEqual([]);
+});

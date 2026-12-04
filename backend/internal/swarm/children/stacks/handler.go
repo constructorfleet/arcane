@@ -2,10 +2,13 @@ package stacks
 
 import (
 	"context"
+	"strings"
 
 	"github.com/containerd/errdefs"
 	"github.com/danielgtaylor/huma/v2"
 
+	"getarcane.dev/arcane/v3/internal/middleware"
+	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/types/v3"
@@ -32,25 +35,57 @@ type (
 		Body          types.SwarmStackDeployRequest
 	}
 
+	ContinuousDeploymentInput struct {
+		GetSwarmStackInput
+		Body types.SwarmStackContinuousDeployment
+	}
+
 	GetSwarmStackInput struct {
 		EnvironmentID string `path:"id" doc:"Environment ID"`
 		Name          string `path:"name" doc:"Stack name"`
 	}
 
+	GetObservedStackInput struct {
+		GetSwarmStackInput
+		ServiceID     string `query:"serviceId" doc:"ID of a standalone Swarm service to onboard"`
+		AdoptConfigs  bool   `query:"adoptConfigs" doc:"Include stack-owned config files for onboarding"`
+		ServiceSource bool   `query:"serviceSource" doc:"Target an independent Swarm service source"`
+	}
+
 	GetSwarmStackSourceInput struct {
 		EnvironmentID string `path:"id" doc:"Environment ID"`
 		Name          string `path:"name" doc:"Stack name"`
+		ServiceSource bool   `query:"serviceSource" doc:"Target an independent Swarm service source"`
+	}
+
+	GetSwarmStackSourceSecretInput struct {
+		File string `query:"file" required:"true" maxLength:"512" doc:"Path to a saved stack file under secrets/"`
+		GetSwarmStackSourceInput
+	}
+
+	SwarmStackSourceSecretOutput struct {
+		CacheControl string `header:"Cache-Control"`
+		Body         types.ApiResponse[types.SwarmSyncFile]
+	}
+
+	CreateSwarmStackSourceInput struct {
+		EnvironmentID string `path:"id" doc:"Environment ID"`
+		Name          string `path:"name" doc:"Stack name"`
+		Body          types.SwarmStackSource
+		ServiceSource bool `query:"serviceSource" doc:"Target an independent Swarm service source"`
 	}
 
 	UpdateSwarmStackSourceInput struct {
 		EnvironmentID string `path:"id" doc:"Environment ID"`
 		Name          string `path:"name" doc:"Stack name"`
 		types.Update[types.SwarmStackSource]
+		ServiceSource bool `query:"serviceSource" doc:"Target an independent Swarm service source"`
 	}
 
 	DeleteSwarmStackInput struct {
 		EnvironmentID string `path:"id" doc:"Environment ID"`
 		Name          string `path:"name" doc:"Stack name"`
+		ServiceSource bool   `query:"serviceSource" doc:"Target an independent Swarm service source"`
 	}
 
 	ListSwarmStackServicesInput struct {
@@ -127,7 +162,52 @@ func (h *Handler) GetStack(ctx context.Context, input *GetSwarmStackInput) (*han
 	return &handlerutil.Out[types.SwarmStackInspect]{Body: types.ApiResponse[types.SwarmStackInspect]{Success: true, Data: *stack}}, nil
 }
 
+func (h *Handler) ListIndependentSources(ctx context.Context, input *struct {
+	EnvironmentID string `path:"id"`
+},
+) (*handlerutil.Out[[]string], error) {
+	permissions, _ := middleware.PermissionsFromContext(ctx)
+	if !permissions.Allows(authz.PermSwarmStacksRead, input.EnvironmentID) {
+		return nil, huma.Error403Forbidden("permission denied: " + authz.PermSwarmStacksRead)
+	}
+	names, err := h.service.ListIndependentSources(ctx, input.EnvironmentID)
+	if err != nil {
+		return nil, h.mapError(err, "Failed to list saved service sources")
+	}
+	return &handlerutil.Out[[]string]{Body: types.ApiResponse[[]string]{Success: true, Data: names}}, nil
+}
+
+func (h *Handler) GetObservedCompose(ctx context.Context, input *GetObservedStackInput) (*handlerutil.Out[types.SwarmObservedCompose], error) {
+	if input.ServiceSource {
+		ctx = IndependentServiceSource(ctx, true)
+	}
+	permissions, _ := middleware.PermissionsFromContext(ctx)
+	if !permissions.Allows(authz.PermSwarmServicesRead, input.EnvironmentID) {
+		return nil, huma.Error403Forbidden("permission denied: " + authz.PermSwarmServicesRead)
+	}
+	if input.AdoptConfigs && !permissions.Allows(authz.PermSwarmConfigsRead, input.EnvironmentID) {
+		return nil, huma.Error403Forbidden("permission denied: " + authz.PermSwarmConfigsRead)
+	}
+	observed, err := h.service.ObservedCompose(ctx, observedComposeOptions{
+		StackName: input.Name, ServiceID: input.ServiceID, AdoptConfigs: input.AdoptConfigs,
+	})
+	if err != nil {
+		if errdefs.IsNotFound(err) {
+			return nil, huma.Error404NotFound("No running Swarm stack found")
+		}
+		return nil, h.mapError(err, "Failed to read observed Compose")
+	}
+	return &handlerutil.Out[types.SwarmObservedCompose]{Body: types.ApiResponse[types.SwarmObservedCompose]{Success: true, Data: *observed}}, nil
+}
+
 func (h *Handler) GetStackSource(ctx context.Context, input *GetSwarmStackSourceInput) (*handlerutil.Out[types.SwarmStackSource], error) {
+	if input.ServiceSource {
+		permissions, _ := middleware.PermissionsFromContext(ctx)
+		if !permissions.Allows(authz.PermSwarmServicesRead, input.EnvironmentID) {
+			return nil, huma.Error403Forbidden("permission denied: " + authz.PermSwarmServicesRead)
+		}
+		ctx = IndependentServiceSource(ctx, true)
+	}
 	source, err := h.service.GetStackSource(ctx, input.EnvironmentID, input.Name)
 	if err != nil {
 		if errdefs.IsNotFound(err) {
@@ -139,7 +219,66 @@ func (h *Handler) GetStackSource(ctx context.Context, input *GetSwarmStackSource
 	return &handlerutil.Out[types.SwarmStackSource]{Body: types.ApiResponse[types.SwarmStackSource]{Success: true, Data: *source}}, nil
 }
 
+func (h *Handler) GetStackSourceSecret(ctx context.Context, input *GetSwarmStackSourceSecretInput) (*SwarmStackSourceSecretOutput, error) {
+	if input.ServiceSource {
+		permissions, _ := middleware.PermissionsFromContext(ctx)
+		if !permissions.Allows(authz.PermSwarmServicesRead, input.EnvironmentID) {
+			return nil, huma.Error403Forbidden("permission denied: " + authz.PermSwarmServicesRead)
+		}
+		ctx = IndependentServiceSource(ctx, true)
+	}
+	permissions, _ := middleware.PermissionsFromContext(ctx)
+	permission := authz.PermSwarmSecretsRead
+	if strings.HasPrefix(input.File, "files/") {
+		permission = authz.PermSwarmConfigsRead
+	}
+	if !permissions.Allows(permission, input.EnvironmentID) {
+		return nil, huma.Error403Forbidden("permission denied: " + permission)
+	}
+	file, err := h.service.ReadStackSourceSecret(ctx, input.EnvironmentID, input.Name, input.File)
+	if errdefs.IsNotFound(err) {
+		return nil, huma.Error404NotFound("Protected stack file not found")
+	}
+	if err != nil {
+		return nil, h.mapError(err, "Failed to reveal stack file")
+	}
+	return &SwarmStackSourceSecretOutput{
+		CacheControl: "no-store",
+		Body:         types.ApiResponse[types.SwarmSyncFile]{Success: true, Data: *file},
+	}, nil
+}
+
+func (h *Handler) CreateStackSource(ctx context.Context, input *CreateSwarmStackSourceInput) (*handlerutil.Out[types.SwarmStackSource], error) {
+	if input.ServiceSource {
+		permissions, _ := middleware.PermissionsFromContext(ctx)
+		if !permissions.Allows(authz.PermSwarmServicesCreate, input.EnvironmentID) {
+			return nil, huma.Error403Forbidden("permission denied: " + authz.PermSwarmServicesCreate)
+		}
+		ctx = IndependentServiceSource(ctx, true)
+	}
+	if strings.TrimSpace(input.Body.ComposeContent) == "" {
+		return nil, huma.Error400BadRequest("Stack compose source is required")
+	}
+	source, err := h.service.CreateStackSource(ctx, input.EnvironmentID, input.Name, input.Body)
+	if err != nil {
+		if errdefs.IsAlreadyExists(err) {
+			return nil, huma.Error409Conflict("Swarm stack source already exists")
+		}
+		return nil, h.mapError(err, "Failed to save swarm stack source")
+	}
+
+	h.audit(ctx, input.EnvironmentID, "stack.source.create", "swarm_stack", source.Name, source.Name, map[string]any{"stack": source.Name})
+	return &handlerutil.Out[types.SwarmStackSource]{Body: types.ApiResponse[types.SwarmStackSource]{Success: true, Data: *source}}, nil
+}
+
 func (h *Handler) UpdateStackSource(ctx context.Context, input *UpdateSwarmStackSourceInput) (*handlerutil.Out[types.SwarmStackSource], error) {
+	if input.ServiceSource {
+		permissions, _ := middleware.PermissionsFromContext(ctx)
+		if !permissions.Allows(authz.PermSwarmServicesUpdate, input.EnvironmentID) {
+			return nil, huma.Error403Forbidden("permission denied: " + authz.PermSwarmServicesUpdate)
+		}
+		ctx = IndependentServiceSource(ctx, true)
+	}
 	submitted, err := input.SubmittedFields()
 	if err != nil {
 		return nil, huma.Error400BadRequest("invalid request body")
@@ -159,6 +298,13 @@ func (h *Handler) UpdateStackSource(ctx context.Context, input *UpdateSwarmStack
 }
 
 func (h *Handler) DeleteStack(ctx context.Context, input *DeleteSwarmStackInput) (*handlerutil.Out[types.MessageResponse], error) {
+	if input.ServiceSource {
+		permissions, _ := middleware.PermissionsFromContext(ctx)
+		if !permissions.Allows(authz.PermSwarmServicesDelete, input.EnvironmentID) {
+			return nil, huma.Error403Forbidden("permission denied: " + authz.PermSwarmServicesDelete)
+		}
+		ctx = IndependentServiceSource(ctx, true)
+	}
 	if err := h.service.RemoveStack(ctx, input.EnvironmentID, input.Name); err != nil {
 		if errdefs.IsNotFound(err) {
 			return nil, huma.Error404NotFound("Swarm stack not found")
@@ -172,6 +318,16 @@ func (h *Handler) DeleteStack(ctx context.Context, input *DeleteSwarmStackInput)
 }
 
 func (h *Handler) UpStack(ctx context.Context, input *DeleteSwarmStackInput) (*handlerutil.Out[types.MessageResponse], error) {
+	if input.ServiceSource {
+		permissions, _ := middleware.PermissionsFromContext(ctx)
+		if !permissions.Allows(authz.PermSwarmServicesCreate, input.EnvironmentID) {
+			return nil, huma.Error403Forbidden("permission denied: " + authz.PermSwarmServicesCreate)
+		}
+		if !permissions.Allows(authz.PermSwarmServicesUpdate, input.EnvironmentID) {
+			return nil, huma.Error403Forbidden("permission denied: " + authz.PermSwarmServicesUpdate)
+		}
+		ctx = IndependentServiceSource(ctx, true)
+	}
 	if err := h.service.UpStack(ctx, input.EnvironmentID, input.Name); err != nil {
 		if errdefs.IsNotFound(err) {
 			return nil, huma.Error404NotFound("Swarm stack not found")
@@ -185,6 +341,13 @@ func (h *Handler) UpStack(ctx context.Context, input *DeleteSwarmStackInput) (*h
 }
 
 func (h *Handler) DownStack(ctx context.Context, input *DeleteSwarmStackInput) (*handlerutil.Out[types.MessageResponse], error) {
+	if input.ServiceSource {
+		permissions, _ := middleware.PermissionsFromContext(ctx)
+		if !permissions.Allows(authz.PermSwarmServicesDelete, input.EnvironmentID) {
+			return nil, huma.Error403Forbidden("permission denied: " + authz.PermSwarmServicesDelete)
+		}
+		ctx = IndependentServiceSource(ctx, true)
+	}
 	if err := h.service.DownStack(ctx, input.EnvironmentID, input.Name); err != nil {
 		if errdefs.IsNotFound(err) {
 			return nil, huma.Error404NotFound("Swarm stack not found")
@@ -230,4 +393,41 @@ func (h *Handler) RenderStackConfig(ctx context.Context, input *RenderSwarmStack
 	}
 
 	return &handlerutil.Out[types.SwarmStackRenderConfigResponse]{Body: types.ApiResponse[types.SwarmStackRenderConfigResponse]{Success: true, Data: *resp}}, nil
+}
+
+func (h *Handler) GetContinuousDeployment(ctx context.Context, input *GetSwarmStackInput) (*handlerutil.Out[types.SwarmStackContinuousDeployment], error) {
+	policy, err := h.service.ContinuousDeployment(ctx, input.EnvironmentID, input.Name)
+	if err != nil {
+		return nil, h.mapError(err, "Failed to load continuous deployment")
+	}
+	return &handlerutil.Out[types.SwarmStackContinuousDeployment]{Body: types.ApiResponse[types.SwarmStackContinuousDeployment]{
+		Success: true, Data: policy,
+	}}, nil
+}
+
+func (h *Handler) SetContinuousDeployment(ctx context.Context, input *ContinuousDeploymentInput) (*handlerutil.Out[types.SwarmStackContinuousDeployment], error) {
+	if err := h.service.SetContinuousDeployment(ctx, input.EnvironmentID, input.Name, input.Body); err != nil {
+		if errdefs.IsNotFound(err) {
+			return nil, huma.Error404NotFound("Swarm stack source not found")
+		}
+		return nil, h.mapError(err, "Failed to save continuous deployment")
+	}
+	h.audit(ctx, input.EnvironmentID, "stack.continuous-deployment.update", "swarm_stack", input.Name, input.Name, map[string]any{"enabled": input.Body.Enabled})
+	return &handlerutil.Out[types.SwarmStackContinuousDeployment]{Body: types.ApiResponse[types.SwarmStackContinuousDeployment]{
+		Success: true, Data: input.Body,
+	}}, nil
+}
+
+func (h *Handler) PruneFileVersions(ctx context.Context, input *GetSwarmStackInput) (*handlerutil.Out[types.MessageResponse], error) {
+	permissions, _ := middleware.PermissionsFromContext(ctx)
+	for _, permission := range []string{authz.PermSwarmConfigsDelete, authz.PermSwarmSecretsDelete} {
+		if !permissions.Allows(permission, input.EnvironmentID) {
+			return nil, huma.Error403Forbidden("permission denied: " + permission)
+		}
+	}
+	if err := h.service.pruneFileVersions(ctx, input.EnvironmentID, input.Name); err != nil {
+		return nil, h.mapError(err, "Failed to prune unused configs and secrets")
+	}
+	h.audit(ctx, input.EnvironmentID, "stack.file-versions.prune", "swarm_stack", input.Name, input.Name, map[string]any{})
+	return handlerutil.MessageOutput("Stack file versions pruned", ""), nil
 }

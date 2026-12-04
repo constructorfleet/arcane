@@ -171,7 +171,7 @@ func (s *TemplateService) GetAllTemplates(ctx context.Context) ([]ComposeTemplat
 	}
 
 	var templates []ComposeTemplate
-	if err := s.db.WithContext(ctx).Preload("Registry").Find(&templates).Error; err != nil {
+	if err := s.db.WithContext(ctx).Omit("bundle").Preload("Registry").Find(&templates).Error; err != nil {
 		return nil, fmt.Errorf("failed to get local templates: %w", err)
 	}
 
@@ -275,6 +275,7 @@ func (s *TemplateService) GetAllTemplatesPaginated(ctx context.Context, params p
 			},
 		},
 		FilterAccessors: []pagination.FilterAccessor[types.Template]{
+			{Key: "kind", Fn: func(item types.Template, value string) bool { return cmp.Or(item.Kind, "compose") == value }},
 			{Key: "registry", Fn: func(item types.Template, value string) bool { return kit.FromPtr(item.RegistryID) == value }},
 			{Key: "tags", Fn: func(item types.Template, value string) bool {
 				return item.Metadata != nil && slices.Contains(item.Metadata.Tags, value)
@@ -347,6 +348,10 @@ func (s *TemplateService) CreateTemplate(ctx context.Context, template *ComposeT
 	if template.ID == "" {
 		template.ID = uuid.New().String()
 	}
+	template.Kind = cmp.Or(template.Kind, "compose")
+	if err := validateTemplateBundle(template.Kind, template.Content, template.Bundle); err != nil {
+		return err
+	}
 	template.IsCustom = true
 	template.IsRemote = false
 	setTemplateIcons(template, projects.ResolveTemplateIcons(ctx, template.Content, mo.PointerToOption(template.EnvContent).OrEmpty()))
@@ -377,6 +382,8 @@ func (s *TemplateService) UpdateTemplate(ctx context.Context, id string, req typ
 		}
 
 		updates := ComposeTemplate{
+			Kind:        kit.Ternary(submitted["kind"], req.Kind, existing.Kind),
+			Bundle:      kit.Ternary(submitted["bundle"], req.Bundle, existing.Bundle),
 			Name:        kit.Ternary(submitted["name"], req.Name, existing.Name),
 			Description: kit.Ternary(submitted["description"], req.Description, existing.Description),
 			Content:     kit.Ternary(submitted["content"], req.Content, existing.Content),
@@ -389,12 +396,20 @@ func (s *TemplateService) UpdateTemplate(ctx context.Context, id string, req typ
 			return common.Classify(common.ErrValidation, errors.New("template name is required"))
 		}
 
+		updates.Kind = cmp.Or(updates.Kind, "compose")
+		if err := validateTemplateBundle(updates.Kind, updates.Content, updates.Bundle); err != nil {
+			return err
+		}
+
 		// The filesystem sync re-imports folder templates, so edits must go to the folder.
 		baseDir, folder, composePath, folderErr := s.importedTemplateFolder(ctx, &existing)
 		if folderErr != nil {
 			return folderErr
 		}
 		if composePath != "" {
+			if updates.Kind != "compose" || updates.Bundle != nil {
+				return common.Classify(common.ErrValidation, errors.New("folder template type and files are managed in its directory"))
+			}
 			trimNFC := normalization.TextOptions{Trim: true, NFC: true}
 			if updates.Name != normalization.Text(existing.Name, trimNFC) || updates.Description != normalization.Text(existing.Description, trimNFC) {
 				return common.Classify(common.ErrValidation, errors.New("the name and description of a template from the templates directory cannot be changed"))
@@ -409,6 +424,8 @@ func (s *TemplateService) UpdateTemplate(ctx context.Context, id string, req typ
 			existing.Description = updates.Description
 		}
 
+		existing.Kind = updates.Kind
+		existing.Bundle = updates.Bundle
 		existing.Content = updates.Content
 		existing.EnvContent = updates.EnvContent
 		setTemplateIcons(&existing, projects.ResolveTemplateIcons(ctx, existing.Content, mo.PointerToOption(existing.EnvContent).OrEmpty()))
@@ -1340,6 +1357,8 @@ func templateDTO(ctx context.Context, template *ComposeTemplate) (types.Template
 	if err := mapping.MapStruct(template, &out); err != nil {
 		return out, err
 	}
+	out.Kind = cmp.Or(template.Kind, "compose")
+	out.Bundle = template.Bundle
 	// Derive variants from saved Compose so existing templates need no resave or schema migration.
 	icons := projects.ResolveTemplateIcons(ctx, template.Content, kit.FromPtr(template.EnvContent))
 	metadata := types.TemplateMeta{}

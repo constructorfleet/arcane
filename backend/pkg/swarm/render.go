@@ -20,6 +20,7 @@ type (
 		OverrideContent string
 		EnvContent      string
 		WorkingDir      string
+		BundleRoot      string
 		SharedVariables []types.EnvVariable
 	}
 
@@ -58,11 +59,11 @@ func RenderStackConfig(ctx context.Context, opts StackRenderOptions) (*StackRend
 		project.Name = stackName
 	}
 
-	configMetaByKey, err := planConfigs(ctx, project, ns)
+	configMetaByKey, err := planConfigs(ctx, project, ns, opts.BundleRoot)
 	if err != nil {
 		return nil, invalidStackError(err)
 	}
-	secretMetaByKey, err := planSecrets(ctx, project, ns)
+	secretMetaByKey, err := planSecrets(ctx, project, ns, opts.BundleRoot)
 	if err != nil {
 		return nil, invalidStackError(err)
 	}

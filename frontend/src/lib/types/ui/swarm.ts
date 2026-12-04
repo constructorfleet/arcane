@@ -70,7 +70,7 @@ export type SwarmNodeWritable = 'name' | 'version' | 'labels' | 'role' | 'availa
 
 export type SwarmNodeUpdate = UpdateRequest<SwarmNode, SwarmNodeWritable>;
 
-export type SwarmStackSourceWritable = 'composeContent' | 'overrideContent' | 'envContent' | 'files';
+export type SwarmStackSourceWritable = 'composeContent' | 'composePath' | 'overrideContent' | 'envContent' | 'files';
 
 export type SwarmStackSourceUpdate = UpdateRequest<SwarmStackSource, SwarmStackSourceWritable>;
 

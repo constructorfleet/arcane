@@ -16,7 +16,13 @@ export type CodeValidationMode = 'compose' | 'env' | 'none';
 
 export type SchemaStatus = 'ready' | 'cached' | 'unavailable';
 
+export type ComposeResourceScope = {
+	kind: 'networks' | 'volumes' | 'secrets' | 'configs';
+	key: string;
+};
+
 export type EditorContext = {
+	composeTarget?: 'stack';
 	envContent?: string;
 	composeContents?: string[];
 	globalVariables?: Record<string, string>;

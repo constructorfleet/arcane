@@ -21,6 +21,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/scheduler/flow"
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
 	"getarcane.dev/arcane/v3/internal/settings"
+	"getarcane.dev/arcane/v3/internal/swarm"
 	"getarcane.dev/arcane/v3/internal/system"
 	"getarcane.dev/arcane/v3/internal/volume"
 	"getarcane.dev/types/v3"
@@ -89,6 +90,7 @@ type (
 		Volume             *volume.VolumeService
 		System             *system.SystemService
 		GitOpsSync         *gitops.GitOpsSyncService
+		Swarm              *swarm.SwarmService
 	}
 
 	settingsSubscriptionsParams struct {
@@ -140,6 +142,11 @@ func startJobScheduler(p startJobSchedulerParams) {
 				return fmt.Errorf("reconcile scheduler startup: %w", reconcileCoordinatorStartupErr)
 			}
 			p.GitOpsSync.RegisterAutoSyncJobsOnStartup(ctx)
+			if !p.Config.ControlPlane {
+				if err := p.Swarm.RegisterContinuousDeployments(ctx); err != nil {
+					return fmt.Errorf("register continuous stack deployments: %w", err)
+				}
+			}
 			p.GitOpsSync.SubscribeProjectFileChanges()
 			if !p.Config.ControlPlane {
 				if registerBusWatcherErr := p.Scheduler.RegisterBusWatcher(p.ImageUpdateWatcher, true); registerBusWatcherErr != nil {

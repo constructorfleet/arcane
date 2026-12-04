@@ -156,6 +156,46 @@ func (s *Service) Run(ctx context.Context, sourceTimeout time.Duration, sync *pr
 	return s.deliver(ctx, stageCtx, sync, actor, result, source, syncFiles)
 }
 
+// ImportStackSource saves a bundle from one Git checkout without registering a sync or applying Docker changes.
+func (s *Service) ImportStackSource(ctx context.Context, sync *projectpkg.GitOpsSync, serviceSource bool) (*types.SwarmStackSource, error) {
+	composePath := swarmCDComposePath(sync)
+	if !filepath.IsLocal(sync.ComposePath) || filepath.ToSlash(filepath.Clean(sync.ComposePath)) != sync.ComposePath ||
+		(!strings.HasSuffix(sync.ComposePath, ".yml") && !strings.HasSuffix(sync.ComposePath, ".yaml")) {
+		return nil, common.Classify(common.ErrBadRequest, errors.New("select a repository-relative Compose YAML file"))
+	}
+	auth, err := s.repoService.GetAuthConfig(ctx, sync.Repository)
+	if err != nil {
+		return nil, err
+	}
+	repoPath, err := s.repoService.Clone(ctx, sync.Repository.URL, sync.Branch, auth, 1)
+	if err != nil {
+		return nil, fmt.Errorf("clone stack source: %w", err)
+	}
+	defer s.repoService.Discard(context.WithoutCancel(ctx), repoPath)
+	if composePath == "" {
+		maxFiles, maxBytes, _ := s.limits(ctx, sync)
+		source, readErr := readFlatStackBundle(ctx, acfs.Root{Path: repoPath}, sync.ComposePath, maxFiles, maxBytes)
+		if readErr != nil {
+			return nil, common.Classify(common.ErrBadRequest, fmt.Errorf("read stack bundle: %w", readErr))
+		}
+		source.ServiceSource = serviceSource
+		return s.swarmService.CreateStackSource(ctx, sync.EnvironmentID, sync.ProjectName, source)
+	}
+	files, err := s.walkAndParseSyncDirectory(ctx, sync, repoPath)
+	if err != nil {
+		return nil, fmt.Errorf("read stack bundle: %w", err)
+	}
+	source := types.SwarmStackSource{ComposePath: composePath, ServiceSource: serviceSource}
+	for _, file := range files {
+		if file.RelativePath == composePath {
+			source.ComposeContent = string(file.Content)
+			continue
+		}
+		source.Files = append(source.Files, types.SwarmSyncFile{RelativePath: file.RelativePath, Content: file.Content})
+	}
+	return s.swarmService.CreateStackSource(ctx, sync.EnvironmentID, sync.ProjectName, source)
+}
+
 func (s *Service) Pull(ctx, stageCtx context.Context, req PullRequest) (*types.GitOpsSyncResult, error) {
 	if len(req.Files) == 0 && len(req.Removed) == 0 && !req.Sync.PendingRedeploy && req.Sync.EnvContent == nil {
 		req.Result.Success = true
@@ -270,6 +310,7 @@ func (s *Service) syncTarget(
 		request := types.SwarmStackDeployRequest{
 			Name:             sync.ProjectName,
 			ComposeContent:   source.composeContent,
+			ComposePath:      swarmCDComposePath(sync),
 			OverrideContent:  kit.FromPtr(source.overrideContent),
 			EnvContent:       kit.FromPtr(source.envContent),
 			Files:            swarmFiles,
@@ -847,12 +888,29 @@ func (s *Service) recoverProject(ctx context.Context, sync *projectpkg.GitOpsSyn
 	return &project, nil
 }
 
+func swarmCDComposePath(sync *projectpkg.GitOpsSync) string {
+	if sync.TargetType != "swarm_stack" || !sync.SyncDirectory {
+		return ""
+	}
+	composePath := filepath.ToSlash(sync.ComposePath)
+	if composePath == types.SwarmCDComposePath || strings.HasSuffix(composePath, "/"+types.SwarmCDComposePath) {
+		return types.SwarmCDComposePath
+	}
+	return ""
+}
+
 func (s *Service) walkAndParseSyncDirectory(ctx context.Context, sync *projectpkg.GitOpsSync, repoPath string) ([]projects.SyncFile, error) {
 	slog.InfoContext(ctx, "Starting directory walk", "syncId", sync.ID, "composePath", sync.ComposePath)
 
 	maxFiles, maxTotalSize, maxBinarySize := s.limits(ctx, sync)
 
-	walkResult, err := s.repoService.WalkDirectory(ctx, repoPath, sync.ComposePath, maxFiles, maxTotalSize, maxBinarySize)
+	directory := filepath.Dir(sync.ComposePath)
+	composeFileName := filepath.Base(sync.ComposePath)
+	if bundlePath := swarmCDComposePath(sync); bundlePath != "" {
+		directory = filepath.Dir(directory)
+		composeFileName = bundlePath
+	}
+	walkResult, err := s.repoService.WalkDirectoryRoot(ctx, repoPath, directory, maxFiles, maxTotalSize, maxBinarySize)
 	if err != nil {
 		return nil, fmt.Errorf("failed to walk directory: %w", err)
 	}
@@ -863,9 +921,6 @@ func (s *Service) walkAndParseSyncDirectory(ctx context.Context, sync *projectpk
 		"totalSize", walkResult.TotalSize,
 		"skippedBinaries", walkResult.SkippedBinaries)
 
-	// WalkDirectory roots the walk at filepath.Dir(sync.ComposePath), so the
-	// compose file is always emitted at the top level as filepath.Base(sync.ComposePath).
-	composeFileName := filepath.Base(sync.ComposePath)
 	composeFound := false
 
 	syncFiles := make([]projects.SyncFile, len(walkResult.Files))

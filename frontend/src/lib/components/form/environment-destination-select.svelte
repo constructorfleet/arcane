@@ -17,6 +17,8 @@
 		permission,
 		environments,
 		variant = 'toolbar',
+		label = m.swarm_node(),
+		compact = false,
 		allOption = false,
 		showSingle = false,
 		readonly = false
@@ -25,6 +27,8 @@
 		permission?: string;
 		environments?: EnvironmentRef[];
 		variant?: 'toolbar' | 'field' | 'prefix';
+		label?: string;
+		compact?: boolean;
 		allOption?: boolean;
 		showSingle?: boolean;
 		readonly?: boolean;
@@ -67,7 +71,15 @@
 
 {#if variant === 'field'}
 	{#if hasChoice || (showSingle && !readonly && permitted.length > 0)}
-		<SelectWithLabel id="destination-environment" label={m.swarm_node()} bind:value={() => currentId, pick} {options} />
+		<SelectWithLabel
+			id="destination-environment"
+			{label}
+			bind:value={() => currentId, pick}
+			{options}
+			{compact}
+			hideLabel={compact}
+			triggerSize={compact ? 'sm' : 'default'}
+		/>
 	{/if}
 {:else if hasChoice}
 	<Label for="page-environment" class="sr-only">{m.swarm_node()}</Label>

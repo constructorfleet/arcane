@@ -1553,6 +1553,9 @@ func newResourceSortService(t *testing.T, fixture *resourceStatsServer) *Contain
 	dockerService := newSettingsDockerService(t, newTestDockerClient(t, server))
 	return NewContainerService(ContainerServiceParams{
 		DockerService: dockerService,
+		ProjectService: project.NewProjectService(project.ProjectServiceParams{
+			DB: db, SettingsService: settingsService, DockerService: dockerService,
+		}),
 		ImageService: imagedomain.NewImageService(imagedomain.ImageServiceParams{
 			DB:              db,
 			DockerService:   dockerService,

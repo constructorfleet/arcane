@@ -10,6 +10,8 @@ export type IconCatalog = 'selfhst' | 'dashboard-icons';
 
 export type ProjectEditorLayout = 'auto' | 'classic' | 'tree';
 
+export type ComposeEditorView = 'yaml' | 'form';
+
 export type EnvironmentLabelStyle = 'name' | 'dot';
 
 export type EditorTabWidth = 2 | 4 | 8;
@@ -100,6 +102,7 @@ export type UserPreferences = {
 	mobileNavigationShowLabels?: boolean;
 	defaultLandingPage?: string;
 	defaultProjectEditorLayout?: ProjectEditorLayout;
+	defaultComposeEditorView?: ComposeEditorView;
 	editorTabWidth?: EditorTabWidth;
 	toastPosition?: ToastPosition;
 	environmentColors?: Record<string, string>;

@@ -3,6 +3,7 @@ package swarm
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	composegotypes "github.com/compose-spec/compose-go/v2/types"
@@ -88,7 +89,7 @@ configs:
 	})
 	require.NoError(t, err)
 
-	plans, err := planConfigs(t.Context(), project, namespace{name: "stack"})
+	plans, err := planConfigs(t.Context(), project, namespace{name: "stack"}, "")
 	require.NoError(t, err)
 	require.Empty(t, plans["app_config"].Data)
 	require.Equal(t, managedResourceName("stack_app_config", kit.SHA256Hex[[]byte](nil)), plans["app_config"].Meta.Name)
@@ -247,9 +248,9 @@ secrets:
 	ns := namespace{name: "stack"}
 	networkNames := planNetworks(project, ns)
 	volumeNames := planVolumes(project, ns)
-	configPlans, err := planConfigs(t.Context(), project, ns)
+	configPlans, err := planConfigs(t.Context(), project, ns, "")
 	require.NoError(t, err)
-	secretPlans, err := planSecrets(t.Context(), project, ns)
+	secretPlans, err := planSecrets(t.Context(), project, ns, "")
 	require.NoError(t, err)
 	configMeta := make(map[string]resourceMeta, len(configPlans))
 	for key, plan := range configPlans {
@@ -315,4 +316,15 @@ secrets:
 	for _, check := range checks {
 		t.Run(check.aspect, check.check)
 	}
+}
+
+func TestManagedResourceNameFitsDockerWithDistinctVersionsAndNames(t *testing.T) {
+	prefix := strings.Repeat("x", 63)
+	hash := kit.SHA256Hex([]byte("synthetic resource"))
+	first := managedResourceName(prefix+"first", hash)
+	require.Len(t, first, resourceNameMaxLength)
+	require.Equal(t, first, managedResourceName(prefix+"first", hash))
+	require.NotEqual(t, first, managedResourceName(prefix+"second", hash))
+	require.NotEqual(t, first, managedResourceName(prefix+"first", kit.SHA256Hex([]byte("new bytes"))))
+	require.Equal(t, "short_"+hash[:resourceNameMaxHash], managedResourceName("short", hash))
 }

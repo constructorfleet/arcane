@@ -11,6 +11,7 @@ export type Settings = {
 	templatesDirectory: string;
 	followProjectSymlinks: boolean;
 	swarmStackSourcesDirectory: string;
+	swarmSopsAgeRecipients: string;
 	diskUsagePath: string;
 	autoUpdate: boolean;
 	autoUpdateInterval: number;

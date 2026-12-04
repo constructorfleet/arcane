@@ -33,6 +33,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/docker"
 	"getarcane.dev/arcane/v3/internal/environment"
+	"getarcane.dev/arcane/v3/internal/gitrepo"
 	"getarcane.dev/arcane/v3/internal/kv"
 	"getarcane.dev/arcane/v3/internal/registry"
 	"getarcane.dev/arcane/v3/internal/settings"
@@ -72,7 +73,9 @@ type (
 
 	SwarmServiceParams struct {
 		fx.In
-		Config *config.Config
+		GitRepositories *gitrepo.GitRepositoryService
+		Scheduler       types.DynamicScheduler
+		Config          *config.Config
 
 		DockerService      *docker.DockerClientService
 		SettingsService    *settings.SettingsService
@@ -145,6 +148,10 @@ func NewSwarmService(p SwarmServiceParams) *SwarmService {
 		Tunnels:            p.Tunnels,
 	})
 	s.stacks = stacks.NewService(stacks.ServiceParams{
+		Environments:     p.EnvironmentService,
+		GitRepositories:  p.GitRepositories,
+		KV:               p.KVService,
+		Scheduler:        p.Scheduler,
 		DockerService:    p.DockerService,
 		EnsureManager:    s.ensureSwarmManager,
 		ListTasks:        s.listTasksPaginatedWithFilters,
@@ -157,8 +164,35 @@ func NewSwarmService(p SwarmServiceParams) *SwarmService {
 	return s
 }
 
+func (s *SwarmService) RegisterContinuousDeployments(ctx context.Context) error {
+	return s.stacks.RegisterContinuousDeployments(ctx)
+}
+
 func (s *SwarmService) DeployStack(ctx context.Context, environmentID string, req types.SwarmStackDeployRequest) (*types.SwarmStackDeployResponse, error) {
 	return s.stacks.DeployStack(ctx, environmentID, req)
+}
+
+func (s *SwarmService) CreateStackSource(ctx context.Context, environmentID, name string, source types.SwarmStackSource) (*types.SwarmStackSource, error) {
+	if environmentID == "" || environmentID == environment.LocalEnvironmentID {
+		return s.stacks.CreateStackSource(stacks.IndependentServiceSource(ctx, source.ServiceSource), environmentID, name, source)
+	}
+	target, err := s.environmentService.GetEnvironmentByID(ctx, environmentID)
+	if err != nil {
+		return nil, err
+	}
+	body, err := json.Marshal(source)
+	if err != nil {
+		return nil, err
+	}
+	endpoint := "/api/agents/0/swarm/stacks/" + url.PathEscape(name) + "/source"
+	if source.ServiceSource {
+		endpoint += "?serviceSource=true"
+	}
+	var response types.ApiResponse[types.SwarmStackSource]
+	if proxyErr := s.environmentService.ProxyJSONRequestForEnvironment(ctx, *target, http.MethodPost, endpoint, body, &response); proxyErr != nil {
+		return nil, proxyErr
+	}
+	return &response.Data, nil
 }
 
 func (s *SwarmService) RemoveStack(ctx context.Context, environmentID, stackName string) error {

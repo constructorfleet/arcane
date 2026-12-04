@@ -6,10 +6,15 @@
 	import { toast } from 'svelte-sonner';
 
 	import { ActionButtonGroup } from '#lib/components/action-button-group/index.js';
+	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
+	import CodePanel from '#lib/components/code-panel.svelte';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import EditorTabStrip from '#lib/components/editor-tab-strip.svelte';
 	import ResizableSplit from '#lib/components/resizable-split.svelte';
 	import { KeyValueCard } from '#lib/components/resource-detail/index.js';
+	import ResourceHeaderIdentity from '#lib/components/resource-detail/resource-header-identity.svelte';
+	import StackContinuousDeployment from '#lib/components/swarm/stack-continuous-deployment.svelte';
+	import StackSourceImportDialog from '#lib/components/swarm/stack-source-import-dialog.svelte';
 	import SwarmKvScopedPanel from '#lib/components/swarm/swarm-kv-scoped-panel.svelte';
 	import { type TabItem } from '#lib/components/tab-bar/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
@@ -30,6 +35,7 @@
 		NetworksIcon,
 		VolumesIcon,
 		ConfigsIcon,
+		ConfigurationIcon,
 		SecretsIcon,
 		OverviewIcon
 	} from '#lib/icons/index.js';
@@ -75,8 +81,8 @@
 	const sourceTabs = $derived(
 		sourceOpenTabs.map((key) => ({
 			key,
-			label: key === 'compose' ? 'compose.yaml' : '.env',
-			title: key === 'compose' ? 'compose.yaml' : '.env',
+			label: key === 'compose' ? (source?.composePath ?? 'compose.yaml') : '.env',
+			title: key === 'compose' ? (source?.composePath ?? 'compose.yaml') : '.env',
 			iconClass: key === 'compose' ? 'text-info' : 'text-success',
 			pending: false
 		}))
@@ -85,10 +91,10 @@
 		() => (activeSourceTab === 'compose' ? (source?.composeContent ?? '') : (source?.envContent ?? '')),
 		() => (activeSourceTab === 'compose' ? 'yaml' : 'env')
 	);
-	const sourceWorkspaceLeadingRows = [
-		{ key: 'compose', label: 'compose.yaml', iconClass: 'text-info', locked: true },
+	const sourceWorkspaceLeadingRows = $derived([
+		{ key: 'compose', label: source?.composePath ?? 'compose.yaml', iconClass: 'text-info', locked: true },
 		{ key: 'env', label: '.env', iconClass: 'text-success', locked: true }
-	];
+	]);
 
 	function openSourceTab(key: string) {
 		if (!openSourceTabs.includes(key)) {
@@ -105,7 +111,7 @@
 			selectedSourceFile = remaining[Math.min(Math.max(index - 1, 0), remaining.length - 1)] ?? 'compose';
 		}
 	}
-	type StackTab = 'overview' | 'services' | 'tasks' | 'source' | 'networks' | 'volumes' | 'secrets' | 'configs';
+	type StackTab = 'overview' | 'config' | 'services' | 'tasks' | 'source' | 'networks' | 'volumes' | 'secrets' | 'configs';
 	const isLoading = $state({ refresh: false, remove: false, down: false, up: false });
 	const isMutating = $derived(isLoading.remove || isLoading.down || isLoading.up);
 
@@ -113,9 +119,11 @@
 	const hasLiveStack = $derived((stack?.services ?? 0) > 0);
 	const envId = $derived(data.envId);
 	const canReadStackSource = $derived(hasPermission('swarm-stacks:read', envId));
+	let showGitImport = $state(false);
 	const canViewSource = $derived(canReadStackSource && sourceState !== 'forbidden');
 	const tabItems = $derived<TabItem[]>([
 		{ value: 'overview', label: m.common_overview(), icon: OverviewIcon },
+		...(canViewSource ? [{ value: 'config', label: m.compose(), icon: ConfigurationIcon }] : []),
 		{ value: 'services', label: m.services(), icon: ServicesIcon },
 		{ value: 'tasks', label: m.tasks(), icon: TasksIcon },
 		...(hasPermission('networks:list', envId)
@@ -136,6 +144,15 @@
 		defaultTab: () => 'overview'
 	});
 	const selectedTab = $derived(urlTab.value);
+	const observedSource = createQuery(() => ({
+		queryKey: ['swarm', envId, 'observed-compose', stackName],
+		queryFn: () => swarmService.getObservedStackCompose(stackName, envId),
+		enabled:
+			(selectedTab === 'source' || selectedTab === 'config') &&
+			sourceState === 'missing' &&
+			hasPermission('swarm-services:read', envId),
+		retry: false
+	}));
 	const servicesQuery = createQuery(() => ({
 		...swarmStackServiceListQuery(data.environment, data.stackName, servicesRequestOptions),
 		enabled: selectedTab === 'services',
@@ -245,23 +262,73 @@
 		});
 	}
 
+	function pruneFileVersions() {
+		openConfirmDialog({
+			title: m.swarm_stack_prune_file_versions(),
+			message: m.swarm_stack_prune_file_versions_message(),
+			confirm: {
+				label: m.swarm_stack_prune_file_versions(),
+				destructive: true,
+				action: async () => {
+					await handleApiResultWithCallbacks({
+						result: await tryCatch(swarmService.pruneStackFileVersions(stackName, envId)),
+						message: m.swarm_stack_prune_file_versions_failed(),
+						onSuccess: async () => {
+							toast.success(m.swarm_stack_prune_file_versions_done());
+							await refresh();
+						}
+					});
+				}
+			}
+		});
+	}
+
 	const actionButtons: ActionButton[] = $derived([
-		...(hasPermission('swarm-stacks:update', envId)
+		...((sourceState === 'available' && hasPermission('swarm-stacks:update', envId)) ||
+		(sourceState === 'missing' && hasPermission('swarm-stacks:create', envId))
 			? [
 					{
 						id: 'edit',
 						action: 'base' as const,
 						placement: 'primary' as const,
-						label: m.common_edit(),
+						label: sourceState === 'missing' ? m.swarm_adopt() : m.common_edit(),
 						icon: EditIcon,
 						onclick: () =>
 							goto(
-								resolve(`/(app)/swarm/stacks/new?fromStack=${encodeURIComponent(stackName)}&env=${encodeURIComponent(envId)}`)
+								resourceDetailHref(
+									resolve(
+										`/(app)/swarm/stacks/new?${new URLSearchParams({ env: envId, [sourceState === 'missing' ? 'adoptStack' : 'fromStack']: stackName })}`
+									)
+								)
 							),
 						disabled: isMutating
 					}
 				]
 			: []),
+		...(source &&
+		hasPermission('swarm-stacks:update', envId) &&
+		hasPermission('swarm-services:read', envId) &&
+		hasPermission('swarm-configs:read', envId) &&
+		declaredExternalResources({ composeContent: source.composeContent, overrideContent: source.overrideContent, kind: 'configs' })
+			.size
+			? [
+					{
+						id: 'onboard-configs',
+						action: 'base' as const,
+						label: m.swarm_configs_onboard(),
+						icon: ConfigsIcon,
+						onclick: () =>
+							goto(
+								resourceDetailHref(
+									resolve(
+										`/(app)/swarm/stacks/new?${new URLSearchParams({ env: envId, fromStack: stackName, onboardConfigs: '1' })}`
+									)
+								)
+							)
+					}
+				]
+			: []),
+
 		...(sourceState === 'available' && hasPermission('swarm-stacks:update', envId)
 			? [
 					{
@@ -278,6 +345,20 @@
 							}),
 						loading: isLoading.up,
 						disabled: isMutating
+					}
+				]
+			: []),
+		...(sourceState === 'available' &&
+		hasPermission('swarm-stacks:update', envId) &&
+		hasPermission('swarm-configs:delete', envId) &&
+		hasPermission('swarm-secrets:delete', envId)
+			? [
+					{
+						id: 'prune-file-versions',
+						action: 'base' as const,
+						label: m.swarm_stack_prune_file_versions(),
+						icon: TrashIcon,
+						onclick: pruneFileVersions
 					}
 				]
 			: []),
@@ -330,10 +411,7 @@
 
 <TabbedPageLayout backUrl="/swarm/stacks" {tabItems} {selectedTab} onTabChange={urlTab.select}>
 	{#snippet headerInfo()}
-		<div class="flex min-h-9 min-w-0 items-center gap-2">
-			<StacksIcon class="size-5 shrink-0 text-primary" />
-			<h1 class="min-w-0 truncate font-semibold" title={stackName}>{stackName}</h1>
-		</div>
+		<ResourceHeaderIdentity icon={StacksIcon} title={stackName} />
 	{/snippet}
 	{#snippet headerActions()}
 		<ActionButtonGroup buttons={actionButtons} />
@@ -440,9 +518,56 @@
 					/>
 				{:else}<p role="status">{tasksQuery.error?.message ?? m.common_loading()}</p>{/if}
 			</Tabs.Content>
+			<Tabs.Content value="config">
+				{#if sourceState === 'available' && source}
+					<CodePanel
+						title={m.saved_compose()}
+						value={source.composeContent}
+						language="yaml"
+						validationMode="none"
+						autoHeight
+						readOnly
+					/>
+					{#if source.overrideContent}
+						<CodePanel
+							title={m.compose_override_file()}
+							value={source.overrideContent}
+							language="yaml"
+							validationMode="none"
+							autoHeight
+							readOnly
+						/>
+					{/if}
+				{:else if observedSource.data}
+					<p class="text-sm text-muted-foreground">{m.swarm_stack_observed_compose_description()}</p>
+					<CodePanel
+						title={m.swarm_stack_observed_compose()}
+						value={observedSource.data.composeContent}
+						language="yaml"
+						validationMode="none"
+						autoHeight
+						readOnly
+					/>
+				{:else if sourceState === 'loading' || (sourceState === 'missing' && observedSource.isFetching)}
+					<p role="status">{m.swarm_stack_source_loading()}</p>
+				{:else}
+					<p role="status">{observedSource.error?.message ?? m.swarm_stack_source_load_error()}</p>
+				{/if}
+			</Tabs.Content>
 			<Tabs.Content value="source" class="flex min-h-96 flex-1 flex-col">
 				{#if sourceState === 'available' && source}
 					{@const stackSource = source}
+					{@const unresolvedSecrets = source.files?.filter((file) => file.needsSopsKey) ?? []}
+					{#if unresolvedSecrets.length || hasPermission('swarm-stacks:update', envId)}
+						<div class="mb-3 flex flex-wrap items-center justify-between gap-3">
+							{#if unresolvedSecrets.length}
+								<p role="status" class="text-sm text-muted-foreground">{m.swarm_secret_needs_sops_key()}</p>
+							{/if}
+							{#if hasPermission('swarm-stacks:update', envId)}
+								<StackContinuousDeployment name={stackName} environmentId={envId} />
+							{/if}
+						</div>
+					{/if}
 					<div class="flex min-h-0 flex-1 flex-col">
 						{#key `arcane.swarm.split:${stackName}:source`}
 							<ResizableSplit
@@ -472,7 +597,19 @@
 								{#snippet second()}
 									<EditorTabStrip tabs={sourceTabs} activeKey={activeSourceTab} onSelect={openSourceTab} onClose={closeSourceTab}>
 										<div class="relative min-h-0 flex-1">
-											{#if activeSourceTab === 'compose' || stackSource.envContent?.length}
+											{#if activeSourceTab === 'compose'}
+												<div class="absolute inset-0 flex flex-col">
+													<CodePanel
+														variant="plain"
+														language="yaml"
+														validationMode="compose"
+														title={stackSource.composePath ?? 'compose.yaml'}
+														value={stackSource.composeContent}
+														editorContext={{ composeTarget: 'stack' }}
+														readOnly
+													/>
+												</div>
+											{:else if stackSource.envContent?.length}
 												<CodeBlock.Root variant="ghost" class="absolute inset-0">
 													<CodeBlock.Content lineNumbers class="flex-1">
 														{#each sourceLines.current as line, index (index)}
@@ -505,6 +642,31 @@
 								<p class="text-muted-foreground">
 									{m.common_not_found_description({ resource: 'saved source' })}
 								</p>
+								{#if hasPermission('swarm-stacks:create', envId)}
+									<div class="flex flex-wrap gap-2">
+										<ArcaneButton
+											action="edit"
+											tone="outline"
+											href={resourceDetailHref(
+												`${resolve('/(app)/swarm/stacks/new')}?${new URLSearchParams({ env: envId, adoptStack: stackName })}`
+											)}
+											customLabel={m.swarm_stack_adopt_local()}
+										/>
+										{#if hasPermission('git-repositories:read', '')}
+											<ArcaneButton
+												action="base"
+												tone="outline"
+												customLabel={m.swarm_stack_import_git()}
+												onclick={() => (showGitImport = true)}
+											/>
+										{/if}
+									</div>
+								{/if}
+								{#if observedSource.data}
+									<h2 class="font-medium">{m.swarm_stack_observed_compose()}</h2>
+									<p class="text-muted-foreground">{m.swarm_stack_observed_compose_description()}</p>
+									<pre class="overflow-auto rounded-md border p-3"><code>{observedSource.data.composeContent}</code></pre>
+								{/if}
 							</div>
 						</Card.Content>
 					</Card.Root>
@@ -518,6 +680,13 @@
 						</Card.Content>
 					</Card.Root>
 				{/if}
+
+				<StackSourceImportDialog
+					bind:open={showGitImport}
+					environmentId={envId}
+					{stackName}
+					onImported={() => refreshSource(true)}
+				/>
 			</Tabs.Content>
 		</div>
 	{/snippet}

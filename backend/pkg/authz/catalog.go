@@ -1590,8 +1590,8 @@ var permissionCatalog = []PermissionCatalogResource{
 			{
 				Key:         "bidirectional",
 				Permission:  PermGitOpsBidirectional,
-				Label:       "Sync both ways with Git",
-				Description: "View a pull-and-push sync's preview and history, and manage it together with the matching sync permission (create, update, sync, delete)",
+				Label:       "Retired Git sync history",
+				Description: "View backup preview and history for a retired bidirectional Git sync",
 				Requires:    []string{PermGitOpsRead},
 			},
 		},

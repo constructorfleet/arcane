@@ -244,20 +244,47 @@
 				}
 			]}
 		/>
+		{#if !item.hasSource && hasPermission('swarm-stacks:create', item.environmentId)}
+			<DropdownMenu.Item
+				onclick={() =>
+					goto(
+						resourceTableHref(
+							resolve(
+								`/(app)/swarm/stacks/new?adoptStack=${encodeURIComponent(item.name)}&env=${encodeURIComponent(item.environmentId)}`
+							),
+							requestOptions.pagination?.page
+						)
+					)}
+			>
+				<EditIcon class="size-4" />
+				{m.swarm_adopt()}
+			</DropdownMenu.Item>
+		{/if}
 		<IfPermitted perm="swarm-stacks:update" envId={item.environmentId}>
 			<DropdownMenu.Separator />
 			{#if item.hasSource}
-				<DropdownMenu.Item onclick={() => goto(stackHref(item, 'source'))}><EditIcon />{m.common_edit()}</DropdownMenu.Item>
+				<DropdownMenu.Item
+					onclick={() =>
+						goto(
+							resourceTableHref(
+								resolve(
+									`/(app)/swarm/stacks/new?fromStack=${encodeURIComponent(item.name)}&env=${encodeURIComponent(item.environmentId)}`
+								),
+								requestOptions.pagination?.page
+							)
+						)}><EditIcon />{m.common_edit()}</DropdownMenu.Item
+				>
 			{/if}
 			{#if item.services > 0}
 				<DropdownMenu.Item onclick={() => bringDownStack(stackActionOptions(item))} disabled={isLoading}>
 					<StopIcon class="size-4" />
 					{m.common_down()}
 				</DropdownMenu.Item>
-			{:else if item.hasSource}
+			{/if}
+			{#if item.hasSource}
 				<DropdownMenu.Item onclick={() => bringUpStack(stackActionOptions(item))} disabled={isLoading}>
 					<PlayIcon class="size-4" />
-					{m.common_up()}
+					{m.deploy_saved_source()}
 				</DropdownMenu.Item>
 			{/if}
 		</IfPermitted>

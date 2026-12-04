@@ -19,8 +19,6 @@
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import {
-		EditIcon as PencilIcon,
-		PlayIcon,
 		TrashIcon as Trash2Icon,
 		RefreshIcon as RefreshCwIcon,
 		GitBranchIcon,
@@ -71,7 +69,6 @@
 		hasPermission(sync.mode === 'bidirectional' ? 'gitops:bidirectional' : 'gitops:backup', sync.environmentId);
 	const canRunPush = (sync: SyncRow) => canPush(sync) && hasPermission('gitops:sync', sync.environmentId);
 	const canEditPush = (sync: SyncRow) => canPush(sync) && hasPermission('gitops:update', sync.environmentId);
-	const canResolve = (sync: SyncRow) => (sync.mode === 'bidirectional' ? canRunPush(sync) : canPush(sync));
 
 	const isLoading = $state({
 		removing: false,
@@ -84,9 +81,9 @@
 
 	const modeOptions = [
 		{ value: '', label: m.common_all() },
-		{ value: 'deploy', label: m.pull() },
+
 		{ value: 'backup', label: m.push() },
-		{ value: 'bidirectional', label: m.pull_and_push() }
+		{ value: 'bidirectional', label: m.git_sync_retired() }
 	];
 
 	const activeMode = $derived(String(requestOptions?.filters?.['mode'] ?? ''));
@@ -122,9 +119,9 @@
 			case 'backup':
 				return m.push();
 			case 'bidirectional':
-				return m.pull_and_push();
+				return m.git_sync_retired();
 			default:
-				return m.pull();
+				return m.git_sync_retired();
 		}
 	}
 
@@ -193,12 +190,8 @@
 			message: m.git_sync_remove_message(),
 			confirmLabel: m.common_remove(),
 			destructive: true,
-			checkboxes:
-				sync.targetType === 'swarm_stack'
-					? [{ id: 'removeStack', label: m.also_remove_deployed_swarm_stack(), initialState: false }]
-					: undefined,
 			setLoading: (loading) => (isLoading.removing = loading),
-			run: (checkboxStates) => gitOpsSyncService.deleteSync(sync.environmentId, sync.id, checkboxStates['removeStack'] === true),
+			run: () => gitOpsSyncService.deleteSync(sync.environmentId, sync.id),
 			failureMessage: m.common_delete_failed({ resource: safeName }),
 			onSuccess: async () => {
 				toast.success(m.common_delete_success({ resource: `${m.resource_sync()} "${safeName}"` }));
@@ -386,7 +379,9 @@
 {/snippet}
 
 {#snippet StatusCell({ item }: { item: SyncRow })}
-	{#if pushesToGit(item)}
+	{#if !isBackup(item)}
+		<Badge variant="gray" minWidth="20">{m.git_sync_retired()}</Badge>
+	{:else if pushesToGit(item)}
 		<BackupStateBadge sync={item} />
 	{:else if item.lastSyncStatus === 'success'}
 		<Badge variant="green" minWidth="20">{m.common_success()}</Badge>
@@ -509,7 +504,17 @@
 
 {#snippet RowActions({ item }: { item: SyncRow })}
 	<RowActionsMenu name={item.name}>
-		{#if isBackup(item)}
+		{#if !isBackup(item)}
+			{#if item.mode === 'bidirectional' && canPush(item)}
+				<DropdownMenu.Item onclick={() => openBackupHistory(item)}>
+					<ClockIcon class="size-4" />
+					{m.history()}
+				</DropdownMenu.Item>
+			{/if}
+			{#if canDelete(item)}
+				<RemoveMenuItem onclick={() => handleDeleteOne(item)} disabled={isLoading.removing} />
+			{/if}
+		{:else if isBackup(item)}
 			<DropdownMenu.Item onclick={() => handlePerformSync(item)} disabled={isLoading.syncing || !canRunPush(item)}>
 				<UploadIcon class="size-4" />
 				{m.back_up_now()}
@@ -533,48 +538,6 @@
 			</DropdownMenu.Item>
 
 			{#if canDelete(item) && canPush(item)}
-				<RemoveMenuItem
-					onclick={() => handleDisconnectBackup(item)}
-					disabled={isLoading.removing}
-					label={m.common_disconnect()}
-				/>
-			{/if}
-		{:else}
-			<DropdownMenu.Item
-				onclick={() => handlePerformSync(item)}
-				disabled={isLoading.syncing || (pushesToGit(item) && !canRunPush(item))}
-			>
-				{#if pushesToGit(item)}
-					<RefreshCwIcon class="size-4" />
-					{m.git_sync_perform()}
-				{:else}
-					<PlayIcon class="size-4" />
-					{m.pull_from_git()}
-				{/if}
-			</DropdownMenu.Item>
-
-			{#if pushesToGit(item)}
-				<DropdownMenu.Item onclick={() => openBackupHistory(item)} disabled={!canPush(item)}>
-					<ClockIcon class="size-4" />
-					{m.history()}
-				</DropdownMenu.Item>
-
-				{#if item.backupState === 'needs_attention' && canResolve(item)}
-					<DropdownMenu.Item onclick={() => openBackupResolve(item)}>
-						<AlertIcon class="size-4" />
-						{m.resolve()}
-					</DropdownMenu.Item>
-				{/if}
-			{/if}
-
-			<DropdownMenu.Item onclick={() => onEditSync(item)} disabled={pushesToGit(item) && !canEditPush(item)}>
-				<PencilIcon class="size-4" />
-				{m.common_edit()}
-			</DropdownMenu.Item>
-
-			{#if canDelete(item) && !pushesToGit(item)}
-				<RemoveMenuItem onclick={() => handleDeleteOne(item)} disabled={isLoading.removing} />
-			{:else if canDelete(item) && canPush(item)}
 				<RemoveMenuItem
 					onclick={() => handleDisconnectBackup(item)}
 					disabled={isLoading.removing}

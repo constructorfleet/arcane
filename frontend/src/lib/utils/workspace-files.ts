@@ -302,6 +302,29 @@ export function workspaceFileLanguage(relativePath: string): CodeLanguage {
 		: 'plaintext';
 }
 
+export function detectWorkspaceFileLanguage(path: string, content: string): CodeLanguage {
+	const byExtension = workspaceFileLanguage(path);
+	if (byExtension !== 'plaintext') return byExtension;
+	const text = content.trim();
+	if (text.startsWith('{') || text.startsWith('[')) {
+		try {
+			JSON.parse(text);
+			return 'json';
+		} catch {
+			// Continue with the text formats.
+		}
+	}
+	if (/^#!.*\b(?:ba|z|da|k)?sh\b/.test(text)) return 'shell';
+	const lines = text.split('\n').filter((line) => line.trim() && !line.trimStart().startsWith('#'));
+	if (lines.length && lines.every((line) => /^\s*(?:export\s+)?[A-Za-z_][A-Za-z0-9_]*=/.test(line))) return 'env';
+	if (/^(?:---(?:\r?\n|$)|[A-Za-z0-9_.-]+:\s)/m.test(text)) return 'yaml';
+	return 'plaintext';
+}
+
+export function isSopsWorkspaceFile(content: string): boolean {
+	return content.includes('ENC[') && /sops:|"sops"|sops_mac/.test(content);
+}
+
 export function compareWorkspaceFileEntries(a: WorkspaceDisplayEntry, b: WorkspaceDisplayEntry): number {
 	if (a.isDirectory !== b.isDirectory) return a.isDirectory ? -1 : 1;
 	const baseComparison = a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });

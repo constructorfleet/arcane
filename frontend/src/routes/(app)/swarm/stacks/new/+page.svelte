@@ -1,63 +1,72 @@
 <script lang="ts">
-	import { goto, refreshAll } from '$app/navigation';
+	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
 	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import CodePanel from '#lib/components/code-panel.svelte';
-	import ComposeCreateMenu from '#lib/components/compose-create-menu.svelte';
 	import ComposeFileEditorPanel from '#lib/components/compose-file-editor-panel.svelte';
-	import DockerRunConverterDialog from '#lib/components/compose/docker-run-converter-dialog.svelte';
-	import TemplateSelectionDialog from '#lib/components/dialogs/template-selection-dialog.svelte';
+	import ComposeSourceHeader from '#lib/components/compose-source-header.svelte';
+	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
+	import SaveAsTemplate from '#lib/components/dialogs/save-as-template.svelte';
 	import EditorTabStrip from '#lib/components/editor-tab-strip.svelte';
-	import EnvironmentDestinationSelect from '#lib/components/form/environment-destination-select.svelte';
 	import ResizableSplit from '#lib/components/resizable-split.svelte';
+	import ResourceHeaderIdentity from '#lib/components/resource-detail/resource-header-identity.svelte';
+	import StackSecretEditor from '#lib/components/swarm/stack-secret-editor.svelte';
+	import SourceImportDialog from '#lib/components/swarm/stack-source-import-dialog.svelte';
 	import * as Alert from '#lib/components/ui/alert/index.js';
-	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
-	import * as Select from '#lib/components/ui/select/index.js';
 	import { WorkspaceDraftState } from '#lib/components/workspace-editor/workspace-draft-state.svelte.js';
 	import WorkspaceFileTreePanel from '#lib/components/workspace-file-tree-panel.svelte';
 	import { useEnvironmentSettings } from '#lib/hooks/use-environment-settings.svelte.js';
-	import { AlertIcon, ArrowLeftIcon, CreateFileIcon, TrashIcon } from '#lib/icons/index.js';
+	import {
+		AlertIcon,
+		ConfigsIcon,
+		CreateFileIcon,
+		NetworksIcon,
+		SecretsIcon,
+		ServicesIcon,
+		StacksIcon,
+		TrashIcon,
+		VolumesIcon
+	} from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { swarmService } from '#lib/services/swarm-service.js';
 	import type { SwarmSyncFile } from '#lib/types/swarm.js';
 	import type { SwarmStackSourceUpdate, SwarmStackSourceWritable } from '#lib/types/ui/swarm.js';
-	import {
-		createComposeEditorSchema,
-		createComposeTemplateDialogFlow,
-		submitComposeResourceForm,
-		templateNameSlug
-	} from '#lib/utils/compose-flow.js';
+	import { hasPermission } from '#lib/utils/auth.js';
+	import { createComposeEditorSchema, submitComposeResourceForm, templateNameSlug } from '#lib/utils/compose-flow.js';
 	import { environmentHref } from '#lib/utils/environments.js';
 	import { changedFields } from '#lib/utils/payload.js';
+	import { resourceDetailHref } from '#lib/utils/resource-navigation.js';
+	import { previousResourcePath } from '#lib/utils/resource-parent.js';
 	import { preventDefault, createForm } from '#lib/utils/settings.svelte.js';
 	import { globalVariablesToMap, templateLoadNotices } from '#lib/utils/template-load.js';
+	import { reusableComposeSource, reusableServiceSource, singleServiceTemplateKey } from '#lib/utils/typed-template.js';
 	import {
 		planWorkspaceFileCreate,
 		planWorkspaceFileMove,
 		planWorkspaceFileRename,
 		validateWorkspaceFileName,
 		workspaceFileBasename,
-		workspaceFileLanguage
+		detectWorkspaceFileLanguage,
+		isSopsWorkspaceFile,
+		workspaceFileParentPath
 	} from '#lib/utils/workspace-files.js';
 
 	import EditableName from '../../../projects/components/editable-name.svelte';
+	import { bringUpStack, confirmOwningStackDeploy } from '../stack-actions.js';
 
 	let { data } = $props();
-	let destinationId = $state(untrack(() => data.envId));
+	const destinationId = $derived(data.envId);
 	const destinationSettings = useEnvironmentSettings(() => destinationId);
 	const workspaceMaxFileSizeMb = $derived(destinationSettings.current?.values.projectWorkspaceMaxFileSizeMb ?? 10);
 
+	let importOpen = $state(false);
 	const ui = $state({
 		saving: false,
-		converting: false,
-		creatingTemplate: false,
-		showTemplateDialog: false,
-		showConverterDialog: false,
-		isLoadingTemplateContent: false
+		deploying: false
 	});
 	const isEditMode = $derived(data.isEditMode === true);
 
@@ -67,26 +76,102 @@
 		if (data.sourceStackName) {
 			return data.sourceStackName;
 		}
+		if (data.adoptedStackName) return data.adoptedStackName;
 		if (data.selectedTemplate) {
 			return templateNameSlug(data.selectedTemplate.name);
 		}
 		return '';
 	}
 
+	type ComposeDraft = { baseline: string; name: string; composeContent: string; overrideContent: string };
+	const draftKey = untrack(() => data.draftKey);
+	const draftBaseline = untrack(() => data.draftBaseline);
+
+	function loadDraft(): ComposeDraft | undefined {
+		if (!draftKey || !draftBaseline || typeof sessionStorage === 'undefined') return;
+		try {
+			const raw = sessionStorage.getItem(draftKey);
+			if (!raw) return;
+			const draft = JSON.parse(raw) as Partial<ComposeDraft> | null;
+			if (
+				draft?.baseline === draftBaseline &&
+				typeof draft.name === 'string' &&
+				typeof draft.composeContent === 'string' &&
+				typeof draft.overrideContent === 'string'
+			) {
+				return {
+					baseline: draftBaseline,
+					name: draft.name,
+					composeContent: draft.composeContent,
+					overrideContent: draft.overrideContent
+				};
+			}
+		} catch {
+			// Editing still works in a tab where storage is unavailable.
+		}
+	}
+
+	function clearDraft() {
+		if (!draftKey || typeof sessionStorage === 'undefined') return;
+		try {
+			sessionStorage.removeItem(draftKey);
+		} catch {
+			// Storage is optional for the editor.
+		}
+	}
+
+	const restoredDraft = loadDraft();
+	let draftSaved = $state(!!restoredDraft);
+
 	function getInitialFormData() {
 		return {
-			name: getInitialName(),
-			composeContent: data.defaultTemplate || '',
+			name: restoredDraft?.name ?? getInitialName(),
+			composeContent: restoredDraft?.composeContent ?? data.defaultTemplate ?? '',
 			envContent: data.envTemplate || ''
 		};
 	}
 
 	const initialName = $derived(getInitialName());
 	const backHref = $derived(
-		isEditMode ? environmentHref(`/swarm/stacks/${encodeURIComponent(initialName)}`, destinationId) : '/swarm/stacks'
+		previousResourcePath(
+			(page.shallow?.url ?? page.url).href,
+			data.serviceSource
+				? '/swarm/services'
+				: isEditMode || data.adoptedStackName
+					? environmentHref(`/swarm/stacks/${encodeURIComponent(initialName)}?tab=source`, destinationId)
+					: '/swarm/stacks'
+		)
 	);
-	const submitLabel = $derived(isEditMode ? m.common_save() : m.common_create_button({ resource: m.swarm_stack() }));
-	const submitLoadingLabel = $derived(isEditMode ? m.common_saving() : m.common_action_creating());
+	const scopedIdentity = $derived.by(() => {
+		if (data.composeService) {
+			const inferredName =
+				data.adoptedServiceId || initialName === data.composeService
+					? data.composeService
+					: `${initialName}_${data.composeService}`;
+			return { icon: ServicesIcon, title: data.editorTitle || inferredName, appearance: 'badge' as const };
+		}
+		const kind = data.editorTitleKind || data.composeResource?.kind;
+		const title = data.editorTitle || data.composeResource?.key;
+		if (!title) return undefined;
+		switch (kind) {
+			case 'configs':
+				return { icon: ConfigsIcon, title, appearance: 'plain' as const };
+			case 'secrets':
+				return { icon: SecretsIcon, title, appearance: 'plain' as const };
+			case 'networks':
+				return { icon: NetworksIcon, title };
+			case 'volumes':
+				return { icon: VolumesIcon, title };
+		}
+	});
+
+	const submitLabel = $derived(
+		data.serviceSource
+			? m.compose_save_source()
+			: isEditMode || data.adoptedStackName
+				? m.swarm_stack_save_source()
+				: m.swarm_stack_save_new()
+	);
 
 	const form = createForm<typeof formSchema>(formSchema, getInitialFormData(), {
 		preserveWhitespace: ['composeContent', 'envContent']
@@ -97,20 +182,47 @@
 	let envOpen = $state(true);
 	let envActive = $state(untrack(() => (data.envTemplate || '').length > 0));
 	let nameInputRef = $state<HTMLInputElement | null>(null);
-	let overrideContent = $state(untrack(() => data.overrideTemplate || ''));
-	let overrideActive = $state(untrack(() => (data.overrideTemplate || '').length > 0));
-	const deployOptions = $state({
-		prune: false,
-		withRegistryAuth: false,
-		resolveImage: 'always'
+	let overrideContent = $state(untrack(() => restoredDraft?.overrideContent ?? data.overrideTemplate ?? ''));
+	let overrideActive = $state(untrack(() => overrideContent.length > 0));
+
+	const draftChanged = $derived(
+		inputs.name.value !== initialName ||
+			inputs.composeContent.value !== data.defaultTemplate ||
+			overrideContent !== data.overrideTemplate
+	);
+
+	function saveDraft() {
+		if (!draftKey || !draftBaseline) {
+			draftSaved = false;
+			return false;
+		}
+		try {
+			const draft: ComposeDraft = {
+				baseline: draftBaseline,
+				name: inputs.name.value,
+				composeContent: inputs.composeContent.value,
+				overrideContent
+			};
+			sessionStorage.setItem(draftKey, JSON.stringify(draft));
+			draftSaved = true;
+			return true;
+		} catch {
+			draftSaved = false;
+			return false;
+		}
+	}
+
+	$effect(() => {
+		if (draftChanged) saveDraft();
+		else clearDraft();
 	});
 
-	function decodeStackFileContent(content: string): string {
+	function decodeStackFileContent(content: string): string | null {
 		try {
 			const bytes = Uint8Array.from(atob(content), (character) => character.charCodeAt(0));
-			return new TextDecoder().decode(bytes);
+			return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
 		} catch {
-			return content;
+			return null;
 		}
 	}
 
@@ -123,15 +235,36 @@
 		return btoa(encoded);
 	}
 
+	const initialWorkspace = untrack(() => {
+		const files = data.sourceFiles ?? [];
+		const folders = new Set<string>();
+		const contents: Record<string, string> = {};
+		const binaryFiles: Record<string, boolean> = {};
+		for (const file of files) {
+			const decoded = decodeStackFileContent(file.content);
+			contents[file.relativePath] = decoded ?? file.content;
+			if (decoded === null) binaryFiles[file.relativePath] = true;
+			for (let parent = workspaceFileParentPath(file.relativePath); parent; parent = workspaceFileParentPath(parent)) {
+				folders.add(parent);
+			}
+		}
+		return {
+			initialFiles: [
+				...Array.from(folders, (relativePath) => ({ relativePath, isDirectory: true })),
+				...files.map(({ relativePath }) => ({ relativePath, isDirectory: false }))
+			],
+			initialContents: contents,
+			initialBinaryFiles: binaryFiles
+		};
+	});
 	const stackWorkspace = new WorkspaceDraftState({
-		initialFiles: untrack(() =>
-			(data.sourceFiles ?? []).map((file) => ({ relativePath: file.relativePath, isDirectory: false }))
-		),
-		initialContents: untrack(() =>
-			Object.fromEntries((data.sourceFiles ?? []).map((file) => [file.relativePath, decodeStackFileContent(file.content)]))
-		),
-		initialOpenTabs: ['compose'],
-		initialSelection: 'compose',
+		...initialWorkspace,
+		initialOpenTabs: untrack(() => {
+			const tabs = data.composeFile === 'override' ? ['compose', 'override'] : ['compose'];
+			if (data.workspaceFile) tabs.push(`file:${data.workspaceFile}`);
+			return tabs;
+		}),
+		initialSelection: untrack(() => (data.workspaceFile ? `file:${data.workspaceFile}` : data.composeFile)),
 		fallbackTab: 'compose',
 		pendingEntries: false,
 		allowBinary: false,
@@ -143,7 +276,7 @@
 	});
 	const stackFileEntries = $derived(stackWorkspace.entries);
 	const stackWorkspaceLeadingRows = $derived.by(() => [
-		{ key: 'compose', label: 'compose.yaml', iconClass: 'text-info', locked: true },
+		{ key: 'compose', label: data.composePath, iconClass: 'text-info', locked: true },
 		...(overrideActive
 			? [
 					{
@@ -192,11 +325,11 @@
 	let treeCommandPaletteOpen = $state(false);
 	const stackOpenTabs = $derived(stackWorkspace.validOpenTabs);
 	const activeStackTab = $derived(stackWorkspace.activeTab);
-	const fixedTabNames: Record<string, string> = {
-		compose: 'compose.yaml',
+	const fixedTabNames: Record<string, string> = $derived({
+		compose: workspaceFileBasename(data.composePath),
 		override: 'compose.override.yaml',
 		env: '.env'
-	};
+	});
 	const fixedTabIconClass: Record<string, string> = {
 		compose: 'text-info',
 		override: 'text-purple',
@@ -234,84 +367,165 @@
 		stackWorkspace.closeTab('override');
 	}
 
+	function isProtectedStackFile(relativePath: string) {
+		if (relativePath.startsWith('secrets/')) return true;
+		if (!relativePath.startsWith('files/')) return false;
+		const saved = data.sourceFiles.find((file) => file.relativePath === relativePath);
+		const contents = saved ? decodeStackFileContent(saved.content) : '';
+		return isSopsWorkspaceFile(contents ?? '');
+	}
+
+	async function loadStackSecret(relativePath: string): Promise<string> {
+		const current = stackWorkspace.contents[relativePath] ?? '';
+		const saved = data.sourceFiles.find((file) => file.relativePath === relativePath);
+		if (relativePath === data.replacementSecretFile || !isEditMode || !saved || decodeStackFileContent(saved.content) !== current)
+			return current;
+
+		const file = await swarmService.revealStackSourceSecret(
+			initialName,
+			destinationId,
+			relativePath,
+			data.serviceSource || undefined
+		);
+		const plaintext = decodeStackFileContent(file.content);
+		if (plaintext === null) throw new Error(m.workspace_binary_readonly());
+		return plaintext;
+	}
+
 	function buildStackFilePayload(): SwarmSyncFile[] {
 		return stackWorkspace.files
 			.filter((file) => !file.isDirectory)
 			.map((file) => ({
 				relativePath: file.relativePath,
-				content: encodeStackFileContent(stackWorkspace.contents[file.relativePath] ?? '')
+				content: stackWorkspace.binaryFiles[file.relativePath]
+					? (stackWorkspace.contents[file.relativePath] ?? '')
+					: encodeStackFileContent(stackWorkspace.contents[file.relativePath] ?? '')
 			}));
 	}
+
+	function getTemplateSource() {
+		const files = buildStackFilePayload();
+		for (const file of files) {
+			if (!isProtectedStackFile(file.relativePath)) continue;
+			if (!isSopsWorkspaceFile(decodeStackFileContent(file.content) ?? '')) {
+				throw new Error(m.templates_protected_file_changed());
+			}
+		}
+		const compose = inputs.composeContent.value;
+		const service = data.composeService || (data.selectedTemplate?.kind === 'service' ? singleServiceTemplateKey(compose) : '');
+		const source = service
+			? reusableServiceSource(compose, overrideContent, service)
+			: { content: reusableComposeSource(compose), overrideContent: reusableComposeSource(overrideContent) };
+		return {
+			content: source.content,
+			envContent: inputs.envContent.value,
+			bundle: {
+				composePath: data.composePath,
+				overrideContent: source.overrideContent,
+				files
+			}
+		};
+	}
+
+	const originalSource = $derived({
+		composePath: data.composePath,
+		composeContent: data.savedSource?.composeContent ?? data.defaultTemplate,
+		overrideContent: data.savedSource ? (data.savedSource.overrideContent ?? '') : data.overrideTemplate,
+		envContent: data.envTemplate,
+		files: (data.savedSource ? (data.savedSource.files ?? []) : data.sourceFiles).map(({ relativePath, content }) => ({
+			relativePath,
+			content
+		}))
+	});
+	const editedFiles = $derived(buildStackFilePayload());
+	const filesChanged = $derived(JSON.stringify(originalSource.files) !== JSON.stringify(editedFiles));
+	const editedSource = $derived({
+		composePath: data.composePath,
+		composeContent: inputs.composeContent.value,
+		overrideContent,
+		envContent: inputs.envContent.value,
+		files: editedFiles
+	});
+	const sourceChanged = $derived(
+		draftChanged || data.onboardedConfigCount > 0 || inputs.envContent.value !== data.envTemplate || filesChanged
+	);
 
 	const globalVariableMap = $derived(globalVariablesToMap(data.globalVariables, destinationId));
 	const loadNotices = $derived(templateLoadNotices(data));
 	const stackEditorContext = $derived({
+		composeTarget: 'stack' as const,
 		envContent: inputs.envContent.value,
 		composeContents: [inputs.composeContent.value, overrideContent].filter((content) => content.length > 0),
 		globalVariables: globalVariableMap
 	});
 
-	async function handleSubmit() {
-		if (isEditMode) {
-			await handleSaveStackSource();
-			return;
-		}
-		await handleDeployStack();
+	function cancelEdit() {
+		clearDraft();
+		void goto(backHref);
 	}
 
-	async function handleDeployStack() {
-		await submitComposeResourceForm({
-			validate: form.validate,
-			setLoading: (value) => (ui.saving = value),
-			submit: ({ name, composeContent, envContent }) =>
-				swarmService.deployStack(
-					{
-						name,
-						composeContent,
-						overrideContent,
-						envContent,
-						files: buildStackFilePayload(),
-						prune: deployOptions.prune,
-						withRegistryAuth: deployOptions.withRegistryAuth,
-						resolveImage: deployOptions.resolveImage
-					},
-					destinationId
-				),
-			failureMessage: (name) => m.common_create_failed({ resource: `${m.swarm_stack()} "${name}"` }),
-			onSuccess: async (_result, { name }) => {
-				toast.success(m.common_create_success({ resource: `${m.swarm_stack()} "${name}"` }));
-				goto(resolve('/(app)/swarm/stacks'), { refreshAll: true });
+	function deployStackSource(name: string) {
+		return bringUpStack({
+			name,
+			environmentId: destinationId,
+			serviceSource: data.serviceSource || undefined,
+			setLoading: (loading) => (ui.deploying = loading),
+			onSuccess: async () => {}
+		});
+	}
+
+	function removeServiceSource() {
+		openConfirmDialog({
+			title: m.common_remove_title({ resource: initialName }),
+			message: m.swarm_remove_saved_service_source(),
+			confirm: {
+				label: m.common_remove(),
+				destructive: true,
+				action: async () => {
+					await swarmService.removeStack(initialName, destinationId, true);
+					clearDraft();
+					await goto(resolve('/(app)/swarm/services'), { refreshAll: true });
+				}
 			}
 		});
 	}
 
-	async function handleSaveStackSource() {
+	function handleDeployFromEditor() {
+		if (!canDeploySource) return;
+		const save = sourceChanged;
+		const deploy = () => (save ? handleSaveStackSource(true) : deployStackSource(initialName));
+		if (data.composeService && !data.serviceSource) confirmOwningStackDeploy(initialName, deploy, save);
+		else void deploy();
+	}
+
+	async function handleSaveStackSource(deploy = false) {
+		if (!canSaveSource) return;
 		await submitComposeResourceForm({
 			validate: form.validate,
 			setLoading: (value) => (ui.saving = value),
-			submit: ({ name, composeContent, envContent }) =>
-				swarmService.updateStackSource(
-					name,
-					changedFields<SwarmStackSourceUpdate, SwarmStackSourceWritable>(
-						{
-							composeContent: data.defaultTemplate,
-							overrideContent: data.overrideTemplate,
-							envContent: data.envTemplate,
-							files: data.sourceFiles
-						},
-						{
-							composeContent,
-							overrideContent,
-							envContent,
-							files: buildStackFilePayload()
-						}
-					),
-					destinationId
-				),
+			submit: ({ name }) =>
+				isEditMode
+					? swarmService.updateStackSource(
+							name,
+							changedFields<SwarmStackSourceUpdate, SwarmStackSourceWritable>(originalSource, editedSource),
+							destinationId,
+							data.serviceSource || undefined
+						)
+					: swarmService.createStackSource(name, editedSource, destinationId, data.serviceSource || undefined),
 			failureMessage: (name) => m.common_update_failed({ resource: `${m.swarm_stack()} "${name}"` }),
 			onSuccess: async (_result, { name }) => {
-				toast.success(m.saved_not_deployed());
-				goto(
+				clearDraft();
+				if (deploy) {
+					await deployStackSource(name);
+				} else {
+					toast.success(m.saved_not_deployed());
+				}
+				if (data.serviceSource) {
+					const query = new URLSearchParams({ env: destinationId, fromStack: name, serviceSource: '1', prev: backHref });
+					await goto(`${resolve('/(app)/swarm/services/source')}?${query}`, { refreshAll: true });
+					return;
+				}
+				await goto(
 					resolve(`/(app)/swarm/stacks/[name]?env=${encodeURIComponent(destinationId)}&tab=source`, {
 						name: encodeURIComponent(name)
 					}),
@@ -323,43 +537,37 @@
 		});
 	}
 
-	const { composeHandlers, handleCreateTemplate } = createComposeTemplateDialogFlow({
-		getInputs: () => inputs,
-		setInputValue: (key, value) => {
-			if (key === 'envContent' && value.length > 0) envActive = true;
-			form.setValue(key, value);
-		},
-		closeTemplateDialog: () => (ui.showTemplateDialog = false),
-		validate: form.validate,
-		setLoading: (value) => (ui.creatingTemplate = value)
+	const sourceStatus = $derived.by(() => {
+		if (draftChanged) return draftSaved ? m.swarm_compose_draft_saved() : m.swarm_compose_draft_failed();
+		if (!isEditMode || sourceChanged) return m.swarm_stack_source_unsaved();
+		return m.swarm_stack_source_unchanged();
 	});
 
-	const canSubmit = $derived(
-		!!inputs.name.value && !!inputs.composeContent.value && !ui.saving && !ui.converting && !ui.isLoadingTemplateContent
+	const canSubmit = $derived(!!inputs.name.value.trim() && !!inputs.composeContent.value.trim() && !ui.saving);
+	const replacementReady = $derived(
+		!data.replacementSecretFile ||
+			(stackWorkspace.files.some((file) => file.relativePath === data.replacementSecretFile) &&
+				!!stackWorkspace.contents[data.replacementSecretFile])
 	);
+	const canSaveSource = $derived(replacementReady && canSubmit && !ui.deploying && (!isEditMode || sourceChanged));
+	const showDeploySource = $derived(
+		isEditMode &&
+			hasPermission('swarm-stacks:update', destinationId) &&
+			(!data.serviceSource ||
+				(hasPermission('swarm-services:create', destinationId) && hasPermission('swarm-services:update', destinationId)))
+	);
+	const canDeploySource = $derived(showDeploySource && replacementReady && canSubmit && !ui.deploying);
 </script>
 
 <div class="flex h-full min-h-0 flex-col">
-	<div class="sticky top-0 mb-2 border-b">
-		<div class="mx-auto flex h-16 max-w-full items-center justify-between gap-4 px-6">
-			<div class="flex items-center gap-4">
-				<ArcaneButton
-					action="base"
-					tone="ghost"
-					href={backHref}
-					class="gap-2 bg-transparent"
-					icon={ArrowLeftIcon}
-					customLabel={m.common_back()}
-				/>
-				<div class="hidden h-4 w-px bg-border sm:block"></div>
-				<div class="hidden items-center sm:flex">
-					<EnvironmentDestinationSelect
-						bind:value={destinationId}
-						permission={isEditMode ? 'swarm-stacks:update' : 'swarm-stacks:create'}
-						environments={data.environments}
-						variant="prefix"
-						readonly={isEditMode}
-					/>
+	<ComposeSourceHeader {backHref} status={sourceStatus}>
+		{#snippet identity()}
+			{#if scopedIdentity}
+				<ResourceHeaderIdentity {...scopedIdentity} />
+			{:else if isEditMode || data.adoptedStackName}
+				<ResourceHeaderIdentity icon={data.serviceSource ? ServicesIcon : StacksIcon} title={initialName} />
+			{:else}
+				<ResourceHeaderIdentity icon={data.serviceSource ? ServicesIcon : StacksIcon}>
 					<EditableName
 						bind:value={inputs.name.value}
 						bind:ref={nameInputRef}
@@ -367,124 +575,99 @@
 						error={inputs.name.error ?? undefined}
 						originalValue={initialName}
 						placeholder={m.compose_project_name_placeholder()}
-						canEdit={!isEditMode && !ui.saving && !ui.isLoadingTemplateContent}
-						class="hidden sm:block"
+						canEdit={!ui.saving}
 					/>
-				</div>
-			</div>
-
-			<div class="flex items-center gap-2">
-				<ComposeCreateMenu
-					tooltipOpen={!inputs.name.value && !ui.saving && !ui.converting && !ui.isLoadingTemplateContent ? undefined : false}
-					tooltipVisible={inputs.name.value === ''}
-					tooltipTitle={m.compose_project_name_tooltip_title()}
-					tooltipDescription={m.compose_project_name_tooltip_description()}
-					tooltipExample={m.compose_project_name_tooltip_example()}
-					createDisabled={!canSubmit}
-					createLoading={ui.saving}
-					createLabel={submitLabel}
-					createLoadingLabel={submitLoadingLabel}
-					onCreate={() => handleSubmit()}
-					itemsDisabled={ui.saving || ui.converting || ui.isLoadingTemplateContent}
-					useTemplateLabel={m.common_use_template()}
-					onUseTemplate={() => (ui.showTemplateDialog = true)}
-					convertLabel={m.compose_convert_from_docker_run()}
-					onConvert={() => (ui.showConverterDialog = true)}
-					fromGitLabel={m.git_from_git_repo()}
-					onFromGit={() =>
-						goto(resolve(`/(app)/gitops?action=create&targetType=swarm_stack&env=${encodeURIComponent(destinationId)}`))}
-					createTemplateLabel={m.templates_create_template()}
-					createTemplateDisabled={!canSubmit || ui.creatingTemplate}
-					createTemplateLoading={ui.creatingTemplate}
-					onCreateTemplate={handleCreateTemplate}
+				</ResourceHeaderIdentity>
+			{/if}
+		{/snippet}
+		{#snippet actions(size)}
+			{#if data.serviceSource && isEditMode && hasPermission('swarm-services:delete', destinationId) && hasPermission('swarm-stacks:delete', destinationId)}
+				<ArcaneButton
+					action="remove"
+					{size}
+					title={m.common_remove()}
+					disabled={ui.saving || ui.deploying}
+					onclick={removeServiceSource}
 				/>
-			</div>
-		</div>
-	</div>
-
-	<p class="px-6 pb-2 text-xs text-muted-foreground">{m.shared_stack_variables_hint({ reference: '${KEY}' })}</p>
+			{/if}
+			{#if data.serviceSource && !isEditMode && !data.adoptedStackName && hasPermission('git-repositories:read', '')}
+				<ArcaneButton action="pull" {size} customLabel={m.swarm_stack_import_git()} onclick={() => (importOpen = true)} />
+			{/if}
+			<ArcaneButton
+				action="cancel"
+				{size}
+				title={m.common_cancel()}
+				tone="ghost"
+				disabled={ui.saving || ui.deploying}
+				onclick={cancelEdit}
+			/>
+			{#if !isEditMode && !data.adoptedStackName && !data.selectedTemplate && data.canUseTemplates}
+				<ArcaneButton
+					action="template"
+					{size}
+					title={m.common_use_template()}
+					tone="ghost"
+					customLabel={m.common_use_template()}
+					href={resourceDetailHref(resolve('/(app)/projects/templates'))}
+				/>
+			{/if}
+			<SaveAsTemplate
+				{size}
+				sourceName={data.composeService || inputs.name.value}
+				kind={data.serviceSource || data.composeService || data.selectedTemplate?.kind === 'service' ? 'service' : 'stack'}
+				disabled={!!data.replacementSecretFile || !inputs.composeContent.value.trim() || ui.saving || ui.deploying}
+				getSource={getTemplateSource}
+			/>
+			<ArcaneButton
+				action="save"
+				{size}
+				title={submitLabel}
+				customLabel={submitLabel}
+				disabled={!canSaveSource}
+				loading={ui.saving}
+				loadingLabel={m.common_saving()}
+				onclick={() => handleSaveStackSource()}
+			/>
+			{#if showDeploySource && !data.replacementSecretFile}
+				<ArcaneButton
+					action="deploy"
+					{size}
+					title={sourceChanged ? m.projects_save_and_deploy() : m.deploy_saved_source()}
+					customLabel={sourceChanged ? m.projects_save_and_deploy() : m.deploy_saved_source()}
+					disabled={!canDeploySource}
+					loading={ui.deploying}
+					onclick={handleDeployFromEditor}
+				/>
+			{/if}
+		{/snippet}
+	</ComposeSourceHeader>
 
 	<div class="flex min-h-0 flex-1 overflow-hidden">
 		<div class="mx-auto h-full w-full max-w-full min-w-0">
 			<div class="flex h-full min-h-0 flex-col">
-				<div class="flex flex-shrink-0 items-center px-2 py-4 sm:hidden sm:px-6">
-					<EnvironmentDestinationSelect
-						bind:value={destinationId}
-						permission={isEditMode ? 'swarm-stacks:update' : 'swarm-stacks:create'}
-						environments={data.environments}
-						variant="prefix"
-						readonly={isEditMode}
-					/>
-					<EditableName
-						bind:value={inputs.name.value}
-						bind:ref={nameInputRef}
-						variant="block"
-						error={inputs.name.error ?? undefined}
-						originalValue={initialName}
-						placeholder={m.compose_project_name_placeholder()}
-						canEdit={!isEditMode && !ui.saving && !ui.isLoadingTemplateContent}
-					/>
-				</div>
-
-				<form class="flex h-full min-h-0 flex-1 flex-col gap-3 px-2 pb-4 sm:px-6" onsubmit={preventDefault(handleSubmit)}>
-					{#if loadNotices.length > 0}
+				<form
+					class="flex h-full min-h-0 flex-1 flex-col gap-3 px-2 pb-4 sm:px-6"
+					onsubmit={preventDefault(() => handleSaveStackSource())}
+				>
+					{#if data.usesObservedCompose || data.onboardConfigs || loadNotices.length > 0}
 						<Alert.Root variant="warning" size="sm">
 							<AlertIcon class="size-4" />
 							<Alert.Description>
+								{#if data.usesObservedCompose}
+									<p>{data.adoptedServiceId ? m.swarm_stack_adopt_service_hint() : m.swarm_stack_adopt_observed_hint()}</p>
+								{/if}
+								{#if data.onboardConfigs}
+									<p>{data.onboardedConfigCount ? m.swarm_configs_onboard_review() : m.swarm_configs_onboard_none()}</p>
+								{/if}
 								{#each loadNotices as notice (notice)}
 									<p>{notice}</p>
 								{/each}
 							</Alert.Description>
 						</Alert.Root>
 					{/if}
-					{#if !isEditMode}
-						<div class="flex shrink-0 flex-wrap items-center gap-x-6 gap-y-3 rounded-lg border border-border bg-card px-4 py-3">
-							<div class="flex items-center gap-2">
-								<Checkbox
-									id="swarm-stack-prune"
-									checked={deployOptions.prune}
-									onCheckedChange={(checked) => (deployOptions.prune = checked === true)}
-								/>
-								<Label for="swarm-stack-prune" weight="normal">{m.swarm_stack_deploy_prune()}</Label>
-							</div>
-							<div class="flex items-start gap-2">
-								<Checkbox
-									id="swarm-stack-registry-auth"
-									class="mt-0.5"
-									aria-describedby="swarm-stack-registry-auth-hint"
-									checked={deployOptions.withRegistryAuth}
-									onCheckedChange={(checked) => (deployOptions.withRegistryAuth = checked === true)}
-								/>
-								<div class="grid gap-1">
-									<Label for="swarm-stack-registry-auth" weight="normal">{m.swarm_stack_registry_auth()}</Label>
-									<p id="swarm-stack-registry-auth-hint" class="max-w-80 text-xs text-muted-foreground">
-										{m.private_image_pull_credentials_hint()}
-									</p>
-								</div>
-							</div>
-							<div class="flex min-w-56 items-center gap-2">
-								<Label for="swarm-stack-resolve-image" weight="normal" class="shrink-0">{m.swarm_stack_resolve_image()}</Label>
-								<Select.Root type="single" bind:value={deployOptions.resolveImage}>
-									<Select.Trigger id="swarm-stack-resolve-image" class="h-8 min-w-32">
-										<span class="truncate">
-											{#if deployOptions.resolveImage === 'changed'}
-												{m.swarm_stack_resolve_image_changed()}
-											{:else if deployOptions.resolveImage === 'never'}
-												{m.common_never()}
-											{:else}
-												{m.common_always()}
-											{/if}
-										</span>
-									</Select.Trigger>
-									<Select.Content>
-										<Select.Item value="always">{m.common_always()}</Select.Item>
-										<Select.Item value="changed">{m.swarm_stack_resolve_image_changed()}</Select.Item>
-										<Select.Item value="never">{m.common_never()}</Select.Item>
-									</Select.Content>
-								</Select.Root>
-							</div>
-						</div>
-					{/if}
+					<p class="text-xs text-muted-foreground" data-workspace-variable-hint>
+						{m.shared_stack_variables_hint({ reference: '${KEY}' })}
+					</p>
 					<div class="flex min-h-0 flex-1 flex-col">
 						<ResizableSplit
 							class="min-h-0 flex-1"
@@ -508,7 +691,7 @@
 									rootMenuItems={stackWorkspaceRootMenuItems}
 									entries={stackFileEntries}
 									selectedFile={stackWorkspace.selectedKey}
-									disabled={ui.saving || ui.isLoadingTemplateContent}
+									disabled={ui.saving}
 									onSelect={stackWorkspace.openTab}
 									onCreateFile={stackWorkspace.createFile}
 									onCreateFolder={stackWorkspace.createFolder}
@@ -542,8 +725,11 @@
 											<CodePanel
 												variant="plain"
 												bind:open={composeOpen}
-												title="compose.yaml"
+												title={data.composePath}
+												composeService={data.composeService}
+												composeResource={data.composeResource}
 												language="yaml"
+												validationMode="compose"
 												bind:value={inputs.composeContent.value}
 												error={inputs.composeContent.error ?? undefined}
 												fileId={isEditMode ? `swarm:stacks:${initialName}:compose` : 'swarm:stacks:new:compose'}
@@ -568,7 +754,10 @@
 													variant="plain"
 													open={true}
 													title="compose.override.yaml"
+													composeService={data.composeService}
+													composeResource={data.composeResource}
 													language="yaml"
+													validationMode="compose"
 													bind:value={overrideContent}
 													fileId={isEditMode ? `swarm:stacks:${initialName}:override` : 'swarm:stacks:new:override'}
 													editorContext={stackEditorContext}
@@ -591,18 +780,31 @@
 											/>
 										{:else if activeStackTab.startsWith('file:')}
 											{@const relativePath = activeStackTab.slice(5)}
-											<CodePanel
-												variant="plain"
-												open={true}
-												title={relativePath}
-												language={workspaceFileLanguage(relativePath)}
-												validationMode="none"
-												bind:value={stackWorkspace.contents[relativePath]}
-												fileId={`swarm:stacks:${isEditMode ? initialName : 'new'}:file:${relativePath}`}
-												editorContext={stackEditorContext}
-												bind:outlineOpen={treeOutlineOpen}
-												bind:commandPaletteOpen={treeCommandPaletteOpen}
-											/>
+											{#if stackWorkspace.binaryFiles[relativePath]}
+												<p class="p-4 text-sm text-muted-foreground">{m.workspace_binary_readonly()}</p>
+											{:else if isProtectedStackFile(relativePath)}
+												<StackSecretEditor
+													replacement={relativePath === data.replacementSecretFile}
+													needsSopsKey={data.sourceFiles.find((file) => file.relativePath === relativePath)?.needsSopsKey}
+													loadValue={() => loadStackSecret(relativePath)}
+													filePath={relativePath.startsWith('files/') ? relativePath : undefined}
+													label={relativePath.startsWith('secrets/') ? m.stack_secret_value() : m.swarm_configs_content_label()}
+													onChange={(value) => (stackWorkspace.contents[relativePath] = value)}
+												/>
+											{:else}
+												<CodePanel
+													variant="plain"
+													open={true}
+													title={relativePath}
+													language={detectWorkspaceFileLanguage(relativePath, stackWorkspace.contents[relativePath] ?? '')}
+													validationMode="none"
+													bind:value={stackWorkspace.contents[relativePath]}
+													fileId={`swarm:stacks:${isEditMode ? initialName : 'new'}:file:${relativePath}`}
+													editorContext={stackEditorContext}
+													bind:outlineOpen={treeOutlineOpen}
+													bind:commandPaletteOpen={treeCommandPaletteOpen}
+												/>
+											{/if}
 										{/if}
 									{/key}
 								</EditorTabStrip>
@@ -615,16 +817,4 @@
 	</div>
 </div>
 
-<DockerRunConverterDialog
-	bind:open={ui.showConverterDialog}
-	environmentId={destinationId}
-	bind:converting={ui.converting}
-	onConverted={composeHandlers.handleDockerRunConverted}
-/>
-
-<TemplateSelectionDialog
-	bind:open={ui.showTemplateDialog}
-	templates={data.composeTemplates || []}
-	onSelect={composeHandlers.handleTemplateSelect}
-	onDownloadSuccess={refreshAll}
-/>
+<SourceImportDialog bind:open={importOpen} environmentId={destinationId} kind="service" />

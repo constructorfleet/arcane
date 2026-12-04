@@ -39,6 +39,7 @@ export const queryKeys = {
 			['swarm', scope, 'secrets', stableSerialize(options)] as const,
 		listPrefix: (scope: string, kind: 'services' | 'tasks' | 'stacks' | 'nodes' | 'configs' | 'secrets') =>
 			['swarm', scope, kind] as const,
+		stackSource: (environmentId: string, name: string) => ['swarm', environmentId, 'stack-source', name] as const,
 		stack: (environmentId: string, name: string) => ['swarm', environmentId, 'stack', name] as const,
 		stackServices: (environmentId: string, name: string, options: SearchPaginationSortRequest) =>
 			['swarm', environmentId, 'stack', name, 'services', stableSerialize(options)] as const,

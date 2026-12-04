@@ -789,6 +789,10 @@ input:autofill:active {
 	}
 }
 
+@utility page-top-inset {
+	@apply pt-3 md:pt-5;
+}
+
 @utility rounded-inherit {
 	border-radius: inherit;
 }

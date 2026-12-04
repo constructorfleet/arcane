@@ -30,6 +30,7 @@ const (
 	resourceHashLabel       = "app.getarcane.swarm.resource.hash"
 	legacyResourceTypeLabel = "io.getarcane.swarm.resource.type"
 	resourceNameMaxHash     = 12
+	resourceNameMaxLength   = 64
 )
 
 var (
@@ -96,11 +97,15 @@ func hashManagedFileResource(config composegotypes.FileObjectConfig, data []byte
 
 func managedResourceName(logicalName, hash string) string {
 	hash = strings.TrimSpace(hash)
-	if len(hash) > resourceNameMaxHash {
-		hash = hash[:resourceNameMaxHash]
-	}
 	if hash == "" {
 		return logicalName
 	}
-	return fmt.Sprintf("%s_%s", logicalName, hash)
+	suffixLength := min(len(hash), resourceNameMaxHash)
+	if len(logicalName)+1+suffixLength > resourceNameMaxLength {
+		// Keep distinct logical names distinct even when their prefixes and data match.
+		hash = kit.SHA256Hex(logicalName + "\x00" + hash)
+		logicalName = logicalName[:resourceNameMaxLength-1-resourceNameMaxHash]
+		suffixLength = resourceNameMaxHash
+	}
+	return fmt.Sprintf("%s_%s", logicalName, hash[:suffixLength])
 }

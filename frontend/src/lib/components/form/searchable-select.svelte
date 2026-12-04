@@ -38,7 +38,9 @@
 		variant = 'outline',
 		size = 'sm',
 		showCheckboxes = true,
+		menuWidth = 'anchor',
 		class: className,
+		'aria-label': ariaLabel,
 		'aria-describedby': ariaDescribedby,
 		'aria-errormessage': ariaErrormessage
 	}: {
@@ -60,7 +62,9 @@
 		variant?: 'default' | 'destructive' | 'outline' | 'secondary' | 'ghost' | 'link';
 		size?: ArcaneButtonSize;
 		showCheckboxes?: boolean;
+		menuWidth?: 'anchor' | 'wide';
 		class?: string;
+		'aria-label'?: string;
 		'aria-describedby'?: string;
 		'aria-errormessage'?: string;
 	} = $props();
@@ -135,6 +139,7 @@
 				role="combobox"
 				aria-expanded={open}
 				aria-invalid={!!ariaErrormessage}
+				aria-label={ariaLabel}
 				aria-describedby={ariaDescribedby}
 				aria-errormessage={ariaErrormessage}
 				{disabled}
@@ -151,7 +156,10 @@
 			</ArcaneButton>
 		{/snippet}
 	</Popover.Trigger>
-	<Popover.Content class="w-(--bits-popover-anchor-width)">
+	<Popover.Content
+		align={menuWidth === 'wide' ? 'start' : 'center'}
+		class={menuWidth === 'wide' ? 'w-80 max-w-(--bits-popover-content-available-width)' : 'w-(--bits-popover-anchor-width)'}
+	>
 		<Command.Root shouldFilter={false}>
 			{#if !disableSearch}
 				<Command.Input placeholder={m.common_search()} bind:value={searchText} {oninput} />
@@ -191,7 +199,14 @@
 							{:else}
 								<CheckIcon class={cn('mr-2 size-4', isSelected ? 'opacity-100' : 'opacity-0')} />
 							{/if}
-							<span class={cn('min-w-0 flex-1 truncate', item.disabled && 'text-muted-foreground')} title={item.label}>
+							<span
+								class={cn(
+									'min-w-0 flex-1',
+									menuWidth === 'wide' ? 'wrap-anywhere whitespace-normal' : 'truncate',
+									item.disabled && 'text-muted-foreground'
+								)}
+								title={item.label}
+							>
 								{item.label}
 							</span>
 							{#if item.hint}

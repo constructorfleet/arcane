@@ -234,7 +234,15 @@ export interface ContainerResourceSampleBatch {
 	timestamp: string;
 }
 
+export interface ContainerAdoptedSource {
+	projectId: string;
+	projectName: string;
+	serviceName: string;
+}
+
 export interface ContainerSummary {
+	adoptedSource?: ContainerAdoptedSource;
+
 	id: string;
 	names: string[];
 	image: string;
@@ -272,6 +280,7 @@ export interface ContainerSummaryGroup {
 }
 
 export interface ContainerDetails {
+	adoptedSource?: ContainerAdoptedSource;
 	id: string;
 	name: string;
 	image: string;

@@ -48,7 +48,15 @@ type (
 		IsFolderTemplate bool          `json:"isFolderTemplate"`
 	}
 
+	TemplateBundle struct {
+		ComposePath     string          `json:"composePath,omitempty"`
+		OverrideContent string          `json:"overrideContent,omitempty"`
+		Files           []SwarmSyncFile `json:"files,omitempty"`
+	}
+
 	Template struct {
+		Kind       string            `json:"kind,omitempty" enum:"compose,stack,service"`
+		Bundle     *TemplateBundle   `json:"bundle,omitempty"`
 		EnvContent *string           `json:"envContent,omitempty"`
 		RegistryID *string           `json:"registryId,omitempty" readOnly:"true"`
 		Registry   *TemplateRegistry `json:"registry,omitempty" readOnly:"true"`

@@ -19,6 +19,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/activity"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
+	"getarcane.dev/arcane/v3/internal/middleware"
 	"getarcane.dev/arcane/v3/internal/project/children/tags"
 	activitylib "getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
@@ -138,6 +139,12 @@ type (
 		EnvironmentID string `path:"id" doc:"Environment ID"`
 		ProjectID     string `path:"projectId" doc:"Project ID"`
 		RelativePath  string `query:"relativePath" doc:"Path relative to the project workspace root"`
+		Reveal        bool   `query:"reveal" doc:"Reveal the content of a protected file"`
+	}
+
+	GetProjectWorkspaceFileOutput struct {
+		CacheControl string `header:"Cache-Control"`
+		Body         types.ApiResponse[types.WorkspaceFileContent]
 	}
 
 	UpdateProjectWorkspaceInput struct {
@@ -475,6 +482,30 @@ func (h *ProjectHandler) RunProjectAction(ctx context.Context, input *ProjectAct
 	return h.runProjectActivityAction(ctx, input.EnvironmentID, input.ProjectID, cfg)
 }
 
+func (h *ProjectHandler) AdoptComposeContainer(ctx context.Context, input *struct {
+	EnvironmentID string `path:"id"`
+	Body          struct {
+		ContainerID string `json:"containerId" minLength:"1" maxLength:"128"`
+	}
+},
+) (*handlerutil.Out[types.GitComposeSourceImportResponse], error) {
+	permissions, _ := middleware.PermissionsFromContext(ctx)
+	if !permissions.IsGlobalAdmin() {
+		return nil, huma.Error403Forbidden("adoption from an external directory requires a global administrator")
+	}
+	if input.EnvironmentID != "0" {
+		return nil, huma.Error400BadRequest("adopt the source on the host that has its Compose directory")
+	}
+	project, err := h.projectService.AdoptComposeContainer(ctx, input.Body.ContainerID, handlerutil.CurrentActor(ctx))
+	if err != nil {
+		apiErr := common.ToAPIError(err)
+		return nil, huma.NewError(apiErr.HTTPStatus(), "Failed to adopt Compose source: "+err.Error())
+	}
+	return &handlerutil.Out[types.GitComposeSourceImportResponse]{
+		Body: types.ApiResponse[types.GitComposeSourceImportResponse]{Success: true, Data: *project},
+	}, nil
+}
+
 func (h *ProjectHandler) CreateProject(ctx context.Context, input *CreateProjectInput) (*handlerutil.Out[types.CreateProjectResponse], error) {
 	projectInput, err := handlerutil.ParseMultipartJSONPart[types.CreateProject](input.RawBody, "project")
 	if err != nil {
@@ -509,15 +540,16 @@ func (h *ProjectHandler) CreateProject(ctx context.Context, input *CreateProject
 	}, func(runtimeCtx context.Context) error {
 		var createErr error
 		proj, createErr = h.projectService.CreateProject(runtimeCtx, CreateProjectOptions{
-			EnvContent:     projectInput.EnvContent,
-			Uploads:        uploads,
-			TagColors:      projectInput.TagColors,
-			Actor:          *user,
-			Manifest:       manifest,
-			Name:           projectInput.Name,
-			ComposeContent: projectInput.ComposeContent,
-			Directory:      projectInput.Directory,
-			Tags:           projectInput.Tags,
+			OverrideContent: projectInput.OverrideContent,
+			EnvContent:      projectInput.EnvContent,
+			Uploads:         uploads,
+			TagColors:       projectInput.TagColors,
+			Actor:           *user,
+			Manifest:        manifest,
+			Name:            projectInput.Name,
+			ComposeContent:  projectInput.ComposeContent,
+			Directory:       projectInput.Directory,
+			Tags:            projectInput.Tags,
 		})
 		return createErr
 	})
@@ -859,15 +891,15 @@ func (h *ProjectHandler) GetProjectWorkspace(ctx context.Context, input *GetProj
 	return &handlerutil.Out[types.Workspace]{Body: types.ApiResponse[types.Workspace]{Success: true, Data: *result}}, nil
 }
 
-func (h *ProjectHandler) GetProjectWorkspaceFile(ctx context.Context, input *GetProjectWorkspaceFileInput) (*handlerutil.Out[types.WorkspaceFileContent], error) {
-	result, err := h.projectService.GetProjectWorkspaceFile(ctx, input.ProjectID, input.RelativePath)
+func (h *ProjectHandler) GetProjectWorkspaceFile(ctx context.Context, input *GetProjectWorkspaceFileInput) (*GetProjectWorkspaceFileOutput, error) {
+	result, err := h.projectService.GetProjectWorkspaceFile(ctx, input.ProjectID, input.RelativePath, input.Reveal)
 	if err != nil {
 		if apiErr := common.ToAPIError(err); apiErr.HTTPStatus() != http.StatusInternalServerError {
 			return nil, huma.NewError(apiErr.HTTPStatus(), apiErr.Message)
 		}
 		return nil, huma.Error500InternalServerError("internal error")
 	}
-	return &handlerutil.Out[types.WorkspaceFileContent]{Body: types.ApiResponse[types.WorkspaceFileContent]{Success: true, Data: *result}}, nil
+	return &GetProjectWorkspaceFileOutput{CacheControl: "no-store", Body: types.ApiResponse[types.WorkspaceFileContent]{Success: true, Data: *result}}, nil
 }
 
 func (h *ProjectHandler) DownloadProjectWorkspaceFile(ctx context.Context, input *GetProjectWorkspaceFileInput) (*huma.StreamResponse, error) {

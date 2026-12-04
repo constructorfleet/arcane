@@ -1,4 +1,13 @@
 import type { EnvVariable } from './env';
+import type { SwarmSyncFile } from './swarm';
+
+export type TemplateKind = 'compose' | 'stack' | 'service';
+
+export interface TemplateBundle {
+	composePath?: string;
+	overrideContent?: string;
+	files?: SwarmSyncFile[];
+}
 
 export interface RemoteTemplate {
 	id: string;
@@ -41,6 +50,8 @@ export interface TemplateContent {
 }
 
 export interface Template {
+	kind?: TemplateKind;
+	bundle?: TemplateBundle;
 	id: string;
 	name: string;
 	description: string;

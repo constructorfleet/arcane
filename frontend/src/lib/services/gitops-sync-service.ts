@@ -8,9 +8,7 @@ import type {
 	GitOpsSync,
 	GitOpsSyncCounts,
 	GitOpsSyncResult,
-	GitOpsSyncStatus,
-	ImportGitOpsSyncRequest,
-	ImportGitOpsSyncResponse
+	GitOpsSyncStatus
 } from '#lib/types/gitops.js';
 import type { GitOpsSyncCreate, GitOpsSyncUpdate } from '#lib/types/ui/gitops.js';
 import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
@@ -41,12 +39,8 @@ class GitOpsSyncService extends BaseAPIService {
 		return this.handleResponse(this.api.patch(`/agents/${environmentId}/gitops/syncs/${syncId}`, sync));
 	}
 
-	async deleteSync(environmentId: string, syncId: string, removeStack = false): Promise<void> {
-		return this.handleResponse(
-			this.api.delete(`/agents/${environmentId}/gitops/syncs/${syncId}`, {
-				params: removeStack ? { removeStack } : undefined
-			})
-		);
+	async deleteSync(environmentId: string, syncId: string): Promise<void> {
+		return this.handleResponse(this.api.delete(`/agents/${environmentId}/gitops/syncs/${syncId}`));
 	}
 
 	async performSync(environmentId: string, syncId: string): Promise<GitOpsSyncResult> {
@@ -62,10 +56,6 @@ class GitOpsSyncService extends BaseAPIService {
 	async browseFiles(environmentId: string, syncId: string, path?: string): Promise<GitOpsBrowseResponse> {
 		const params = path ? { path } : {};
 		return this.handleResponse(this.api.get(`/agents/${environmentId}/gitops/syncs/${syncId}/files`, { params }));
-	}
-
-	async importSyncs(environmentId: string, syncs: ImportGitOpsSyncRequest[]): Promise<ImportGitOpsSyncResponse> {
-		return this.handleResponse(this.api.post(`/agents/${environmentId}/gitops/syncs/import`, syncs));
 	}
 
 	async previewBackup(environmentId: string, syncId: string): Promise<GitOpsBackupPreview> {

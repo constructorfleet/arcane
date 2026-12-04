@@ -14,6 +14,7 @@ import (
 	"sync"
 	"testing"
 
+	"filippo.io/age"
 	"github.com/containerd/errdefs"
 	"github.com/libtnb/sqlite"
 	"github.com/moby/moby/api/types/swarm"
@@ -30,6 +31,7 @@ import (
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/arcane/v3/pkg/pagination"
 	"getarcane.dev/arcane/v3/pkg/projects"
+	libswarm "getarcane.dev/arcane/v3/pkg/swarm"
 	"getarcane.dev/types/v3"
 )
 
@@ -175,8 +177,8 @@ func TestService_UpdateAndGetStackSource_UsesStoredFilesWithoutSwarmManager(t *t
 	require.Equal(t, "demo-stack", updated.Name)
 	require.Zero(t, deployRec.calls, "saving source must never deploy")
 
-	composePath := filepath.Join(rootDir, "0", "demo-stack", "compose.yaml")
-	envPath := filepath.Join(rootDir, "0", "demo-stack", ".env")
+	composePath := filepath.Join(rootDir, "stacks", "demo-stack", "compose.yaml")
+	envPath := filepath.Join(rootDir, "stacks", "demo-stack", ".env")
 	require.FileExists(t, composePath)
 	require.FileExists(t, envPath)
 
@@ -199,8 +201,8 @@ func TestService_UpdateAndGetStackSource_UsesStoredFilesWithoutSwarmManager(t *t
 	})
 	require.NoError(t, err)
 	require.Zero(t, deployRec.calls)
-	require.FileExists(t, filepath.Join(rootDir, "0", "demo-stack", "config", "nginx.conf"))
-	require.FileExists(t, filepath.Join(rootDir, "0", "demo-stack", "scripts", "setup.sh"))
+	require.FileExists(t, filepath.Join(rootDir, "stacks", "demo-stack", "config", "nginx.conf"))
+	require.FileExists(t, filepath.Join(rootDir, "stacks", "demo-stack", "scripts", "setup.sh"))
 
 	source, err = svc.GetStackSource(ctx, "0", "demo-stack")
 	require.NoError(t, err)
@@ -217,7 +219,7 @@ func TestService_UpdateAndGetStackSource_UsesStoredFilesWithoutSwarmManager(t *t
 		Submitted: fullStackSourceSubmitted,
 	})
 	require.NoError(t, err)
-	require.NoFileExists(t, filepath.Join(rootDir, "0", "demo-stack", "scripts", "setup.sh"))
+	require.NoFileExists(t, filepath.Join(rootDir, "stacks", "demo-stack", "scripts", "setup.sh"))
 	source, err = svc.GetStackSource(ctx, "0", "demo-stack")
 	require.NoError(t, err)
 	require.Len(t, source.Files, 1)
@@ -271,7 +273,7 @@ func TestService_UpdateAndGetStackSource_UsesStoredFilesWithoutSwarmManager(t *t
 		t.Logf("source-storage failure response=%+v error=%v fake-Docker requests=%v", response, deployErr, requests)
 		observed := slices.Clone(requests)
 		requestsMu.Unlock()
-		require.ErrorContains(t, deployErr, "failed to create swarm stack source root")
+		require.ErrorContains(t, deployErr, "failed to resolve swarm stack source layout")
 		require.Nil(t, response)
 		require.Empty(t, observed, "source persistence failure must stop before Docker calls")
 	})
@@ -291,7 +293,7 @@ func TestService_UpdateAndGetStackSource_RoundTripsOverride(t *testing.T) {
 	})
 	stubStackSourceUpdateDeploy(t)
 
-	overridePath := filepath.Join(rootDir, "0", "demo-stack", "compose.override.yaml")
+	overridePath := filepath.Join(rootDir, "stacks", "demo-stack", "compose.override.yaml")
 
 	updated, err := svc.UpdateStackSource(ctx, "0", "demo-stack", StackSourceUpdate{
 		Source: types.SwarmStackSource{
@@ -323,6 +325,131 @@ func TestService_UpdateAndGetStackSource_RoundTripsOverride(t *testing.T) {
 	source, err = svc.GetStackSource(ctx, "0", "demo-stack")
 	require.NoError(t, err)
 	require.Empty(t, source.OverrideContent)
+}
+
+func TestService_CreateStackSource_SavesNewBundleWithoutReplacingExistingSource(t *testing.T) {
+	ctx := t.Context()
+	t.Setenv("ARCANE_SWARM_STACK_SOURCES_DIRECTORY", t.TempDir())
+	settingsSvc, err := newSettingsServiceForSwarmTest(t, ctx, setupSwarmServiceTestDB(t))
+	require.NoError(t, err)
+	svc := NewService(ServiceParams{SettingsService: settingsSvc})
+	source := types.SwarmStackSource{
+		ComposeContent: "services:\n  web:\n    image: nginx:alpine\n",
+		EnvContent:     "MODE=demo\n",
+		Files:          []types.SwarmSyncFile{{RelativePath: "files/demo", Content: []byte("fixture")}},
+	}
+
+	created, err := svc.CreateStackSource(ctx, "0", "saved-stack", source)
+	require.NoError(t, err)
+	require.Equal(t, "saved-stack", created.Name)
+	require.Equal(t, source.ComposeContent, created.ComposeContent)
+
+	_, err = svc.CreateStackSource(ctx, "0", "saved-stack", types.SwarmStackSource{ComposeContent: "services: {}"})
+	require.ErrorIs(t, err, errdefs.ErrAlreadyExists)
+	stored, err := svc.GetStackSource(ctx, "0", "saved-stack")
+	require.NoError(t, err)
+	require.Equal(t, created, stored)
+}
+
+func TestService_StackSourcesSeparateTargetAndResourceDirectories(t *testing.T) {
+	ctx := t.Context()
+	root := t.TempDir()
+	t.Setenv("ARCANE_SWARM_STACK_SOURCES_DIRECTORY", root)
+	settingsService, err := newSettingsServiceForSwarmTest(t, ctx, setupSwarmServiceTestDB(t))
+	require.NoError(t, err)
+	svc := NewService(ServiceParams{SettingsService: settingsService})
+
+	compose := "services: {}\n"
+	legacy := filepath.Join(root, "0", "legacy")
+	require.NoError(t, os.MkdirAll(legacy, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(legacy, "compose.yaml"), []byte(compose), 0o600))
+	source := types.SwarmStackSource{ComposeContent: compose, ComposePath: types.SwarmCDComposePath}
+	_, err = svc.CreateStackSource(ctx, "0", "legacy", source)
+	require.ErrorIs(t, err, errdefs.ErrAlreadyExists)
+	_, err = svc.CreateStackSource(ctx, "0", "shared-name", source)
+	require.NoError(t, err)
+	_, err = svc.CreateStackSource(ctx, "remote", "shared-name", source)
+	require.NoError(t, err)
+
+	require.FileExists(t, filepath.Join(root, "stacks", "shared-name", "compose", "compose.yml"))
+	require.FileExists(t, filepath.Join(root, "targets", "remote", "stacks", "shared-name", "compose", "compose.yml"))
+	local, err := svc.listPersistedStackSources(ctx, "0")
+	require.NoError(t, err)
+	require.Contains(t, local, "legacy")
+	require.Contains(t, local, "shared-name")
+	remote, err := svc.listPersistedStackSources(ctx, "remote")
+	require.NoError(t, err)
+	require.Len(t, remote, 1)
+	require.Contains(t, remote, "shared-name")
+}
+
+func TestService_RejectsComposeProjectNameInStackSource(t *testing.T) {
+	ctx := t.Context()
+	t.Setenv("ARCANE_SWARM_STACK_SOURCES_DIRECTORY", t.TempDir())
+	settingsService, err := newSettingsServiceForSwarmTest(t, ctx, setupSwarmServiceTestDB(t))
+	require.NoError(t, err)
+	svc := NewService(ServiceParams{SettingsService: settingsService})
+	_, err = svc.CreateStackSource(ctx, "0", "bundle", types.SwarmStackSource{
+		ComposeContent: "name: wrong\nservices: {}\n",
+		ComposePath:    types.SwarmCDComposePath,
+	})
+	require.ErrorContains(t, err, "remove top-level name")
+	_, err = svc.GetStackSource(ctx, "0", "bundle")
+	require.ErrorIs(t, err, errdefs.ErrNotFound)
+}
+
+func TestService_ProtectsNewSecretFilesWithConfiguredAgeRecipients(t *testing.T) {
+	ctx := t.Context()
+	t.Setenv("ARCANE_SWARM_STACK_SOURCES_DIRECTORY", t.TempDir())
+	identity, err := age.GenerateX25519Identity()
+	require.NoError(t, err)
+	t.Setenv("SOPS_AGE_KEY", identity.String())
+	t.Setenv("ARCANE_SWARM_SOPS_AGE_RECIPIENTS", identity.Recipient().String())
+	settingsService, err := newSettingsServiceForSwarmTest(t, ctx, setupSwarmServiceTestDB(t))
+	require.NoError(t, err)
+	svc := NewService(ServiceParams{SettingsService: settingsService})
+	plaintext := []byte("disposable fixture value\n")
+	created, err := svc.CreateStackSource(ctx, "0", "encrypted", types.SwarmStackSource{
+		ComposeContent: "services: {}\n",
+		ComposePath:    types.SwarmCDComposePath,
+		Files:          []types.SwarmSyncFile{{RelativePath: "secrets/password", Content: plaintext}},
+	})
+	require.NoError(t, err)
+	require.Len(t, created.Files, 1)
+	ciphertext := created.Files[0].Content
+	require.NotContains(t, string(ciphertext), string(plaintext))
+	require.Contains(t, string(ciphertext), "ENC[")
+	source, err := svc.GetStackSource(ctx, "0", "encrypted")
+	require.NoError(t, err)
+	require.Equal(t, ciphertext, source.Files[0].Content)
+	secret, err := svc.ReadStackSourceSecret(ctx, "0", "encrypted", "secrets/password")
+	require.NoError(t, err)
+	require.Equal(t, plaintext, secret.Content)
+	_, err = svc.ReadStackSourceSecret(ctx, "0", "encrypted", "secrets/../compose/compose.yml")
+	require.ErrorContains(t, err, "select a file under secrets/")
+	updated, err := svc.UpdateStackSource(ctx, "0", "encrypted", StackSourceUpdate{
+		Submitted: map[string]bool{"files": true}, Source: *source,
+	})
+	require.NoError(t, err)
+	require.Equal(t, ciphertext, updated.Files[0].Content)
+
+	_, err = svc.CreateStackSource(ctx, "0", "config", types.SwarmStackSource{
+		ComposeContent: "services: {}\n",
+		ComposePath:    types.SwarmCDComposePath,
+		Files:          []types.SwarmSyncFile{{RelativePath: "files/settings", Content: ciphertext}},
+	})
+	require.NoError(t, err)
+	replacement := []byte("replacement fixture")
+	updated, err = svc.UpdateStackSource(ctx, "0", "config", StackSourceUpdate{
+		Submitted: map[string]bool{"files": true},
+		Source:    types.SwarmStackSource{Files: []types.SwarmSyncFile{{RelativePath: "files/settings", Content: replacement}}},
+	})
+	require.NoError(t, err)
+	require.Contains(t, string(updated.Files[0].Content), "ENC[")
+	require.NotContains(t, string(updated.Files[0].Content), string(replacement))
+	revealed, err := svc.ReadStackSourceSecret(ctx, "0", "config", "files/settings")
+	require.NoError(t, err)
+	require.Equal(t, replacement, revealed.Content)
 }
 
 func TestService_UpdateStackSource_PreservesDraftIndependentlyOfDeployment(t *testing.T) {
@@ -764,4 +891,91 @@ func TestService_SharedStackInputs(t *testing.T) {
 			require.Error(t, sourceErr)
 		})
 	}
+}
+
+func TestService_SwarmCDBundleKeepsSiblingFiles(t *testing.T) {
+	ctx := t.Context()
+	db := setupSwarmServiceTestDB(t)
+	root := t.TempDir()
+	t.Setenv("ARCANE_SWARM_STACK_SOURCES_DIRECTORY", root)
+	identity, err := age.GenerateX25519Identity()
+	require.NoError(t, err)
+	t.Setenv("ARCANE_SWARM_SOPS_AGE_RECIPIENTS", identity.Recipient().String())
+	settingsSvc, err := newSettingsServiceForSwarmTest(t, ctx, db)
+	require.NoError(t, err)
+	svc, docker := newSharedStackTestService(t, db, settingsSvc)
+
+	const compose = `services:
+  app:
+    image: busybox:1.37
+    configs: [settings]
+    secrets: [password]
+    deploy:
+      replicas: 0
+configs:
+  settings:
+    file: ../files/settings
+secrets:
+  password:
+    file: ../secrets/password
+`
+	encrypted, err := libswarm.EncryptSourceSecret([]byte("unavailable fixture"), "password", identity.Recipient().String())
+	require.NoError(t, err)
+	files := []types.SwarmSyncFile{
+		{RelativePath: "files/settings", Content: []byte("mode=test")},
+		{RelativePath: "secrets/password", Content: encrypted, NeedsSOPSKey: true},
+	}
+
+	_, err = svc.UpdateStackSource(ctx, "0", "bundle", StackSourceUpdate{
+		Submitted: fullStackSourceSubmitted,
+		Source: types.SwarmStackSource{
+			ComposePath: types.SwarmCDComposePath, ComposeContent: compose, EnvContent: "MODE=test\n", Files: files,
+		},
+	})
+	require.NoError(t, err)
+	dir := filepath.Join(root, "stacks", "bundle")
+	require.FileExists(t, filepath.Join(dir, "compose", "compose.yml"))
+	require.FileExists(t, filepath.Join(dir, "compose", ".env"))
+	require.NoFileExists(t, filepath.Join(dir, "compose.yaml"))
+
+	source, err := svc.GetStackSource(ctx, "0", "bundle")
+	require.NoError(t, err)
+	require.Equal(t, types.SwarmCDComposePath, source.ComposePath)
+	require.Equal(t, compose, source.ComposeContent)
+	require.Equal(t, "MODE=test\n", source.EnvContent)
+	require.ElementsMatch(t, files, source.Files)
+
+	err = svc.UpStack(ctx, "0", "bundle")
+	require.ErrorContains(t, err, "SOPS-encrypted file could not be decrypted")
+	docker.mu.Lock()
+	requests := slices.Clone(docker.requests)
+	docker.mu.Unlock()
+	require.False(t, slices.ContainsFunc(requests, func(request string) bool { return !strings.HasPrefix(request, "GET ") }),
+		"an unresolved encrypted input must stop deployment before Docker writes")
+	onDisk, err := os.ReadFile(filepath.Join(dir, "secrets", "password"))
+	require.NoError(t, err)
+	require.Equal(t, encrypted, onDisk)
+
+	t.Setenv("SOPS_AGE_KEY", identity.String())
+	files[1].Content = []byte("fixture-password")
+	_, err = svc.UpdateStackSource(ctx, "0", "bundle", StackSourceUpdate{
+		Submitted: map[string]bool{"files": true},
+		Source:    types.SwarmStackSource{Files: files},
+	})
+	require.NoError(t, err)
+	_, err = svc.DeployStack(ctx, "0", types.SwarmStackDeployRequest{
+		Name: "bundle", ComposeContent: compose, Files: files, ResolveImage: "never", KeepSavedEnv: true,
+	})
+	require.NoError(t, err)
+	docker.mu.Lock()
+	configData := slices.Clone(docker.config.Data)
+	secretData := slices.Clone(docker.secret.Data)
+	docker.mu.Unlock()
+	require.Equal(t, "mode=test", string(configData))
+	require.Equal(t, "fixture-password", string(secretData))
+
+	_, err = svc.RenderStackConfig(ctx, "0", types.SwarmStackRenderConfigRequest{
+		Name: "bundle", ComposeContent: strings.Replace(compose, "../files/settings", "../../outside", 1),
+	})
+	require.ErrorContains(t, err, "path escapes workspace root")
 }

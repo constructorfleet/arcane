@@ -10,6 +10,8 @@ import nerdFonts from './src/lib/icons/nerd-fonts.json';
 
 const devBackendURL = process.env['DEV_BACKEND_URL'] || 'http://localhost:3552';
 const parsedDevBackendURL = new URL(devBackendURL);
+const loopbackHosts = new Set(['localhost', '127.0.0.1', '[::1]']);
+const loopbackPeers = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 
 function parseBooleanEnv(value: string | undefined): boolean | undefined {
 	if (value == null || value === '') {
@@ -123,7 +125,25 @@ export default defineConfig(() => ({
 				target: devBackendURL,
 				changeOrigin: true,
 				ws: true,
-				secure: !useInsecureLocalTLS
+				secure: !useInsecureLocalTLS,
+				configure(proxy) {
+					proxy.on('proxyReqWs', (proxyRequest, request) => {
+						// The backend sees its own Host. Forward a matching Origin only for the local preview.
+						const origin = request.headers.origin;
+						const peer = request.socket.remoteAddress;
+						if (!origin || !peer || !loopbackPeers.has(peer)) return;
+
+						const preview = URL.parse(origin);
+						if (
+							preview?.origin === origin &&
+							(preview.protocol === 'http:' || preview.protocol === 'https:') &&
+							preview.host === request.headers.host &&
+							loopbackHosts.has(preview.hostname)
+						) {
+							proxyRequest.setHeader('Origin', parsedDevBackendURL.origin);
+						}
+					});
+				}
 			}
 		}
 	}

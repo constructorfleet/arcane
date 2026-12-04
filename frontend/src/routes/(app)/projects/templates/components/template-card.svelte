@@ -12,6 +12,7 @@
 	import { getThemedIconUrl } from '#lib/utils/docker.js';
 	import { withOccurrenceKeys } from '#lib/utils/formatting.js';
 	import { resourceDetailHref } from '#lib/utils/resource-navigation.js';
+	import { templateKindLabel } from '#lib/utils/typed-template.js';
 
 	let { template, actions }: { template: Template; actions: Snippet } = $props();
 
@@ -44,6 +45,7 @@
 				>
 					{template.name}
 				</ResourceNameLink>
+				<p class="truncate text-xs text-muted-foreground">{templateKindLabel(template.kind)}</p>
 				<p class="truncate text-xs text-muted-foreground">
 					{template.isRemote ? m.templates_remote() : m.local()} · {registryName}
 				</p>

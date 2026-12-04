@@ -339,7 +339,7 @@ func TestCreateWebhook_GitOpsTypeAccepted(t *testing.T) {
 	require.NoError(t, db.WithContext(ctx).Exec(`CREATE TABLE gitops_syncs (id TEXT PRIMARY KEY, environment_id TEXT NOT NULL, name TEXT NOT NULL, mode TEXT NOT NULL)`).Error)
 	require.NoError(t, db.WithContext(ctx).Exec(
 		`INSERT INTO gitops_syncs (id, environment_id, name, mode) VALUES (?, ?, ?, ?)`,
-		"sync-id", types.LocalDockerEnvironmentID, "Deploy Sync", types.GitOpsSyncModeDeploy,
+		"sync-id", types.LocalDockerEnvironmentID, "Git Backup", types.GitOpsSyncModeBackup,
 	).Error)
 
 	wh, _, err := svc.CreateWebhook(ctx, "gitops-hook", WebhookTargetTypeGitOps, WebhookActionTypeSync, "sync-id", types.LocalDockerEnvironmentID, types.Actor{}, authz.SudoPermissionSet())
@@ -384,7 +384,7 @@ func TestListWebhookSummaries_ResolvesTargetNames(t *testing.T) {
 	require.NoError(t, db.WithContext(ctx).Exec(`INSERT INTO projects (id, name) VALUES (?, ?)`, "project-1", "Main Project").Error)
 	require.NoError(t, db.WithContext(ctx).Exec(
 		`INSERT INTO gitops_syncs (id, environment_id, name, mode) VALUES (?, ?, ?, ?)`,
-		"sync-1", types.LocalDockerEnvironmentID, "Deploy Sync", types.GitOpsSyncModeDeploy,
+		"sync-1", types.LocalDockerEnvironmentID, "Git Backup", types.GitOpsSyncModeBackup,
 	).Error)
 
 	_, _, err := svc.CreateWebhook(ctx, "project-hook", WebhookTargetTypeProject, WebhookActionTypeUpdate, "project-1", types.LocalDockerEnvironmentID, types.Actor{}, authz.SudoPermissionSet())
@@ -406,7 +406,7 @@ func TestListWebhookSummaries_ResolvesTargetNames(t *testing.T) {
 
 	assert.Equal(t, "Main Project", targetNamesByType[WebhookTargetTypeProject])
 	assert.Equal(t, "Environment updater", targetNamesByType[WebhookTargetTypeUpdater])
-	assert.Equal(t, "Deploy Sync", targetNamesByType[WebhookTargetTypeGitOps])
+	assert.Equal(t, "Git Backup", targetNamesByType[WebhookTargetTypeGitOps])
 }
 
 func TestListWebhookSummaries_DefaultsLegacyActionType(t *testing.T) {

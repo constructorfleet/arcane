@@ -15,6 +15,7 @@
 	import CodePanel from '#lib/components/code-panel.svelte';
 	import ComposeFileEditorPanel from '#lib/components/compose-file-editor-panel.svelte';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
+	import SaveAsTemplate from '#lib/components/dialogs/save-as-template.svelte';
 	import EditorTabStrip from '#lib/components/editor-tab-strip.svelte';
 	import ProjectGitBackupSummary from '#lib/components/gitops/project-git-backup-summary.svelte';
 	import IconImage from '#lib/components/icon-image.svelte';
@@ -22,6 +23,7 @@
 	import ProjectUpdateItem from '#lib/components/project-update-item.svelte';
 	import ResizableSplit from '#lib/components/resizable-split.svelte';
 	import { KeyValueCard } from '#lib/components/resource-detail/index.js';
+	import StackSecretEditor from '#lib/components/swarm/stack-secret-editor.svelte';
 	import { type TabItem } from '#lib/components/tab-bar/index.js';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
@@ -48,7 +50,6 @@
 		SearchIcon,
 		ResetIcon,
 		GitBranchIcon,
-		RefreshIcon,
 		OverviewIcon,
 		ConfigurationIcon
 	} from '#lib/icons/index.js';
@@ -83,8 +84,10 @@
 	import { createForm } from '#lib/utils/settings.svelte.js';
 	import { globalVariablesToMap } from '#lib/utils/template-load.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
+	import { composeTemplateFilePaths, encodeTemplateFile, reusableComposeSource } from '#lib/utils/typed-template.js';
 	import { summarizeUpdateCheckResult } from '#lib/utils/update-actions.js';
 	import {
+		isSopsWorkspaceFile,
 		buildWorkspaceMultipartUpdate,
 		isWorkspaceFileSelectionUnder,
 		planWorkspaceFileMove,
@@ -124,7 +127,6 @@
 		destroying: false,
 		pulling: false,
 		saving: false,
-		syncing: false,
 		archiving: false
 	});
 
@@ -301,11 +303,9 @@
 	const effectiveName = $derived(composeYamlName ?? inputs.name.value);
 	const nameHasChanges = $derived(!composeYamlName && inputs.name.value !== serverName);
 
-	const gitOwnsFiles = $derived(!!project?.gitOpsManagedBy && project.gitOpsSyncMode !== 'bidirectional');
-	const gitSyncsBothWays = $derived(!!project?.gitOpsManagedBy && project.gitOpsSyncMode === 'bidirectional');
+	const gitOwnsFiles = $derived(!!project?.gitOpsManagedBy);
 	const nameDisabledMessage = $derived.by(() => {
 		if (composeYamlName) return m.compose_project_name_defined_in_yaml();
-		if (gitSyncsBothWays) return m.project_name_locked_git();
 		return undefined;
 	});
 	let hasBuildDirective = $derived(!!project?.hasBuildDirective);
@@ -565,7 +565,7 @@
 			: [
 					{
 						value: 'backup',
-						label: gitSyncsBothWays ? m.git_sync() : m.git_backup(),
+						label: m.git_backup(),
 						icon: GitBranchIcon
 					}
 				])
@@ -881,6 +881,11 @@
 								})
 							)
 						};
+						for (const { relativePath } of workspaceUpdate.fileChanges) {
+							if (!relativePath.startsWith('secrets/') && !projectWorkspaceFileMetadata[relativePath]?.protected) continue;
+							delete loadedProjectWorkspaceContents[relativePath];
+							delete projectWorkspaceContents[relativePath];
+						}
 						projectWorkspaceChanges = [];
 						projectWorkspaceStagedFiles = {};
 						projectWorkspaceStagedUploadedText = {};
@@ -1263,7 +1268,7 @@
 							...projectWorkspaceFileMetadata,
 							[relativePath]: file
 						};
-						if (file.editable) updateLoadedProjectWorkspaceFile(relativePath, file.content ?? '');
+						if (file.editable && !file.protected) updateLoadedProjectWorkspaceFile(relativePath, file.content ?? '');
 					} else {
 						await getProjectWorkspaceFileResource(kind, relativePath);
 					}
@@ -1594,27 +1599,6 @@
 		});
 	}
 
-	async function handleSyncFromGit() {
-		if (!envId || !project?.gitOpsManagedBy) return;
-		isLoading.syncing = true;
-		await handleApiResultWithCallbacks({
-			result: await tryCatch(gitOpsSyncService.performSync(envId, project.gitOpsManagedBy)),
-			message: m.git_sync_failed(),
-			setLoadingState: (value) => (isLoading.syncing = value),
-			onSuccess: async () => {
-				await refreshProjectDetails({
-					forceRebaseDraft: true,
-					preserveEditableDrafts: true,
-					clearLoadedFileCache: true
-				});
-				await queryClient.invalidateQueries({
-					queryKey: queryKeys.gitOpsSyncs.all
-				});
-				toast.success(m.git_sync_success());
-			}
-		});
-	}
-
 	async function handleCheckProjectUpdates() {
 		await checkProjectUpdatesMutation.mutateAsync();
 	}
@@ -1699,6 +1683,34 @@
 		}
 		return list;
 	});
+	async function getTemplateSource() {
+		const content = reusableComposeSource(inputs.composeContent.value);
+		const overrideContent = reusableComposeSource(inputs.overrideContent.value);
+		const references = composeTemplateFilePaths([content, overrideContent]);
+		const files = await Promise.all(
+			references.map(async (relativePath) => {
+				const draft = projectWorkspaceContents[relativePath];
+				const serverPath = workspaceFileServerPath(projectWorkspaceChanges, relativePath);
+				const file =
+					draft === undefined && serverPath
+						? await projectWorkspaceService.getWorkspaceFile(projectId, serverPath, envId)
+						: undefined;
+				const source = draft ?? file?.content;
+				if (
+					(relativePath.startsWith('secrets/') || projectWorkspaceFileMetadata[relativePath]?.protected || file?.protected) &&
+					!isSopsWorkspaceFile(source ?? '')
+				)
+					throw new Error(m.templates_protected_file_changed());
+				if (source === undefined) throw new Error(m.workspace_file_not_found());
+				return { relativePath, content: encodeTemplateFile(new TextEncoder().encode(source)) };
+			})
+		);
+		return {
+			content,
+			envContent: inputs.envContent.value,
+			bundle: files.length || overrideContent ? { files, overrideContent } : undefined
+		};
+	}
 </script>
 
 {#snippet projectComposeTab(project: Project)}
@@ -1709,7 +1721,11 @@
 			{@render composeFilesNotice()}
 			{#if lastPrefsProjectId === project.id}
 				<div class="mb-3 flex shrink-0 flex-wrap items-center justify-between gap-2">
-					<div class="flex items-center gap-2">
+					<div class="flex min-w-0 flex-wrap items-center gap-3">
+						<div class="flex min-w-0 items-center gap-2 text-xs text-muted-foreground" data-compose-deploy-target>
+							<span class="shrink-0">{m.deploy_to()}</span>
+							<span class="max-w-40 truncate" title={environmentName(envId)}>{environmentName(envId)}</span>
+						</div>
 						<label
 							for="layout-mode-toggle"
 							class="cursor-pointer text-xs text-muted-foreground"
@@ -1733,6 +1749,12 @@
 					</div>
 
 					{#if canUpdateProject}
+						<SaveAsTemplate
+							sourceName={project.name}
+							kind="compose"
+							disabled={!inputs.composeContent.value.trim() || hasAnyErrors}
+							getSource={getTemplateSource}
+						/>
 						<div
 							class={cn(
 								// Negative margins cancel the border + padding so toggling the highlight never shifts layout.
@@ -1740,8 +1762,12 @@
 								hasChanges ? 'border-warning/30 bg-warning/10' : 'border-transparent'
 							)}
 						>
-							<span class={cn('text-xs', hasChanges ? 'font-medium text-warning' : 'text-success')}>
-								{hasChanges ? m.common_unsaved_changes() : m.common_all_changes_saved()}
+							<span role="status" class={cn('text-xs', hasChanges ? 'font-medium text-warning' : 'text-muted-foreground')}>
+								{hasChanges
+									? m.common_unsaved_changes()
+									: serverComposeContent
+										? m.common_all_changes_saved()
+										: m.compose_source_unavailable()}
 							</span>
 							{#if hasChanges}
 								<ArcaneButton
@@ -1893,6 +1919,21 @@
 		<div class="flex h-full min-h-0 items-center justify-center px-4 text-sm text-destructive">
 			{projectWorkspaceLoadErrors[relativePath]}
 		</div>
+	{:else if selectedProjectWorkspaceMetadata?.protected || relativePath.startsWith('secrets/')}
+		<StackSecretEditor
+			loadValue={async () => {
+				if (projectWorkspaceContents[relativePath] !== undefined) return projectWorkspaceContents[relativePath];
+				const serverPath = workspaceFileServerPath(projectWorkspaceChanges, relativePath);
+				if (!serverPath) return '';
+				const file = await projectWorkspaceService.getWorkspaceFile(projectId, serverPath, envId, true);
+				return file.content ?? '';
+			}}
+			filePath={relativePath.startsWith('secrets/') ? undefined : relativePath}
+			label={relativePath.startsWith('secrets/') ? m.stack_secret_value() : m.swarm_configs_content_label()}
+			onChange={canEditProjectWorkspace && selectedProjectWorkspaceMetadata?.editable !== false
+				? (value) => (projectWorkspaceContents[relativePath] = value)
+				: undefined}
+		/>
 	{:else if selectedProjectWorkspaceMetadata?.editable === false && selectedProjectWorkspaceMetadata.content === undefined}
 		<div class="flex h-full min-h-0 items-center justify-center px-4 text-center text-sm text-muted-foreground">
 			{workspaceReadOnlyMessage(selectedProjectWorkspaceMetadata.readOnlyReason, projectWorkspaceMaxFileSizeMb)}
@@ -2028,13 +2069,6 @@
 				environmentId={envId}
 				projectId={project.id}
 				projectName={project.name}
-				hasUnsavedChanges={hasChanges}
-				onSynced={() =>
-					refreshProjectDetails({
-						forceRebaseDraft: true,
-						preserveEditableDrafts: true,
-						clearLoadedFileCache: true
-					})}
 				onDisconnected={() => refreshProjectDetails()}
 			/>
 		{/if}
@@ -2165,25 +2199,7 @@
 {/snippet}
 
 {#snippet gitSourceNotice()}
-	{#if gitSyncsBothWays}
-		<Alert.Root variant="default" class="mb-4">
-			<GitBranchIcon class="size-4" />
-			<div class="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
-				<div class="flex-1">
-					<Alert.Title>{m.git_sync()} · {m.pull_and_push()}</Alert.Title>
-					<Alert.Description>
-						{m.git_two_way_notice()}
-						<div class="mt-2 flex flex-col gap-1">
-							{@render gitLifecycleHookSummary()}
-						</div>
-					</Alert.Description>
-				</div>
-				<div class="flex shrink-0 flex-wrap items-center gap-2">
-					{@render gitRepositoryLink()}
-				</div>
-			</div>
-		</Alert.Root>
-	{:else if gitOwnsFiles}
+	{#if gitOwnsFiles}
 		<Alert.Root variant="default" class="mb-4">
 			<AlertIcon class="size-4" />
 			<div class="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
@@ -2202,17 +2218,6 @@
 				</div>
 				<div class="flex shrink-0 flex-wrap items-center gap-2">
 					{@render gitRepositoryLink()}
-					{#if canUpdateProject}
-						<ArcaneButton
-							action="base"
-							tone="outline-primary"
-							loading={isLoading.syncing}
-							onclick={handleSyncFromGit}
-							icon={RefreshIcon}
-							customLabel={m.git_sync_from_git()}
-							loadingLabel={m.common_syncing()}
-						/>
-					{/if}
 				</div>
 			</div>
 		</Alert.Root>
@@ -2512,7 +2517,9 @@
 				{hasBuildDirective}
 				disableRedeploy={!!project.redeployDisabled}
 				archived={!!project.isArchived}
-				disabled={composeActionsBlocked}
+				sourceEditor={selectedTab === 'compose'}
+				disabled={composeActionsBlocked ||
+					(selectedTab === 'compose' && (!serverComposeContent || isLoading.saving || (hasChanges && !canSave)))}
 				disabledReason={composeActionsBlocked ? m.env_file_unreadable_title() : undefined}
 				bind:startLoading={isLoading.deploying}
 				bind:stopLoading={isLoading.stopping}

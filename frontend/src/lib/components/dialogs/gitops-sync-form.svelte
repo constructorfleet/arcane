@@ -136,7 +136,7 @@
 	const modeAllowed = $derived<Record<GitOpsSyncMode, boolean>>({
 		deploy: true,
 		backup: hasPermission('gitops:backup', environmentId),
-		bidirectional: hasPermission('gitops:bidirectional', environmentId)
+		bidirectional: false
 	});
 	const hookConfigured = $derived(!!syncToEdit?.preDeployScriptPath?.trim());
 
@@ -284,11 +284,11 @@
 	const isBidirectionalMode = $derived(mode === 'bidirectional');
 	const pushesToGit = $derived(mode !== 'deploy');
 
-	const allDirectionOptions = [
-		{ value: 'deploy', label: m.pull(), description: m.deploy_from_git_description() },
-		{ value: 'backup', label: m.push(), description: m.back_up_to_git_description() },
-		{ value: 'bidirectional', label: m.pull_and_push(), description: m.pull_and_push_description() }
-	] satisfies { value: GitOpsSyncMode; label: string; description: string }[];
+	const allDirectionOptions = [{ value: 'backup', label: m.push(), description: m.back_up_to_git_description() }] satisfies {
+		value: GitOpsSyncMode;
+		label: string;
+		description: string;
+	}[];
 	const directionOptions = $derived(allDirectionOptions.filter((option) => isEditMode || modeAllowed[option.value]));
 	const selectedDirection = $derived(allDirectionOptions.find((option) => option.value === mode));
 
@@ -305,7 +305,7 @@
 
 	const pushSyncListOptions: SearchPaginationSortRequest = {
 		pagination: { page: 1, limit: -1 },
-		filters: { mode: 'backup,bidirectional' }
+		filters: { mode: 'backup' }
 	};
 
 	const pushSyncsQuery = createQuery(() => ({
@@ -482,43 +482,6 @@
 		);
 	}
 
-	function buildBidirectionalPayloadInternal(data: z.infer<GitOpsSyncFormSchema>): GitOpsSyncCreate | GitOpsSyncUpdate {
-		const fields = {
-			name: data.name.trim() || backupNamePlaceholder,
-			repositoryId: selectedRepository?.value || data.repositoryId,
-			branch: data.branch,
-			envContent: data.envContent.trim(),
-			syncDirectory: data.syncDirectory,
-			pullImageAfterSync: data.pullImageAfterSync,
-			redeployAfterSync: data.redeployAfterSync,
-			maxSyncFiles: data.maxSyncFiles,
-			maxSyncTotalSize: megabytesToBytesInternal(data.maxSyncTotalSizeMb),
-			autoSync: data.autoSync,
-			syncInterval: data.syncInterval,
-			backupOnSave: data.backupOnSave,
-			backupPaths
-		};
-
-		if (!isEditMode || !syncToEdit) {
-			return {
-				...fields,
-				mode: 'bidirectional',
-				targetType: 'project',
-				projectId: data.projectId,
-				backupDirectory: data.backupDirectory.trim()
-			};
-		}
-
-		return changedFields<GitOpsSyncUpdate, GitOpsSyncWritable>(
-			{
-				...syncToEdit,
-				envContent: syncToEdit.envContent ?? '',
-				backupPaths: [...(syncToEdit.backupPaths ?? [])].sort((a, b) => a.localeCompare(b))
-			},
-			fields
-		);
-	}
-
 	function applyLifecycleFieldsInternal(data: z.infer<GitOpsSyncFormSchema>, payload: GitOpsSyncCreate | GitOpsSyncUpdate) {
 		if (!shouldSubmitLifecycleFieldsInternal(data)) return payload;
 		return {
@@ -533,6 +496,7 @@
 	}
 
 	function handleSubmit() {
+		if (isBidirectionalMode) return;
 		if (selectedRepository) inputs.repositoryId.value = selectedRepository.value;
 		inputs.branch.value = selectedBranch;
 		if (pushesToGit) inputs.projectId.value = selectedProjectId;
@@ -545,11 +509,6 @@
 
 		if (isBackupMode) {
 			onSubmit({ sync: buildBackupPayloadInternal(data), isEditMode });
-			return;
-		}
-
-		if (isBidirectionalMode) {
-			onSubmit({ sync: applyLifecycleFieldsInternal(data, buildBidirectionalPayloadInternal(data)), isEditMode });
 			return;
 		}
 

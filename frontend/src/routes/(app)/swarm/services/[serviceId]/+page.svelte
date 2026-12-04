@@ -2,19 +2,18 @@
 	import { afterNavigate, goto, refreshAll, replaceState } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import { createQuery } from '@tanstack/svelte-query';
 	import { toast } from 'svelte-sonner';
 
 	import { ActionButtonGroup, type ActionButton } from '#lib/components/action-button-group/index.js';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
-	import ServiceEditorDialog from '#lib/components/dialogs/service-editor-dialog.svelte';
+	import RawInspect from '#lib/components/resource-detail/raw-inspect.svelte';
+	import ResourceHeaderIdentity from '#lib/components/resource-detail/resource-header-identity.svelte';
 	import ResourceNotFound from '#lib/components/resource-not-found.svelte';
-	import SheetFooterActions from '#lib/components/sheets/sheet-footer-actions.svelte';
-	import { confirmForceUpdateService } from '#lib/components/swarm/force-update-service.js';
+	import ScaleServiceDialog, { type ServiceScaleTarget } from '#lib/components/swarm/scale-service-dialog.svelte';
 	import SwarmKvScopedPanel from '#lib/components/swarm/swarm-kv-scoped-panel.svelte';
+	import SwarmPlacement from '#lib/components/swarm/swarm-placement.svelte';
 	import { type TabItem } from '#lib/components/tab-bar/index.js';
-	import { Input } from '#lib/components/ui/input/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
-	import * as ResponsiveDialog from '#lib/components/ui/responsive-dialog/index.js';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import { useUrlTab } from '#lib/hooks/use-url-tab.svelte.js';
 	import {
@@ -23,17 +22,18 @@
 		NetworksIcon,
 		VolumesIcon,
 		EditIcon,
-		StacksIcon,
 		RedeployIcon,
+		PlayIcon,
 		TrashIcon,
 		ConfigsIcon,
 		SecretsIcon,
 		OverviewIcon,
 		LogsIcon,
-		ConfigurationIcon
+		InspectIcon
 	} from '#lib/icons/index.js';
 	import TabbedPageLayout from '#lib/layouts/tabbed-page-layout.svelte';
 	import { m } from '#lib/paraglide/messages.js';
+	import { queryKeys } from '#lib/query/query-keys.js';
 	import { swarmService } from '#lib/services/swarm-service.js';
 	import type {
 		SwarmServiceInspect,
@@ -51,13 +51,16 @@
 		ServiceNetworkAttachment,
 		ServiceVirtualIP
 	} from '#lib/types/ui/swarm.js';
-	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
+	import { extractApiErrorStatus, handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { getSwarmServiceModeFromSpec, isSwarmServiceModeScalable } from '#lib/utils/docker.js';
+	import { contextualResourceHref, previousResourcePath } from '#lib/utils/resource-parent.js';
+	import { hasStackSourceService, stackSourceOwnsService } from '#lib/utils/stack-resource-source.js';
+	import { readSwarmPlacement } from '#lib/utils/swarm-placement.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
+	import { bringUpStack, confirmOwningStackDeploy } from '../../stacks/stack-actions.js';
 	import ScopedTasksPanel from '../../tasks/components/scoped-tasks-panel.svelte';
-	import ServiceConfiguration from '../components/service-configuration.svelte';
 	import ServiceLogsPanel from '../components/service-logs-panel.svelte';
 	import ServiceNetwork from '../components/service-network.svelte';
 	import ServiceOverview from '../components/service-overview.svelte';
@@ -66,12 +69,10 @@
 	let { data } = $props();
 	let service = $derived(data?.service as SwarmServiceInspect);
 
-	let scaleDialogOpen = $state(false);
-	let userScaleReplicas = $state<number | null>(null);
-	let userScaleReplicasServiceId = $state<string | null>(null);
-	const isLoading = $state({ update: false, rollback: false, remove: false, scale: false });
+	const isLoading = $state({ rollback: false, remove: false, deploy: false });
+	let scaleTarget = $state<ServiceScaleTarget | null>(null);
 
-	let editOpen = $state(false);
+	let openingEdit = $state(false);
 
 	type ServiceContainerSpecShape = {
 		Secrets?: { SecretID: string; SecretName: string; File?: { Name: string } }[];
@@ -108,7 +109,6 @@
 	);
 
 	const serviceMode = $derived(getSwarmServiceModeFromSpec(spec?.Mode));
-	const showsReplicas = $derived(isSwarmServiceModeScalable(serviceMode));
 
 	const desiredReplicas = $derived.by(() => {
 		if (serviceMode === 'global') return 0;
@@ -118,12 +118,7 @@
 		}
 		return spec?.Mode?.Replicated?.Replicas ?? 1;
 	});
-	const scaleReplicas = $derived.by(() => {
-		if (userScaleReplicasServiceId === service?.id && userScaleReplicas !== null) return userScaleReplicas;
-		return desiredReplicas;
-	});
 
-	const envVars = $derived(containerSpec?.Env || []);
 	const labels = $derived(spec?.Labels || {});
 
 	function normalizeMount(mount: RawSwarmServiceMount): SwarmServiceMount {
@@ -162,11 +157,6 @@
 	}
 
 	const mounts = $derived<SwarmServiceMount[]>(service?.mounts ?? (containerSpec?.Mounts ?? []).map(normalizeMount));
-	const command = $derived(containerSpec?.Command || []);
-	const args = $derived(containerSpec?.Args || []);
-	const workingDir = $derived(containerSpec?.Dir || '');
-	const user = $derived(containerSpec?.User || '');
-	const hostname = $derived(containerSpec?.Hostname || '');
 
 	const endpointPorts = $derived<SwarmServicePort[]>(
 		((service?.endpoint?.['Ports'] as RawSwarmServicePort[] | undefined) ?? []).map(normalizePort)
@@ -177,50 +167,93 @@
 	);
 	const networkDetails = $derived<Record<string, SwarmServiceNetworkDetail>>(service?.networkDetails ?? {});
 
-	const hasEnvVars = $derived(envVars.length > 0);
-	const hasLabels = $derived(Object.keys(labels).length > 0);
-	const hasAdvancedConfig = $derived(command.length > 0 || args.length > 0 || !!workingDir || !!user || !!hostname);
-	const showConfiguration = $derived(hasEnvVars || hasLabels || hasAdvancedConfig);
+	const placement = $derived(readSwarmPlacement(spec));
+	const stackName = $derived(labels['com.docker.stack.namespace'] ?? '');
+	const independent = $derived(!!labels['app.getarcane.swarm.service-source']);
+	const composeService = $derived(
+		stackName && serviceName.startsWith(`${stackName}_`) ? serviceName.slice(stackName.length + 1) : serviceName
+	);
+	const sourceStack = $derived(stackName || serviceName);
+	const canReadStackSource = $derived(!!sourceStack && hasPermission('swarm-stacks:read', data.envId));
 
 	const envId = $derived(data.envId);
 	const canUpdateService = $derived(hasPermission('swarm-services:update', envId));
 	const canDeleteService = $derived(hasPermission('swarm-services:delete', envId));
-	const canScaleService = $derived(canUpdateService && showsReplicas);
+	const canOnboard = $derived(canUpdateService && canReadStackSource && hasPermission('swarm-stacks:create', envId));
+	const canEditSource = $derived(canReadStackSource && hasPermission('swarm-stacks:update', envId));
+
+	const sourceQuery = createQuery(() => ({
+		queryKey: [...queryKeys.swarm.stackSource(envId, sourceStack), independent],
+		queryFn: () =>
+			stackName ? swarmService.getStackSource(sourceStack, envId) : swarmService.getIndependentServiceSource(sourceStack, envId),
+		enabled: canReadStackSource,
+		retry: false
+	}));
+	const ownsSavedSource = $derived(
+		!!sourceQuery.data &&
+			stackSourceOwnsService(sourceQuery.data, {
+				id: service.id,
+				key: composeService,
+				standalone: !stackName,
+				independent
+			})
+	);
+
+	function deploySavedSource() {
+		const options = {
+			name: sourceStack,
+			environmentId: envId,
+			serviceSource: sourceQuery.data?.serviceSource || undefined,
+			setLoading: (loading: boolean) => (isLoading.deploy = loading),
+			onSuccess: refreshData
+		};
+		if (stackName) confirmOwningStackDeploy(stackName, () => bringUpStack(options));
+		else void bringUpStack(options);
+	}
 
 	const serviceActions = $derived<ActionButton[]>([
-		...(canScaleService
-			? [
-					{
-						id: 'scale',
-						action: 'base' as const,
-						placement: 'primary' as const,
-						label: m.swarm_service_scale(),
-						icon: StacksIcon,
-						disabled: isLoading.scale,
-						onclick: () => (scaleDialogOpen = true)
-					}
-				]
-			: []),
-		...(canUpdateService
+		...(canOnboard || canEditSource
 			? [
 					{
 						id: 'edit',
 						action: 'edit' as const,
-						placement: canScaleService ? ('secondary' as const) : ('primary' as const),
+						placement: 'primary' as const,
 						label: m.common_edit(),
 						icon: EditIcon,
-						disabled: isLoading.update,
-						onclick: openEdit
-					},
+						disabled: openingEdit,
+						onclick: () => openEdit()
+					}
+				]
+			: []),
+		...(ownsSavedSource && hasPermission('swarm-stacks:update', envId)
+			? [
 					{
-						id: 'force-update',
-						action: 'redeploy' as const,
+						id: 'deploy-source',
+						action: 'deploy' as const,
+						placement: 'menu' as const,
 						group: 'deploy' as const,
-						label: m.swarm_service_force_update_short(),
-						icon: RedeployIcon,
-						onclick: () =>
-							confirmForceUpdateService({ serviceId: service.id, serviceName, environmentId: envId, refresh: refreshData })
-					},
+						label: m.deploy_saved_source(),
+						icon: PlayIcon,
+						loading: isLoading.deploy,
+						onclick: deploySavedSource
+					}
+				]
+			: []),
+		...(canUpdateService && isSwarmServiceModeScalable(serviceMode)
+			? [
+					{
+						id: 'scale',
+						action: 'base' as const,
+						placement: 'menu' as const,
+						group: 'lifecycle' as const,
+						label: m.swarm_service_scale(),
+						icon: TasksIcon,
+						onclick: () => (scaleTarget = { id: service.id, environmentId: envId, name: serviceName, replicas: desiredReplicas })
+					}
+				]
+			: []),
+		...(canUpdateService && stackName && sourceQuery.data
+			? [
 					{
 						id: 'rollback',
 						action: 'redeploy' as const,
@@ -253,7 +286,7 @@
 		{ value: 'overview', label: m.common_overview(), icon: OverviewIcon },
 		...(canViewServiceLogs ? [{ value: 'logs', label: m.common_logs(), icon: LogsIcon }] : []),
 		{ value: 'tasks', label: m.tasks(), icon: TasksIcon },
-		...(showConfiguration ? [{ value: 'config', label: m.common_configuration(), icon: ConfigurationIcon }] : []),
+		{ value: 'inspect', label: m.common_inspect(), icon: InspectIcon },
 		{ value: 'network', label: m.resource_networks_cap(), icon: NetworksIcon },
 		{ value: 'storage', label: m.resource_volumes_cap(), icon: VolumesIcon },
 		...(hasPermission('swarm-secrets:list', envId)
@@ -264,54 +297,97 @@
 			: [])
 	]);
 
-	const urlTab = useUrlTab({ history: true, validTabs: () => tabItems.map((tab) => tab.value), defaultTab: () => 'overview' });
+	const urlTab = useUrlTab({
+		history: true,
+		validTabs: () => tabItems.map((tab) => tab.value),
+		defaultTab: () => 'overview',
+		aliases: () => ({ config: 'inspect' }),
+		ready: () => !openingEdit
+	});
 	const selectedTab = $derived(urlTab.value);
+
+	function composeEditHref(stack: string, environmentId: string, service: string, title: string, override = false) {
+		const file = override ? '&file=override' : '';
+		const sourceKind = independent ? '&serviceSource=1' : '';
+		return resolve(
+			`/(app)/swarm/stacks/new?fromStack=${encodeURIComponent(stack)}&env=${encodeURIComponent(environmentId)}&service=${encodeURIComponent(service)}&title=${encodeURIComponent(title)}${file}${sourceKind}`
+		);
+	}
 
 	function onTabChange(value: string) {
 		urlTab.select(value);
-	}
-
-	function onScaleReplicasInput(event: Event) {
-		const input = event.currentTarget as HTMLInputElement;
-		userScaleReplicasServiceId = service?.id ?? null;
-		userScaleReplicas = Number(input.value);
 	}
 
 	async function refreshData() {
 		await refreshAll();
 	}
 
-	const editVersion = $derived(service?.version?.index ?? service?.version?.Index ?? 0);
-	const editSpec = $derived(JSON.stringify(spec ?? {}, null, 2));
-
-	function openEdit() {
-		editOpen = true;
+	async function openEdit(fromShortcut = false) {
+		if (!service?.id || openingEdit || !canReadStackSource) return;
+		const target = {
+			id: service.id,
+			env: envId,
+			stack: sourceStack,
+			key: composeService,
+			title: serviceName,
+			standalone: !stackName,
+			independent
+		};
+		const current = page.shallow?.url ?? page.url;
+		const previous = fromShortcut ? previousResourcePath(current.href, '') : '';
+		const origin = previous ? new URL(previous, current.href).href : current.href;
+		const openWorkspace = (href: string) => goto(contextualResourceHref(href, origin), { replace: !!previous });
+		openingEdit = true;
+		try {
+			const result = await sourceQuery.refetch();
+			if (service?.id !== target.id || envId !== target.env) return;
+			if (result.isSuccess && result.data) {
+				if (!stackSourceOwnsService(result.data, target)) {
+					toast.error(m.swarm_service_source_conflict());
+					return;
+				}
+				if (result.data.serviceSource) {
+					if (canEditSource) {
+						const query = new URLSearchParams({ env: target.env, fromStack: target.stack, serviceSource: '1' });
+						await openWorkspace(`${resolve('/(app)/swarm/services/source')}?${query}`);
+					}
+					return;
+				}
+				const primary = hasStackSourceService(result.data.composeContent, target.key);
+				if (canEditSource && (primary || hasStackSourceService(result.data.overrideContent, target.key))) {
+					await openWorkspace(composeEditHref(target.stack, target.env, target.key, target.title, !primary));
+				} else {
+					toast.error(m.swarm_service_source_unavailable());
+				}
+				return;
+			}
+			if (extractApiErrorStatus(result.error) === 404 && canOnboard) {
+				const query = new URLSearchParams({
+					env: target.env,
+					adoptStack: target.stack,
+					service: target.key,
+					title: target.title
+				});
+				if (target.standalone) query.set('fromService', target.id);
+				await openWorkspace(
+					`${resolve(target.standalone ? '/(app)/swarm/services/source' : '/(app)/swarm/stacks/new')}?${query}`
+				);
+				return;
+			}
+			toast.error(m.failed_to_load_saved_stack_source());
+		} finally {
+			openingEdit = false;
+		}
 	}
 
 	afterNavigate(() => {
 		const { swarmServiceAction, ...state } = page.state;
-		if (!swarmServiceAction) return;
-
-		void replaceState('', state);
-		if (swarmServiceAction === 'edit' && canUpdateService) openEdit();
-		if (swarmServiceAction === 'rollback' && canUpdateService) handleRollback();
-		if (swarmServiceAction === 'scale' && canScaleService) scaleDialogOpen = true;
+		const url = new URL(page.url.href);
+		if (!swarmServiceAction && url.searchParams.get('edit') !== '1') return;
+		url.searchParams.delete('edit');
+		void replaceState(url, state);
+		if (canEditSource || canOnboard) void openEdit(true);
 	});
-
-	async function handleUpdate(payload: { spec: Record<string, unknown>; options?: Record<string, unknown> }) {
-		if (!service?.id) return;
-		isLoading.update = true;
-		await handleApiResultWithCallbacks({
-			result: await tryCatch(swarmService.updateService(service.id, { version: editVersion, ...payload }, envId)),
-			message: m.common_update_failed({ resource: `${m.swarm_service()} "${serviceName}"` }),
-			setLoadingState: (v) => (isLoading.update = v),
-			onSuccess: async () => {
-				toast.success(m.common_update_success({ resource: `${m.swarm_service()} "${serviceName}"` }));
-				editOpen = false;
-				await refreshData();
-			}
-		});
-	}
 
 	function handleRollback() {
 		openConfirmDialog({
@@ -358,35 +434,12 @@
 			}
 		});
 	}
-
-	async function handleScale() {
-		if (!service?.id || !canScaleService) return;
-		const replicas = Math.max(0, Number(scaleReplicas) || 0);
-		isLoading.scale = true;
-		await handleApiResultWithCallbacks({
-			result: await tryCatch(swarmService.scaleService(service.id, { replicas }, envId)),
-			message: m.common_update_failed({ resource: `${m.swarm_service()} "${serviceName}"` }),
-			setLoadingState: (v) => (isLoading.scale = v),
-			onSuccess: async () => {
-				toast.success(m.swarm_service_scale_success({ name: serviceName, replicas }));
-				scaleDialogOpen = false;
-				await refreshData();
-			}
-		});
-	}
 </script>
 
 {#if service}
 	<TabbedPageLayout backUrl="/swarm/services" backLabel={m.common_back()} {tabItems} {selectedTab} {onTabChange}>
 		{#snippet headerInfo()}
-			<div class="flex min-h-9 min-w-0 items-center gap-2">
-				<div data-slot="swarm-service-icon" class="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary/10">
-					<ServicesIcon class="size-5 text-primary" />
-				</div>
-				<h1 class="min-w-0 truncate text-sm font-semibold" title={serviceName}>
-					{serviceName}
-				</h1>
-			</div>
+			<ResourceHeaderIdentity icon={ServicesIcon} title={serviceName} appearance="badge" />
 		{/snippet}
 
 		{#snippet headerActions()}
@@ -398,6 +451,9 @@
 		{#snippet tabContent(_activeTab)}
 			<Tabs.Content value="overview">
 				<ServiceOverview {service} {serviceName} {serviceImage} {serviceMode} {desiredReplicas} {labels} environmentId={envId} />
+				{#if placement.constraints?.length || placement.max_replicas_per_node !== undefined}
+					<SwarmPlacement value={placement} />
+				{/if}
 			</Tabs.Content>
 
 			<Tabs.Content value="logs" class="h-full">
@@ -414,22 +470,9 @@
 				{/if}
 			</Tabs.Content>
 
-			{#if showConfiguration}
-				<Tabs.Content value="config">
-					<ServiceConfiguration
-						{envVars}
-						{labels}
-						{command}
-						{args}
-						{workingDir}
-						{user}
-						{hostname}
-						{hasEnvVars}
-						{hasLabels}
-						{hasAdvancedConfig}
-					/>
-				</Tabs.Content>
-			{/if}
+			<Tabs.Content value="inspect">
+				{#key service.id}<RawInspect data={service} />{/key}
+			</Tabs.Content>
 
 			<Tabs.Content value="network" layout="table">
 				<ServiceNetwork ports={endpointPorts} networks={specNetworks} {virtualIPs} {networkDetails} environmentId={envId} />
@@ -454,56 +497,6 @@
 			>
 		{/snippet}
 	</TabbedPageLayout>
-
-	{#if canScaleService}
-		<ResponsiveDialog.Root
-			bind:open={scaleDialogOpen}
-			title={m.swarm_service_scale()}
-			description={m.swarm_service_scale_description({ name: serviceName })}
-		>
-			<form
-				class="grid gap-2 py-4"
-				onsubmit={(event) => {
-					event.preventDefault();
-					void handleScale();
-				}}
-			>
-				<Label for="swarm-service-scale-replicas">{m.swarm_replicas()}</Label>
-				<Input
-					id="swarm-service-scale-replicas"
-					type="number"
-					min="0"
-					step="1"
-					value={scaleReplicas}
-					oninput={onScaleReplicasInput}
-					disabled={isLoading.scale}
-				/>
-			</form>
-
-			{#snippet footer()}
-				<SheetFooterActions
-					onCancel={() => (scaleDialogOpen = false)}
-					submitAction="base"
-					submitLabel={m.swarm_service_scale()}
-					submitLoading={isLoading.scale}
-					submitDisabled={isLoading.scale}
-					onSubmit={() => void handleScale()}
-				/>
-			{/snippet}
-		</ResponsiveDialog.Root>
-	{/if}
-
-	{#if editOpen}
-		<ServiceEditorDialog
-			bind:open={editOpen}
-			title={`${m.common_edit()} ${m.swarm_service()}`}
-			description={m.common_edit_description()}
-			submitLabel={m.common_save()}
-			initialSpec={editSpec}
-			isLoading={isLoading.update}
-			onSubmit={handleUpdate}
-		/>
-	{/if}
 {:else}
 	<ResourceNotFound
 		resource={m.swarm_service()}
@@ -511,4 +504,8 @@
 		backHref="/swarm/services"
 		onRetry={refreshData}
 	/>
+{/if}
+
+{#if scaleTarget}
+	<ScaleServiceDialog target={scaleTarget} onClose={() => (scaleTarget = null)} onScaled={refreshData} />
 {/if}

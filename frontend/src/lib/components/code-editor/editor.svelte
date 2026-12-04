@@ -447,7 +447,7 @@
 
 	const schemaCompletions = async (context: CompletionContext, yamlContext: YamlPositionContext): Promise<Completion[]> => {
 		const schemaModule = await loadComposeSchemaModule();
-		const schema = await schemaModule.getComposeSchemaContext();
+		const schema = await schemaModule.getComposeSchemaContext(editorContext.composeTarget);
 		schemaState = schema;
 		updateSummary({
 			schemaStatus: schema.status,
@@ -540,7 +540,7 @@
 			if (!yamlContext || !yamlContext.currentKey) return null;
 
 			const schemaModule = await loadComposeSchemaModule();
-			const schema = schemaState ?? (await schemaModule.getComposeSchemaContext());
+			const schema = schemaState ?? (await schemaModule.getComposeSchemaContext(editorContext.composeTarget));
 			if (isSchemaHoverSuppressed(view)) return null;
 			schemaState = schema;
 			if (!schema.schema) return null;
@@ -672,7 +672,7 @@
 		}
 
 		const [schemaModule, analysisModule] = await Promise.all([loadComposeSchemaModule(), loadComposeAnalysisModule()]);
-		const schema = await schemaModule.getComposeSchemaContext();
+		const schema = await schemaModule.getComposeSchemaContext(editorContext.composeTarget);
 		schemaState = schema;
 		const analysis = await analysisModule.analyzeComposeContent(view, schema, effectiveEditorContext);
 		activeOutlineItems = analysis.outlineItems;

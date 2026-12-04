@@ -1,0 +1,398 @@
+import { expect, test } from '@playwright/test';
+
+import { installResourcePageAPI, resourceEnvironment, resourcePage } from './fixtures/api.js';
+import { containerInspect, containerSummary } from './fixtures/docker.js';
+
+import { contractNode, contractProject, contractTasks } from './fixtures/node-projects.js';
+
+test.use({ baseURL: 'http://127.0.0.1:4176' });
+
+test('Projects imports an editable Git copy without requesting a sync or a deploy', async ({
+	page
+}) => {
+	const api = await installResourcePageAPI(page, {
+		responses: {
+			'/projects': resourcePage([]),
+			'/projects/tags': { success: true, data: [] },
+			'/projects/counts': {
+				success: true,
+				data: { runningProjects: 0, stoppedProjects: 0, totalProjects: 0, archivedProjects: 0 }
+			},
+			[`/projects/${contractProject.id}`]: { success: true, data: contractProject },
+			'/gitops/repositories': resourcePage([
+				{ id: 'fixture-repo', name: 'Fixture repository', enabled: true }
+			]),
+			'/gitops/repositories/fixture-repo/branches': {
+				success: true,
+				data: { branches: [{ name: 'main', isDefault: true }] }
+			}
+		}
+	});
+	let submitted: unknown;
+	await page.route('**/api/agents/0/gitops/compose-source', async (route) => {
+		submitted = route.request().postDataJSON();
+		return route.fulfill({
+			json: { success: true, data: { id: contractProject.id, name: 'copy' } }
+		});
+	});
+	await page.goto('/projects');
+	await expect(page.getByRole('heading', { name: 'Projects', exact: true })).toBeVisible();
+	const action = page.getByRole('button', { name: 'Import Compose from Git', exact: true });
+	if (!(await action.isVisible()))
+		await page.getByRole('button', { name: 'More actions', exact: true }).click();
+	const menuItem = page.getByRole('menuitem', { name: 'Import Compose from Git', exact: true });
+	if (await menuItem.isVisible()) await menuItem.click();
+	else await action.click();
+	const dialog = page.getByRole('dialog', { name: 'Import Compose from Git' });
+	await dialog.getByRole('textbox', { name: 'Project name' }).fill('copy');
+	await dialog.getByRole('combobox', { name: 'Git Repository' }).click();
+	await page.getByRole('option', { name: 'Fixture repository' }).click();
+	await dialog
+		.getByRole('textbox', { name: 'Compose path in repository' })
+		.fill('copy/compose.yaml');
+	await dialog.getByRole('button', { name: 'Import Compose from Git', exact: true }).click();
+	await expect(page).toHaveURL(new RegExp(`/projects/${contractProject.id}.*tab=compose`));
+	expect(submitted).toEqual({
+		repositoryId: 'fixture-repo',
+		branch: 'main',
+		composePath: 'copy/compose.yaml',
+		projectName: 'copy'
+	});
+	expect(api.mutations).toEqual([]);
+});
+
+test('a generated container draft stays unsaved until its Compose project is created', async ({
+	page
+}) => {
+	const draft = 'services:\n  example:\n    image: busybox:1.37\n';
+	const api = await installResourcePageAPI(page, {
+		responses: {
+			'/projects': resourcePage([]),
+			[`/projects/${contractProject.id}`]: {
+				success: true,
+				data: { ...contractProject, composeContent: draft }
+			}
+		}
+	});
+	let submitted: string | null = null;
+	await page.route('**/api/agents/manager-a/projects', async (route) => {
+		if (route.request().method() !== 'POST') return route.fallback();
+		submitted = route.request().postData();
+		await route.fulfill({ status: 201, json: { success: true, data: contractProject } });
+	});
+	await page.route('**/api/agents/manager-a/containers/compose', (route) =>
+		route.fulfill({ json: { success: true, data: { composeContent: draft } } })
+	);
+	await page.goto(
+		'/projects/new?fromContainers=container-contract&fromEnv=manager-a&prev=%2Fcontainers'
+	);
+	await expect(page.getByRole('status').filter({ hasText: 'Unsaved changes' })).toBeVisible();
+	await expect(
+		page.getByRole('button', { name: 'Save Compose source', exact: true })
+	).toBeEnabled();
+	await expect(page.getByRole('button', { name: 'Save as template', exact: true })).toBeVisible();
+	await page.getByRole('button', { name: 'Save Compose source', exact: true }).click();
+	await expect(page).toHaveURL(/\/projects\/project-contract\?.*tab=compose/);
+	expect(new URL(page.url()).searchParams.get('prev')).toBe('/containers');
+	expect(submitted).toContain('busybox:1.37');
+	expect(api.mutations).toEqual([]);
+});
+
+test('task details can retry container inspection after verification failed', async ({ page }) => {
+	const responses: Record<string, unknown> = {
+		'/swarm/nodes': resourcePage([contractNode]),
+		'/swarm/nodes/node-contract': { success: true, data: contractNode },
+		'/swarm/tasks': resourcePage([contractTasks[0]!])
+	};
+	await installResourcePageAPI(page, { responses });
+	let available = false;
+	await page.route('**/containers/container-contract', async (route) => {
+		if (!route.request().url().includes('/api/')) return route.fallback();
+		return available
+			? route.fulfill({
+					json: {
+						success: true,
+						data: {
+							id: 'container-contract',
+							name: '/contract_web.1',
+							labels: { 'com.docker.swarm.task.id': 'task-running' },
+							state: { running: true, status: 'running' }
+						}
+					}
+				})
+			: route.fulfill({ status: 404, json: { message: 'Container temporarily unavailable' } });
+	});
+	await page.goto('/swarm/tasks');
+	await expect(
+		page.getByRole('status').filter({ hasText: 'Container temporarily unavailable' })
+	).toBeVisible();
+	available = true;
+	await page.getByRole('button', { name: 'Actions for contract_web.1', exact: true }).click();
+	await page.getByRole('menuitem', { name: 'View Details', exact: true }).click({ timeout: 2500 });
+	await expect(page).toHaveURL(/\/containers\/container-contract\?.*tab=overview/);
+});
+
+test('saving a service as a template captures only that service and leaves the source untouched', async ({
+	page
+}) => {
+	const compose = [
+		'services:',
+		'  web:',
+		'    image: nginx:alpine',
+		'  sibling:',
+		'    image: busybox:1.37',
+		'x-hivemind:',
+		'  adopted-service: original-service',
+		''
+	].join('\n');
+	const config = { relativePath: 'files/sample.conf', content: 'Zml4dHVyZQ==' };
+	const api = await installResourcePageAPI(page, {
+		responses: {
+			'/swarm/stacks/sample/source': {
+				success: true,
+				data: {
+					name: 'sample',
+					composePath: 'compose/compose.yaml',
+					composeContent: compose,
+					overrideContent:
+						'services:\n  web:\n    ports: !reset []\n  sibling:\n    restart: always\n',
+					files: [config]
+				}
+			}
+		}
+	});
+	let saved:
+		| {
+				name: string;
+				kind: string;
+				content: string;
+				bundle: {
+					composePath: string;
+					overrideContent: string;
+					files: Array<{ relativePath: string; content: string }>;
+				};
+		  }
+		| undefined;
+	await page.route('**/api/templates', async (route) => {
+		if (route.request().method() !== 'POST') return route.fallback();
+		saved = route.request().postDataJSON();
+		await route.fulfill({
+			status: 201,
+			json: { success: true, data: { ...saved, id: 'service-template' } }
+		});
+	});
+	await page.goto('/swarm/stacks/new?fromStack=sample&env=manager-a&service=web');
+	await expect(page.getByRole('button', { name: 'Save stack source', exact: true })).toBeDisabled();
+	await page.getByRole('button', { name: 'Save as template', exact: true }).click();
+	const dialog = page.getByRole('dialog', { name: 'Save as template' });
+	await expect(dialog.getByText('Swarm service', { exact: false })).toBeVisible();
+	await dialog.getByRole('textbox', { name: 'Name', exact: true }).fill('Web service');
+	await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+	await expect(dialog).toHaveCount(0);
+	expect(saved).toMatchObject({
+		name: 'Web service',
+		kind: 'service',
+		bundle: { composePath: 'compose/compose.yaml', files: [config] }
+	});
+	expect(saved?.content).toContain('image: nginx:alpine');
+	expect(saved?.content).not.toMatch(/sibling|original-service|adopted-service/);
+	expect(saved?.bundle.overrideContent).toContain('ports: !reset []');
+	expect(saved?.bundle.overrideContent).not.toContain('sibling:');
+	expect(api.mutations).toEqual([]);
+	await expect(page.getByRole('button', { name: 'Save stack source', exact: true })).toBeDisabled();
+});
+
+for (const kind of ['compose', 'stack', 'service'] as const) {
+	test(`using a ${kind} template opens the matching unsaved editor`, async ({ page }) => {
+		const kindLabel = {
+			compose: 'Compose workload',
+			stack: 'Swarm stack',
+			service: 'Swarm service'
+		}[kind];
+		const template = {
+			id: 'fixture-template',
+			name: 'Reusable sample',
+			description: '',
+			kind,
+			isCustom: true,
+			isRemote: false,
+			content: 'services:\n  web:\n    image: nginx:alpine\n',
+			bundle: {
+				composePath: kind === 'compose' ? undefined : 'compose/compose.yaml',
+				files: [{ relativePath: 'files/sample.conf', content: 'Zml4dHVyZQ==' }]
+			}
+		};
+		const api = await installResourcePageAPI(page, {
+			responses: {
+				'/templates': resourcePage([template]),
+				'/templates/fixture-template/content': {
+					success: true,
+					data: {
+						template,
+						content: template.content,
+						envContent: '',
+						services: ['web'],
+						envVariables: []
+					}
+				}
+			}
+		});
+		await page.goto('/projects/templates');
+		await expect(page.getByText(kindLabel, { exact: true }).first()).toBeVisible();
+		await page.getByRole('button', { name: 'Actions for Reusable sample', exact: true }).click();
+		await page.getByRole('menuitem', { name: 'Use Template', exact: true }).click();
+		const route =
+			kind === 'compose'
+				? '/projects/new?templateId=fixture-template'
+				: kind === 'service'
+					? '/swarm/services/source?templateId=fixture-template'
+					: '/swarm/stacks/new?templateId=fixture-template';
+		await expect(page).toHaveURL(new RegExp(route.replace('?', '\\?')));
+		await expect(page.locator('.cm-content:visible').first()).toContainText('image: nginx:alpine');
+		await expect(page.getByRole('status').filter({ hasText: 'Unsaved changes' })).toBeVisible();
+		expect(api.mutations).toEqual([]);
+	});
+}
+
+for (const [kind, url] of [
+	['compose', '/projects/new'],
+	['stack', '/swarm/stacks/new?env=manager-a']
+] as const) {
+	test(`saving a new ${kind} template leaves the draft and Docker untouched`, async ({ page }) => {
+		const api = await installResourcePageAPI(page, { responses: {} });
+		const saved: unknown[] = [];
+		await page.route('**/api/templates', async (route) => {
+			if (route.request().method() !== 'POST') return route.fallback();
+			const request = route.request().postDataJSON();
+			saved.push(request);
+			return route.fulfill({
+				status: 201,
+				json: { success: true, data: { ...request, id: 'created-fixture' } }
+			});
+		});
+		await page.goto(url);
+		await page
+			.locator('.cm-content:visible')
+			.first()
+			.fill('services:\n  web:\n    image: nginx:alpine\n');
+		await page.getByRole('button', { name: 'Save as template', exact: true }).click();
+		const dialog = page.getByRole('dialog', { name: 'Save as template' });
+		await dialog.getByRole('textbox', { name: 'Name', exact: true }).fill('Reusable sample');
+		await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+		await expect(dialog).toHaveCount(0);
+		expect(saved).toEqual([
+			expect.objectContaining({
+				kind,
+				name: 'Reusable sample',
+				content: expect.stringContaining('nginx:alpine')
+			})
+		]);
+		await expect(page.getByRole('status').filter({ hasText: 'Unsaved changes' })).toBeVisible();
+		expect(api.mutations).toEqual([]);
+	});
+}
+
+test('an adopted container opens its saved Compose editor from list and details', async ({
+	page
+}) => {
+	const container = {
+		...containerSummary,
+		names: ['existing-container'],
+		labels: {},
+		adoptedSource: {
+			projectId: contractProject.id,
+			projectName: contractProject.name,
+			serviceName: 'web'
+		}
+	};
+	const project = { success: true, data: contractProject };
+	const api = await installResourcePageAPI(page, {
+		responses: {
+			'/containers': {
+				...resourcePage([container]),
+				counts: {
+					runningContainers: 1,
+					stoppedContainers: 0,
+					totalContainers: 1,
+					unhealthyContainers: 0,
+					updatesAvailable: 0
+				}
+			},
+			'/containers/container-1': {
+				success: true,
+				data: {
+					...containerInspect,
+					name: 'existing-container',
+					labels: {},
+					adoptedSource: container.adoptedSource
+				}
+			},
+			[`/projects/${contractProject.id}`]: project,
+			[`/projects/${contractProject.id}/compose`]: project,
+			[`/projects/${contractProject.id}/runtime`]: project,
+			[`/projects/${contractProject.id}/updates`]: project
+		}
+	});
+	await page.goto('/containers?env=manager-a');
+	await page.getByRole('button', { name: 'Actions for existing-container', exact: true }).click();
+	await expect(page.getByRole('menuitem', { name: 'Onboard', exact: true })).toHaveCount(0);
+	await page.getByRole('menuitem', { name: 'Edit', exact: true }).click();
+	await expect(page).toHaveURL(/\/projects\/project-contract\?.*tab=compose/);
+	await expect(page.getByText('All changes saved', { exact: true })).toBeVisible();
+
+	await page.goto('/containers/container-1?env=manager-a');
+	await expect(page.getByRole('tab', { name: 'Compose', exact: true })).toBeVisible();
+	await expect(page.getByRole('link', { name: contractProject.name, exact: true })).toBeVisible();
+	expect(api.mutations).toEqual([]);
+});
+
+test('container and stack onboarding keep the same toolbar action order', async ({ page }) => {
+	const longNodeName = 'Container deploy node ' + 'long-node-name-'.repeat(16);
+	const composeContent = 'services:\n  web:\n    image: busybox\n';
+	await installResourcePageAPI(page, {
+		environments: [
+			{ ...resourceEnvironment, name: longNodeName },
+			{ ...resourceEnvironment, id: 'worker-b', name: 'Secondary QA node' }
+		],
+		responses: {
+			'/swarm/stacks/fixture/observed-compose': { success: true, data: { composeContent } },
+			'/version': { success: true, data: { updateAvailable: false } }
+		}
+	});
+	await page.route('**/api/agents/manager-a/containers/compose', (route) =>
+		route.fulfill({ json: { success: true, data: { composeContent } } })
+	);
+	for (const [url, save] of [
+		['/projects/new?fromContainers=container-1&fromEnv=manager-a', 'Save Compose source'],
+		['/swarm/stacks/new?env=manager-a&adoptStack=fixture', 'Save stack source']
+	] as const) {
+		await page.goto(url);
+		const toolbar = page.locator('[data-source-editor-actions]');
+		const actions = toolbar.getByRole('button');
+		await expect(actions).toHaveCount(3);
+		await expect(actions.nth(0)).toHaveAccessibleName('Cancel');
+		await expect(actions.nth(1)).toHaveAccessibleName('Save as template');
+		await expect(actions.nth(2)).toHaveAccessibleName(save);
+		await expect(page.locator('[data-source-editor-titlebar]')).not.toContainText(longNodeName);
+		const target = page.locator('[data-compose-deploy-target]');
+		if (url.startsWith('/projects/')) {
+			const label = target.getByText(longNodeName, { exact: true });
+			await expect(label).toBeVisible();
+			expect(await label.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(
+				true
+			);
+		} else {
+			await expect(target).toHaveCount(0);
+		}
+	}
+	await page.goto('/projects/new');
+	const target = page.getByRole('combobox', { name: 'Deploy to', exact: true });
+	await expect(target).toBeVisible();
+	expect((await target.boundingBox())!.width).toBeLessThanOrEqual(160);
+	await target.click();
+	await page.getByRole('option', { name: 'Secondary QA node', exact: true }).click();
+	await expect(target).toHaveText('Secondary QA node');
+	await expect(page.locator('[data-source-editor-titlebar]')).not.toContainText(
+		'Secondary QA node'
+	);
+});

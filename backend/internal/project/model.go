@@ -116,7 +116,7 @@ const (
 	ProjectStatusRestarting       ProjectStatus = types.ProjectStatusRestarting
 )
 
-var GitOpsPushModes = []string{types.GitOpsSyncModeBackup, types.GitOpsSyncModeBidirectional}
+var GitOpsPushModes = []string{types.GitOpsSyncModeBackup}
 
 func (Project) TableName() string {
 	return "projects"

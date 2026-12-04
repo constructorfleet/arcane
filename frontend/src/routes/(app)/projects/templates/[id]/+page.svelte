@@ -39,6 +39,7 @@
 	import { hasShownPermission } from '#lib/utils/environments.js';
 	import { formatDateTimeShort } from '#lib/utils/formatting.js';
 	import { changedFields } from '#lib/utils/payload.js';
+	import { resourceDetailHref } from '#lib/utils/resource-navigation.js';
 	import { createForm } from '#lib/utils/settings.svelte.js';
 	import {
 		createNamedTemplateSchema,
@@ -48,6 +49,7 @@
 	} from '#lib/utils/template-editor.js';
 	import { globalVariablesToMap } from '#lib/utils/template-load.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
+	import { templateAuthoringHref, templateCreatePermission, templateKindLabel } from '#lib/utils/typed-template.js';
 
 	import TemplateEditorWorkspace from '../components/template-editor-workspace.svelte';
 
@@ -256,15 +258,15 @@
 	}
 
 	const remoteActions = $derived.by(() => {
-		const actions: ActionButton[] = [
-			{
+		const actions: ActionButton[] = [];
+		if (hasShownPermission(templateCreatePermission(template.kind)))
+			actions.push({
 				id: 'create-project',
 				action: 'create',
 				placement: 'primary',
-				label: m.compose_create_project(),
-				onclick: () => goto(resolve(`/(app)/projects/new?templateId=${encodeURIComponent(template.id)}`))
-			}
-		];
+				label: m.common_use_template(),
+				onclick: () => goto(resourceDetailHref(templateAuthoringHref(template)))
+			});
 		if (canDownload) {
 			actions.push({
 				id: 'download',
@@ -333,10 +335,10 @@
 			{/snippet}
 		</DropdownMenu.Trigger>
 		<DropdownMenu.Content align="end">
-			<IfPermitted perm="projects:create">
-				<DropdownMenu.Item onclick={() => goto(resolve(`/(app)/projects/new?templateId=${encodeURIComponent(template.id)}`))}>
+			<IfPermitted perm={templateCreatePermission(template.kind)}>
+				<DropdownMenu.Item onclick={() => goto(resourceDetailHref(templateAuthoringHref(template)))}>
 					<MoveToFolderIcon class="size-4" />
-					{m.compose_create_project()}
+					{m.common_use_template()}
 				</DropdownMenu.Item>
 				<DropdownMenu.Separator />
 			</IfPermitted>
@@ -360,7 +362,10 @@
 		selectedTab={urlTab.value}
 		onTabChange={urlTab.select}
 	>
-		{#snippet headerInfo()}<h1 class="font-semibold">{template.name}</h1>{/snippet}
+		{#snippet headerInfo()}<div>
+				<h1 class="font-semibold">{template.name}</h1>
+				<p class="text-xs text-muted-foreground">{templateKindLabel(template.kind)}</p>
+			</div>{/snippet}
 		{#snippet headerActions()}{@render localTemplateActions()}{/snippet}
 		{#snippet tabContent()}
 			<Tabs.Content value="overview" layout="panel"

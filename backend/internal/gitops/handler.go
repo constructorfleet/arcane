@@ -5,6 +5,7 @@ import (
 	"context"
 	"strconv"
 
+	"github.com/containerd/errdefs"
 	"github.com/danielgtaylor/huma/v2"
 
 	"getarcane.dev/arcane/v3/internal/common"
@@ -57,7 +58,6 @@ type (
 	DeleteGitOpsSyncInput struct {
 		EnvironmentID string `path:"id" doc:"Environment ID"`
 		SyncID        string `path:"syncId" doc:"Sync ID"`
-		RemoveStack   bool   `query:"removeStack" doc:"Also remove the swarm stack a swarm_stack sync deployed"`
 	}
 
 	GitOpsSyncActionInput struct {
@@ -77,9 +77,14 @@ type (
 		Path          string `query:"path" doc:"Path to browse (optional)"`
 	}
 
-	ImportGitOpsSyncsInput struct {
+	ImportGitComposeSourceInput struct {
+		EnvironmentID string `path:"id"`
+		Body          types.GitComposeSourceImportRequest
+	}
+
+	ImportGitStackSourceInput struct {
 		EnvironmentID string `path:"id" doc:"Environment ID"`
-		Body          []types.ImportGitOpsSyncRequest
+		Body          types.GitStackSourceImportRequest
 	}
 
 	BackupPreviewInput struct {
@@ -192,28 +197,6 @@ func (h *GitOpsSyncHandler) CreateSync(ctx context.Context, input *CreateGitOpsS
 	}, nil
 }
 
-func (h *GitOpsSyncHandler) ImportSyncs(ctx context.Context, input *ImportGitOpsSyncsInput) (*handlerutil.Out[types.ImportGitOpsSyncResponse], error) {
-	for _, item := range input.Body {
-		if err := requireConditionPermissions(ctx, input.EnvironmentID, authz.GitOpsPreDeployConditions, "preDeploy", strconv.FormatBool(item.HasPreDeployConfig())); err != nil {
-			return nil, err
-		}
-	}
-
-	actor := handlerutil.CurrentActor(ctx)
-
-	response, err := h.syncService.ImportSyncs(ctx, input.EnvironmentID, input.Body, actor)
-	if err != nil {
-		return nil, huma.Error500InternalServerError(err.Error())
-	}
-
-	return &handlerutil.Out[types.ImportGitOpsSyncResponse]{
-		Body: types.ApiResponse[types.ImportGitOpsSyncResponse]{
-			Success: true,
-			Data:    *response,
-		},
-	}, nil
-}
-
 func (h *GitOpsSyncHandler) GetSync(ctx context.Context, input *GetGitOpsSyncInput) (*handlerutil.Out[types.GitOpsSync], error) {
 	sync, err := h.syncService.GetSyncByID(ctx, input.EnvironmentID, input.SyncID)
 	if err != nil {
@@ -268,20 +251,54 @@ func (h *GitOpsSyncHandler) UpdateSync(ctx context.Context, input *UpdateGitOpsS
 }
 
 func (h *GitOpsSyncHandler) DeleteSync(ctx context.Context, input *DeleteGitOpsSyncInput) (*handlerutil.Out[types.MessageResponse], error) {
-	if err := requireConditionPermissions(ctx, input.EnvironmentID, authz.GitOpsRemoveStackConditions, "removeStack", strconv.FormatBool(input.RemoveStack)); err != nil {
-		return nil, err
-	}
 	if err := h.requireBackupSyncPermission(ctx, input.EnvironmentID, input.SyncID, authz.GitOpsSyncModeConditions); err != nil {
 		return nil, err
 	}
 	actor := handlerutil.CurrentActor(ctx)
 
-	if err := h.syncService.DeleteSync(ctx, input.EnvironmentID, input.SyncID, SyncDelete{Actor: actor, RemoveStack: input.RemoveStack}); err != nil {
+	if err := h.syncService.DeleteSync(ctx, input.EnvironmentID, input.SyncID, SyncDelete{Actor: actor}); err != nil {
 		apiErr := common.ToAPIError(err)
 		return nil, huma.NewError(apiErr.HTTPStatus(), "Failed to delete GitOps sync")
 	}
 
 	return handlerutil.MessageOutput("Sync deleted successfully", ""), nil
+}
+
+func (h *GitOpsSyncHandler) ImportComposeSource(ctx context.Context, input *ImportGitComposeSourceInput) (*handlerutil.Out[types.GitComposeSourceImportResponse], error) {
+	permissions, _ := middleware.PermissionsFromContext(ctx)
+	if !permissions.Allows(authz.PermGitReposRead, "") {
+		return nil, huma.Error403Forbidden("permission denied: " + authz.PermGitReposRead)
+	}
+	source, err := h.syncService.ImportComposeSource(ctx, input.EnvironmentID, input.Body, handlerutil.CurrentActor(ctx))
+	if err != nil {
+		apiErr := common.ToAPIError(err)
+		return nil, huma.NewError(apiErr.HTTPStatus(), "Failed to import Compose source: "+err.Error())
+	}
+	return &handlerutil.Out[types.GitComposeSourceImportResponse]{
+		Body: types.ApiResponse[types.GitComposeSourceImportResponse]{Success: true, Data: *source},
+	}, nil
+}
+
+func (h *GitOpsSyncHandler) ImportStackSource(ctx context.Context, input *ImportGitStackSourceInput) (*handlerutil.Out[types.SwarmStackSource], error) {
+	permissions, _ := middleware.PermissionsFromContext(ctx)
+	if !permissions.Allows(authz.PermGitReposRead, "") {
+		return nil, huma.Error403Forbidden("permission denied: " + authz.PermGitReposRead)
+	}
+	if input.Body.ServiceSource && !permissions.Allows(authz.PermSwarmServicesCreate, input.EnvironmentID) {
+		return nil, huma.Error403Forbidden("permission denied: " + authz.PermSwarmServicesCreate)
+	}
+
+	source, err := h.syncService.ImportStackSource(ctx, input.EnvironmentID, input.Body)
+	if err != nil {
+		if errdefs.IsAlreadyExists(err) {
+			return nil, huma.Error409Conflict("Swarm stack source already exists")
+		}
+		apiErr := common.ToAPIError(err)
+		return nil, huma.NewError(apiErr.HTTPStatus(), "Failed to import stack source: "+err.Error())
+	}
+	return &handlerutil.Out[types.SwarmStackSource]{
+		Body: types.ApiResponse[types.SwarmStackSource]{Success: true, Data: *source},
+	}, nil
 }
 
 func (h *GitOpsSyncHandler) PerformSync(ctx context.Context, input *GitOpsSyncActionInput) (*handlerutil.Out[types.GitOpsSyncResult], error) {

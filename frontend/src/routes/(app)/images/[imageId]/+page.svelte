@@ -12,6 +12,7 @@
 	import ImageUpdateItem from '#lib/components/image-update-item.svelte';
 	import ResourceConsumers from '#lib/components/resource-consumers.svelte';
 	import { DetailSection, KeyValueCard, KeyValueGrid } from '#lib/components/resource-detail/index.js';
+	import RawInspect from '#lib/components/resource-detail/raw-inspect.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { CopyButton } from '#lib/components/ui/copy-button/index.js';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
@@ -70,6 +71,7 @@
 			{ value: 'containers', label: m.containers(), icon: ContainersIcon },
 			{ value: 'services', label: m.services(), icon: ServicesIcon },
 			{ value: 'history', label: m.images_history_title(), icon: LayersIcon },
+			{ value: 'inspect', label: m.common_inspect(), icon: InspectIcon },
 			{ value: 'attestations', label: m.images_attestations_title(), icon: InspectIcon },
 			{ value: 'hardened', label: m.docker_hardened_image(), icon: ShieldCheckIcon, visible: !!image?.hardened },
 			{ value: 'vulnerabilities', label: m.vuln_title(), icon: ShieldCheckIcon, visible: vulnerabilityManagementEnabled }
@@ -475,6 +477,9 @@
 							.map((copy) => ({ environmentId: copy.environmentId, environmentName: copy.environmentName, imageId: copy.id }))}
 					/>{/if}</Tabs.Content
 			>
+			<Tabs.Content value="inspect">
+				<RawInspect data={image} />
+			</Tabs.Content>
 			<Tabs.Content value="history" layout="table">
 				<ImageHistoryPanel imageId={image.id} environmentId={currentEnvId} />
 			</Tabs.Content>

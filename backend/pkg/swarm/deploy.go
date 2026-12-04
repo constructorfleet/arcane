@@ -3,12 +3,14 @@ package swarm
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
 	"strings"
 
 	composegotypes "github.com/compose-spec/compose-go/v2/types"
+	"github.com/containerd/errdefs"
 	"github.com/distribution/reference"
 	"github.com/moby/moby/api/types/swarm"
 	dockerclient "github.com/moby/moby/client"
@@ -21,6 +23,7 @@ import (
 
 type (
 	StackDeployOptions struct {
+		CheckDependencies    func(context.Context, []string) error
 		RegistryAuthForImage func(context.Context, string) (string, error)
 		PathMapper           *projects.PathMapper
 		Name                 string
@@ -29,9 +32,12 @@ type (
 		EnvContent           string
 		ResolveImage         string
 		WorkingDir           string
+		BundleRoot           string
 		SharedVariables      []types.EnvVariable
 		WithRegistryAuth     bool
 		Prune                bool
+		AllowServiceAdoption bool
+		IndependentService   bool
 	}
 )
 
@@ -41,6 +47,11 @@ func DeployStack(ctx context.Context, dockerClient *dockerclient.Client, opts St
 		return invalidStackError(err)
 	}
 	ns := namespace{name: stackName}
+	ownerLabel := types.SwarmStackNamespaceLabel
+	if opts.IndependentService {
+		ns.name = "hivemind.service." + stackName
+		ownerLabel = types.SwarmServiceSourceLabel
+	}
 	resolveMode, err := normalizeResolveImageMode(opts.ResolveImage)
 	if err != nil {
 		return invalidStackError(err)
@@ -62,7 +73,41 @@ func DeployStack(ctx context.Context, dockerClient *dockerclient.Client, opts St
 		project.Name = stackName
 	}
 
-	stackLabels := map[string]string{types.SwarmStackNamespaceLabel: stackName}
+	adoptedName, adoptedService, err := deploymentServiceIdentity(ctx, dockerClient, project, opts)
+	if err != nil {
+		return err
+	}
+
+	existingServices, err := listOwnedServices(ctx, dockerClient, ownerLabel, stackName)
+	if err != nil {
+		return err
+	}
+
+	if adoptedService != nil {
+		if adoptedService.Spec.Labels[ownerLabel] == "" && len(existingServices) > 0 {
+			return invalidStackError(fmt.Errorf("source %q already owns running services", stackName))
+		}
+		existingServices[adoptedService.Spec.Name] = *adoptedService
+	}
+
+	configPlans, err := planConfigs(ctx, project, ns, opts.BundleRoot)
+	if err != nil {
+		return invalidStackError(err)
+	}
+	secretPlans, err := planSecrets(ctx, project, ns, opts.BundleRoot)
+	if err != nil {
+		return invalidStackError(err)
+	}
+	dependencies, err := stackDependencies(project)
+	if err != nil {
+		return invalidStackError(err)
+	}
+	if len(dependencies) > 0 && opts.CheckDependencies != nil {
+		if checkErr := opts.CheckDependencies(ctx, dependencies); checkErr != nil {
+			return checkErr
+		}
+	}
+	stackLabels := map[string]string{ownerLabel: stackName}
 
 	networkNameByKey, err := ensureSwarmNetworks(ctx, dockerClient, project, ns, stackLabels)
 	if err != nil {
@@ -73,10 +118,6 @@ func DeployStack(ctx context.Context, dockerClient *dockerclient.Client, opts St
 		return ensureSwarmVolumesErr
 	}
 
-	configPlans, err := planConfigs(ctx, project, ns)
-	if err != nil {
-		return invalidStackError(err)
-	}
 	configMetaByKey, err := ensurePlannedFileResources(
 		ctx,
 		configPlans,
@@ -87,21 +128,12 @@ func DeployStack(ctx context.Context, dockerClient *dockerclient.Client, opts St
 		return err
 	}
 
-	secretPlans, err := planSecrets(ctx, project, ns)
-	if err != nil {
-		return invalidStackError(err)
-	}
 	secretMetaByKey, err := ensurePlannedFileResources(
 		ctx,
 		secretPlans,
 		stackLabels,
 		secretFileResourceAdapter(dockerClient),
 	)
-	if err != nil {
-		return err
-	}
-
-	existingServices, err := listStackServices(ctx, dockerClient, stackName)
 	if err != nil {
 		return err
 	}
@@ -116,6 +148,7 @@ func DeployStack(ctx context.Context, dockerClient *dockerclient.Client, opts St
 		configMetaByKey,
 		secretMetaByKey,
 		existingServices,
+		adoptedName,
 		opts,
 		resolveMode,
 	)
@@ -135,11 +168,100 @@ func DeployStack(ctx context.Context, dockerClient *dockerclient.Client, opts St
 		}
 	}
 
-	if cleanupStackResourcesErr := cleanupStackResources(ctx, dockerClient, stackName, configMetaByKey, secretMetaByKey); cleanupStackResourcesErr != nil {
-		return cleanupStackResourcesErr
-	}
-
 	return nil
+}
+
+// stackDependencies reads cross-stack readiness gates without changing the Compose payload.
+func stackDependencies(project *composegotypes.Project) ([]string, error) {
+	metadata, _ := project.Extensions["x-hivemind"].(map[string]any)
+	value, exists := metadata["depends_on"]
+	if !exists {
+		return nil, nil
+	}
+	items, ok := value.([]any)
+	if !ok {
+		return nil, errors.New("x-hivemind.depends_on must be a list of Swarm service names")
+	}
+	dependencies := make([]string, 0, len(items))
+	for _, item := range items {
+		name, valid := item.(string)
+		if !valid || name == "" || strings.TrimSpace(name) != name {
+			return nil, errors.New("x-hivemind.depends_on must list exact Swarm service names")
+		}
+		for key := range project.Services {
+			if name == project.Name+"_"+key {
+				return nil, fmt.Errorf("readiness dependency %q belongs to the stack being deployed", name)
+			}
+		}
+		if !slices.Contains(dependencies, name) {
+			dependencies = append(dependencies, name)
+		}
+	}
+	return dependencies, nil
+}
+
+func deploymentServiceIdentity(ctx context.Context, client *dockerclient.Client, project *composegotypes.Project, opts StackDeployOptions) (string, *swarm.Service, error) {
+	if !opts.IndependentService {
+		return resolveAdoptedService(ctx, client, project, opts.Name, opts.AllowServiceAdoption)
+	}
+	if len(project.Services) != 1 {
+		return "", nil, invalidStackError(errors.New("an independent service source must define exactly one service"))
+	}
+	key := slices.Collect(maps.Keys(project.Services))[0]
+	current, err := client.ServiceInspect(ctx, opts.Name, dockerclient.ServiceInspectOptions{})
+	if errdefs.IsNotFound(err) {
+		return key, nil, nil
+	}
+	if err != nil {
+		return "", nil, err
+	}
+	spec := current.Service.Spec
+	if spec.Labels[types.SwarmServiceSourceLabel] == opts.Name && spec.Labels[types.SwarmStackNamespaceLabel] == "" {
+		return key, &current.Service, nil
+	}
+	metadata, _ := project.Extensions["x-hivemind"].(map[string]any)
+	recordedID, _ := metadata["adopted-service"].(string)
+	if opts.AllowServiceAdoption && recordedID == current.Service.ID && spec.Labels[types.SwarmStackNamespaceLabel] == "" &&
+		spec.Labels[types.SwarmServiceSourceLabel] == "" {
+		return key, &current.Service, nil
+	}
+	return "", nil, invalidStackError(fmt.Errorf("service %q exists and belongs to another source", opts.Name))
+}
+
+// Only the recorded standalone service can be attached to this stack. Once
+// attached, ordinary stack ownership controls subsequent deployments.
+func resolveAdoptedService(ctx context.Context, dockerClient *dockerclient.Client, project *composegotypes.Project, stackName string, allowAdoption bool) (string, *swarm.Service, error) {
+	metadata, _ := project.Extensions["x-hivemind"].(map[string]any)
+	rawID, specified := metadata["adopted-service"]
+	if !specified {
+		return "", nil, nil
+	}
+	id, ok := rawID.(string)
+	if !ok || id == "" {
+		return "", nil, invalidStackError(errors.New("adopted-service must be a Swarm service ID"))
+	}
+	if _, exists := project.Services[stackName]; !exists {
+		return "", nil, invalidStackError(fmt.Errorf("the adopted service must keep the Compose service key %q", stackName))
+	}
+	result, err := dockerClient.ServiceInspect(ctx, stackName, dockerclient.ServiceInspectOptions{})
+	if errdefs.IsNotFound(err) {
+		return stackName, nil, nil
+	}
+	if err != nil {
+		return "", nil, err
+	}
+	service := result.Service
+	owner := service.Spec.Labels[types.SwarmStackNamespaceLabel]
+	if service.Spec.Name == stackName && owner == stackName {
+		return stackName, &service, nil
+	}
+	if service.ID != id || service.Spec.Name != stackName || owner != "" {
+		return "", nil, invalidStackError(fmt.Errorf("service %q does not match the recorded standalone service", stackName))
+	}
+	if !allowAdoption {
+		return "", nil, fmt.Errorf("adopting an existing Swarm service requires permission to update it: %w", errdefs.ErrPermissionDenied)
+	}
+	return stackName, &service, nil
 }
 
 func reconcileStackServices(
@@ -152,6 +274,7 @@ func reconcileStackServices(
 	configMetaByKey map[string]resourceMeta,
 	secretMetaByKey map[string]resourceMeta,
 	existingServices map[string]swarm.Service,
+	adoptedName string,
 	opts StackDeployOptions,
 	resolveMode string,
 ) (map[string]struct{}, error) {
@@ -163,6 +286,9 @@ func reconcileStackServices(
 		spec, err := buildServiceSpec(service, ns, stackLabels, networkNameByKey, configMetaByKey, secretMetaByKey, project.Volumes)
 		if err != nil {
 			return nil, invalidStackError(fmt.Errorf("service %s: %w", service.Name, err))
+		}
+		if key == adoptedName {
+			spec.Name = opts.Name
 		}
 		desiredServices[spec.Name] = struct{}{}
 
@@ -181,8 +307,8 @@ func reconcileStackServices(
 	return desiredServices, nil
 }
 
-func listStackServices(ctx context.Context, dockerClient *dockerclient.Client, stackName string) (map[string]swarm.Service, error) {
-	filter := make(dockerclient.Filters).Add("label", fmt.Sprintf("%s=%s", types.SwarmStackNamespaceLabel, stackName))
+func listOwnedServices(ctx context.Context, dockerClient *dockerclient.Client, label, stackName string) (map[string]swarm.Service, error) {
+	filter := make(dockerclient.Filters).Add("label", fmt.Sprintf("%s=%s", label, stackName))
 	servicesResult, err := dockerClient.ServiceList(ctx, dockerclient.ServiceListOptions{Filters: filter})
 	if err != nil {
 		return nil, fmt.Errorf("failed to list swarm services: %w", err)
@@ -208,7 +334,7 @@ func createSwarmService(
 	if err != nil {
 		return err
 	}
-	queryRegistry := encodedRegistryAuth != "" || (resolveMode == resolveImageAlways || resolveMode == resolveImageChanged)
+	queryRegistry := resolveMode == resolveImageAlways || resolveMode == resolveImageChanged
 	opts := dockerclient.ServiceCreateOptions{
 		Spec:          spec,
 		QueryRegistry: queryRegistry,
@@ -233,7 +359,7 @@ func updateSwarmService(
 	if err != nil {
 		return err
 	}
-	queryRegistry := encodedRegistryAuth != "" || shouldQueryRegistryOnUpdate(resolveMode, existing, spec)
+	queryRegistry := shouldQueryRegistryOnUpdate(resolveMode, existing, spec)
 	if !queryRegistry {
 		preserveExistingImageResolution(&spec, existing)
 	}

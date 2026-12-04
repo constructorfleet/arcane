@@ -159,8 +159,71 @@ func ComposeGenerate(ctx context.Context, dockerHost, projectName string, contai
 	if err != nil {
 		return "", err
 	}
+	adopted := make(map[string]string, len(containerIDs))
+	for _, id := range containerIDs {
+		result, inspectErr := c.dockerCli.Client().ContainerInspect(ctx, id, client.ContainerInspectOptions{})
+		if inspectErr != nil {
+			return "", inspectErr
+		}
+		inspect := result.Container
+		name := strings.TrimPrefix(inspect.Name, "/")
+		key := cmp.Or(inspect.Config.Labels[api.ServiceLabel], name)
+		service, ok := model.Services[key]
+		if !ok || inspect.HostConfig == nil {
+			return "", fmt.Errorf("unable to project container %q into Compose", name)
+		}
+		if _, exists := adopted[key]; exists {
+			return "", fmt.Errorf("multiple containers belong to service %q, import its original Compose instead", key)
+		}
+		applyObservedContainerConfig(&service, inspect)
+		model.Services[key] = service
+		adopted[key] = inspect.ID
+	}
+	model.Extensions = composetypes.Extensions{"x-hivemind": map[string]any{"adopted-containers": adopted}}
 	content, err := model.MarshalYAML()
 	return string(content), err
+}
+
+func applyObservedContainerConfig(service *composetypes.ServiceConfig, inspect container.InspectResponse) {
+	config, host := inspect.Config, inspect.HostConfig
+	service.ContainerName = strings.TrimPrefix(inspect.Name, "/")
+	service.Command = config.Cmd
+	service.Entrypoint = config.Entrypoint
+	service.User = config.User
+	service.WorkingDir = config.WorkingDir
+	service.Privileged = host.Privileged
+	service.ReadOnly = host.ReadonlyRootfs
+	service.CapAdd, service.CapDrop = host.CapAdd, host.CapDrop
+	service.Init = host.Init
+	service.SecurityOpt = host.SecurityOpt
+	service.DeviceCgroupRules = host.DeviceCgroupRules
+	service.Restart = string(host.RestartPolicy.Name)
+	if host.RestartPolicy.MaximumRetryCount > 0 {
+		service.Restart = fmt.Sprintf("%s:%d", service.Restart, host.RestartPolicy.MaximumRetryCount)
+	}
+	for _, device := range host.Devices {
+		service.Devices = append(service.Devices, composetypes.DeviceMapping{
+			Source: device.PathOnHost, Target: device.PathInContainer, Permissions: device.CgroupPermissions,
+		})
+	}
+	if host.NetworkMode == "host" || host.NetworkMode.IsNone() || host.NetworkMode.IsContainer() {
+		service.NetworkMode = string(host.NetworkMode)
+		service.Networks = nil
+	}
+	for key, value := range service.Environment {
+		if value != nil {
+			service.Environment[key] = new(strings.ReplaceAll(*value, "$", "$$"))
+		}
+	}
+	for key, value := range service.Labels {
+		service.Labels[key] = strings.ReplaceAll(value, "$", "$$")
+	}
+	for i, value := range service.Command {
+		service.Command[i] = strings.ReplaceAll(value, "$", "$$")
+	}
+	for i, value := range service.Entrypoint {
+		service.Entrypoint[i] = strings.ReplaceAll(value, "$", "$$")
+	}
 }
 
 func ComposeDown(ctx context.Context, opts types.ComposeDownOptions) error {

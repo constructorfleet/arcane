@@ -18,6 +18,7 @@
 		readableEnvironments
 	} from '#lib/utils/environments.js';
 	import { ResourceListPageState } from '#lib/utils/resource-list-page.svelte.js';
+	import { resourceDetailHref } from '#lib/utils/resource-navigation.js';
 	import { confirmAndApplyAllUpdates } from '#lib/utils/update-actions.js';
 
 	import ContainerEnvironmentSync from './components/container-environment-sync.svelte';
@@ -80,7 +81,7 @@
 
 	const containerStatusCounts = $derived(resourcesReady ? (containers.counts ?? countsFallback) : countsFallback);
 
-	const canCreateContainers = $derived(hasShownPermission('containers:create'));
+	const canCreateContainers = $derived(hasShownPermission('projects:create'));
 	const linkedUpdateTargets = $derived(
 		data.linkedAgent ? readableEnvironments('image-updates:apply', data.linkedAgent) : undefined
 	);
@@ -96,7 +97,7 @@
 						action: 'create',
 						placement: 'primary',
 						label: m.common_create_button({ resource: m.container() }),
-						onclick: () => goto(resolve('/(app)/containers/new')),
+						onclick: () => goto(resourceDetailHref(resolve('/(app)/projects/new'))),
 						disabled: !resourcesReady
 					}
 				: null,

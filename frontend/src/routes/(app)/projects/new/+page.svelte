@@ -1,20 +1,21 @@
 <script lang="ts">
-	import { goto, refreshAll } from '$app/navigation';
+	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { createQuery } from '@tanstack/svelte-query';
+	import { page } from '$app/state';
+	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
+	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import CodePanel from '#lib/components/code-panel.svelte';
-	import ComposeCreateMenu from '#lib/components/compose-create-menu.svelte';
 	import ComposeFileEditorPanel from '#lib/components/compose-file-editor-panel.svelte';
-	import DockerRunConverterDialog from '#lib/components/compose/docker-run-converter-dialog.svelte';
+	import ComposeSourceHeader from '#lib/components/compose-source-header.svelte';
 	import { ComposeEditorSplit } from '#lib/components/compose/index.js';
-	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
-	import TemplateSelectionDialog from '#lib/components/dialogs/template-selection-dialog.svelte';
+	import SaveAsTemplate from '#lib/components/dialogs/save-as-template.svelte';
 	import EditorTabStrip from '#lib/components/editor-tab-strip.svelte';
 	import EnvironmentDestinationSelect from '#lib/components/form/environment-destination-select.svelte';
 	import ProjectDirectorySelect from '#lib/components/form/project-directory-select.svelte';
+	import IconImage from '#lib/components/icon-image.svelte';
 	import ProjectTagEditor from '#lib/components/project-tag-editor.svelte';
 	import ResizableSplit from '#lib/components/resizable-split.svelte';
 	import * as Alert from '#lib/components/ui/alert/index.js';
@@ -22,21 +23,18 @@
 	import { WorkspaceDraftState } from '#lib/components/workspace-editor/workspace-draft-state.svelte.js';
 	import WorkspaceFileTreePanel from '#lib/components/workspace-file-tree-panel.svelte';
 	import { useEnvironmentSettings } from '#lib/hooks/use-environment-settings.svelte.js';
-	import { ArrowLeftIcon, CreateFileIcon, TrashIcon } from '#lib/icons/index.js';
+	import { CreateFileIcon, ProjectsIcon, TrashIcon } from '#lib/icons/index.js';
 	import { AlertIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { projectDirectoriesQuery } from '#lib/query/projects.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
-	import { containerService } from '#lib/services/container-service.js';
 	import { projectService } from '#lib/services/project-service.js';
 	import type { ProjectTag } from '#lib/types/project.js';
 	import { activityToastOptions, extractActivityId } from '#lib/utils/activity-toast.js';
-	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import {
 		composeTreeSplitProps,
 		createComposeEditorSchema,
-		createComposeTemplateDialogFlow,
 		extractComposeYamlName,
 		resolveProjectEditorLayout,
 		submitComposeResourceForm,
@@ -44,6 +42,8 @@
 		type ProjectEditorLayoutMode
 	} from '#lib/utils/compose-flow.js';
 	import { destinationEnvironmentId, environmentName } from '#lib/utils/environments.js';
+	import { resourceDetailHref } from '#lib/utils/resource-navigation.js';
+	import { contextualResourceHref, previousResourcePath } from '#lib/utils/resource-parent.js';
 	import { preventDefault, createForm } from '#lib/utils/settings.svelte.js';
 	import {
 		getTemplateEditorValidationState,
@@ -51,7 +51,7 @@
 		validateTemplateEditorForm
 	} from '#lib/utils/template-editor.js';
 	import { globalVariablesToMap, templateLoadNotices } from '#lib/utils/template-load.js';
-	import { tryCatch } from '#lib/utils/try-catch.js';
+	import { decodeTemplateWorkspace, encodeTemplateFile, reusableComposeSource } from '#lib/utils/typed-template.js';
 	import {
 		planWorkspaceFileMove,
 		workspaceFileBasename,
@@ -68,27 +68,22 @@
 	import { fetchProjectTags } from '../projects-table.helpers';
 
 	let { data } = $props();
+	const queryClient = useQueryClient();
 
 	let pickedEnvironmentId = $state('');
 	let pickedDirectory = $state('');
 	// Converted containers default the destination to their environment.
-	const environmentId = $derived(destinationEnvironmentId(pickedEnvironmentId || data.sourceEnvironmentId, 'projects:create'));
+	const environmentId = $derived(data.sourceEnvironmentId || destinationEnvironmentId(pickedEnvironmentId, 'projects:create'));
 	const currentEnvId = $derived(environmentId);
+	const backHref = $derived(previousResourcePath((page.shallow?.url ?? page.url).href, '/projects'));
 	const canCreateProject = $derived(hasPermission('projects:create', currentEnvId));
-	// Originals are removed from their own environment, not the destination.
-	const canDeleteContainers = $derived(hasPermission('containers:delete', data.sourceEnvironmentId || currentEnvId));
 	const sourceContainerIds = $derived(data.sourceContainerIds ?? []);
 	// Files are uploaded to the destination, so its limit applies.
 	const destinationSettings = useEnvironmentSettings(() => currentEnvId);
 	const projectWorkspaceMaxFileSizeMb = $derived(destinationSettings.current?.values.projectWorkspaceMaxFileSizeMb ?? 10);
 
 	const ui = $state({
-		saving: false,
-		converting: false,
-		creatingTemplate: false,
-		showTemplateDialog: false,
-		showConverterDialog: false,
-		isLoadingTemplateContent: false
+		saving: false
 	});
 
 	const formSchema = createComposeEditorSchema(m.compose_project_name_required());
@@ -113,13 +108,17 @@
 	let composeOpen = $state(true);
 	let envOpen = $state(false);
 	let envRequested = $state(formData.envContent.length > 0);
+	let overrideContent = $state(untrack(() => data.selectedTemplate?.bundle?.overrideContent ?? ''));
+	let overrideOpen = $state(true);
+	const hasOverride = $derived(!!data.selectedTemplate?.bundle?.overrideContent);
 	let layoutMode = $state<ProjectEditorLayoutMode>(resolveProjectEditorLayout('tree'));
 	let treePaneWidth = $state<number | null>(null);
 	const workspaceDraft = new WorkspaceDraftState({
+		...untrack(() => decodeTemplateWorkspace(data.selectedTemplate?.bundle)),
 		fallbackTab: 'compose',
 		initialOpenTabs: ['compose'],
 		initialSelection: 'compose',
-		isFixedTab: (key) => key === 'compose' || key === 'env',
+		isFixedTab: (key) => key === 'compose' || key === 'env' || key === 'override',
 		isTabAvailable: (key) => key !== 'env' || envRequested,
 		planCreate: planProjectWorkspaceFileCreate,
 		planRename: planProjectWorkspaceFileRename,
@@ -145,6 +144,7 @@
 	const newProjectWorkspaceEntries = $derived(workspaceDraft.entries);
 	const newProjectWorkspaceLeadingRows = $derived([
 		{ key: 'compose', label: 'compose.yaml', iconClass: 'text-info', locked: true },
+		...(hasOverride ? [{ key: 'override', label: 'compose.override.yaml', iconClass: 'text-info', locked: true }] : []),
 		...(envRequested
 			? [
 					{
@@ -166,10 +166,12 @@
 	const activeProjectTab = $derived(workspaceDraft.activeTab);
 	const fixedTabNames: Record<string, string> = {
 		compose: 'compose.yaml',
+		override: 'compose.override.yaml',
 		env: '.env'
 	};
 	const fixedTabIconClass: Record<string, string> = {
 		compose: 'text-info',
+		override: 'text-info',
 		env: 'text-success'
 	};
 	const projectTabs = $derived(
@@ -193,7 +195,7 @@
 	let hasEditorErrors = $derived(hasTemplateEditorErrors(validationState));
 	const codeEditorContext = $derived({
 		envContent: inputs.envContent.value,
-		composeContents: [inputs.composeContent.value].filter((value) => value.length > 0),
+		composeContents: [inputs.composeContent.value, overrideContent].filter((value) => value.length > 0),
 		globalVariables: globalVariableMap
 	});
 
@@ -203,26 +205,27 @@
 	// The compose file's top-level `name:` is authoritative; surface it as the
 	// effective name without writing to form state reactively.
 	const effectiveName = $derived(composeYamlName ?? inputs.name.value);
-	const createMenuBusy = $derived(ui.saving || ui.converting || ui.isLoadingTemplateContent);
 
-	async function handleSubmit() {
-		if (sourceContainerIds.length > 0 && canDeleteContainers) {
-			openConfirmDialog({
-				title: m.compose_create_project(),
-				message: m.convert_create_message(),
-				confirm: {
-					label: m.compose_create_project(),
-					button: 'create',
-					action: (checkboxStates) => handleCreateProject(!!checkboxStates['removeOriginals'])
-				},
-				checkboxes: [{ id: 'removeOriginals', label: m.remove_original_containers() }]
-			});
-			return;
-		}
-		await handleCreateProject(false);
+	async function getTemplateSource() {
+		const files = await Promise.all(
+			workspaceDraft
+				.toDrafts()
+				.filter((file) => !file.isDirectory)
+				.map(async (file) => ({
+					relativePath: file.relativePath,
+					content: encodeTemplateFile(
+						file.file ? new Uint8Array(await file.file.arrayBuffer()) : new TextEncoder().encode(file.content ?? '')
+					)
+				}))
+		);
+		return {
+			content: reusableComposeSource(inputs.composeContent.value),
+			envContent: inputs.envContent.value,
+			bundle: files.length || overrideContent ? { files, overrideContent: reusableComposeSource(overrideContent) } : undefined
+		};
 	}
 
-	async function handleCreateProject(removeOriginals: boolean) {
+	async function handleSubmit() {
 		// Sync the authoritative compose name into form state at submit time so
 		// validation and the create payload use it (event-time write, not an effect).
 		if (composeYamlName) form.setValue('name', composeYamlName);
@@ -243,7 +246,8 @@
 					workspaceDraft.toDrafts(),
 					newProjectTags,
 					destination,
-					directory
+					directory,
+					overrideContent
 				),
 			failureMessage: (name) => m.common_create_failed({ resource: `${m.resource_project()} "${name}"` }),
 			onSuccess: async (project, { name }) => {
@@ -251,21 +255,22 @@
 					m.common_create_success({ resource: `${m.resource_project()} "${name}"` }),
 					activityToastOptions(extractActivityId(project))
 				);
-				if (removeOriginals && canDeleteContainers) {
-					for (const containerId of sourceContainerIds) {
-						const { error } = await tryCatch(
-							containerService.deleteContainer(containerId, {
-								force: true,
-								environmentId: data.sourceEnvironmentId
-							})
-						);
-						if (error) toast.error(m.containers_remove_failed(), { description: extractApiErrorMessage(error) });
-					}
+				const href = resolve(
+					`/(app)/projects/[projectId]?env=${encodeURIComponent(destination)}${sourceContainerIds.length ? '&tab=compose' : ''}`,
+					{ projectId: project.id }
+				);
+				if (!sourceContainerIds.length) {
+					await goto(href, { refreshAll: true });
+					return;
 				}
-				// fallow-ignore-next-line code-duplication -- create-success handler; navigation target diverges per page
-				goto(resolve(`/(app)/projects/[projectId]?env=${encodeURIComponent(destination)}`, { projectId: project.id }), {
-					refreshAll: true
-				});
+				await Promise.all([
+					queryClient.invalidateQueries({ queryKey: queryKeys.containers.all }),
+					...sourceContainerIds.map((id) =>
+						queryClient.invalidateQueries({ queryKey: queryKeys.containers.detail(destination, id) })
+					)
+				]);
+				const origin = new URL(backHref, page.url.href).href;
+				await goto(contextualResourceHref(href, origin), { refreshAll: true });
 			}
 		});
 	}
@@ -286,18 +291,6 @@
 		form.setValue('envContent', '');
 		workspaceDraft.closeTab('env');
 	}
-
-	const { composeHandlers, handleCreateTemplate } = createComposeTemplateDialogFlow({
-		getInputs: () => inputs,
-		setInputValue: (key, value) => {
-			if (key === 'envContent' && value.length > 0) envRequested = true;
-			form.setValue(key, value);
-		},
-		closeTemplateDialog: () => (ui.showTemplateDialog = false),
-		validate: form.validate,
-		setLoading: (value) => (ui.creatingTemplate = value),
-		hasEditorErrors: () => hasEditorErrors
-	});
 
 	function composePanelProps() {
 		return {
@@ -336,6 +329,8 @@
 				bind:diffOpen={treeDiffOpen}
 				bind:commandPaletteOpen={treeCommandPaletteOpen}
 			/>
+		{:else if activeProjectTab === 'override'}
+			{@render templateOverrideEditor(true)}
 		{:else if activeProjectTab === 'env'}
 			<CodePanel
 				variant="plain"
@@ -377,117 +372,130 @@
 	{/key}
 {/snippet}
 
-{#snippet projectNameField(variant: 'inline' | 'block')}
-	<div class="flex min-w-0 items-center">
-		<EnvironmentDestinationSelect
-			bind:value={() => environmentId, pickEnvironment}
-			permission="projects:create"
-			variant="prefix"
-		/>
-		<ProjectDirectorySelect bind:value={pickedDirectory} environmentId={currentEnvId} />
+{#snippet templateOverrideEditor(tree: boolean)}
+	<CodePanel
+		variant={tree ? 'plain' : undefined}
+		title="compose.override.yaml"
+		language="yaml"
+		validationMode="compose"
+		fileId="projects:new:override"
+		editorContext={codeEditorContext}
+		bind:open={overrideOpen}
+		bind:value={overrideContent}
+	/>
+{/snippet}
+
+{#snippet projectNameField()}
+	<div class="flex min-w-0 items-center gap-2.5">
+		<IconImage alt="" fallback={ProjectsIcon} class="size-6" containerClass="size-9 shrink-0 bg-transparent ring-0" />
 		<EditableName
 			bind:value={inputs.name.value}
 			displayValue={effectiveName}
 			bind:ref={nameInputRef}
-			{variant}
+			variant="inline"
 			error={inputs.name.error ?? undefined}
 			originalValue=""
 			placeholder={m.compose_project_name_placeholder()}
-			canEdit={!ui.saving && !ui.isLoadingTemplateContent && !composeYamlName}
+			canEdit={!ui.saving && !composeYamlName}
 			disabledMessage={composeYamlName ? m.compose_project_name_defined_in_yaml() : undefined}
-			class={variant === 'inline' ? 'hidden sm:block' : undefined}
 		/>
 	</div>
 {/snippet}
 
 <div class="flex h-full min-h-0 flex-col">
-	<div class="sticky top-0 mb-2 border-b">
-		<div class="mx-auto flex h-16 max-w-full items-center justify-between gap-4 px-6">
-			<div class="flex items-center gap-4">
+	<ComposeSourceHeader {backHref} status={m.common_unsaved_changes()}>
+		{#snippet identity()}
+			{@render projectNameField()}
+			<ProjectTagEditor bind:tags={newProjectTags} availableTags={availableProjectTags} canEdit={!ui.saving} />
+		{/snippet}
+		{#snippet actions(size)}
+			<ArcaneButton
+				action="cancel"
+				{size}
+				title={m.common_cancel()}
+				tone="ghost"
+				onclick={() => goto(backHref)}
+				disabled={ui.saving}
+			/>
+			{#if !sourceContainerIds.length && !data.selectedTemplate && canUseTemplates}
 				<ArcaneButton
-					action="base"
+					action="template"
+					{size}
+					title={m.common_use_template()}
 					tone="ghost"
-					href="/projects"
-					class="gap-2 bg-transparent"
-					icon={ArrowLeftIcon}
-					customLabel={m.common_back()}
+					customLabel={m.common_use_template()}
+					href={resourceDetailHref(resolve('/(app)/projects/templates'))}
 				/>
-				<div class="hidden h-4 w-px bg-border sm:block"></div>
-				<div class="hidden items-center gap-3 sm:flex">
-					{@render projectNameField('inline')}
-					<ProjectTagEditor bind:tags={newProjectTags} availableTags={availableProjectTags} canEdit={!ui.saving} />
+			{/if}
+			<SaveAsTemplate
+				{size}
+				sourceName={effectiveName}
+				kind="compose"
+				disabled={!inputs.composeContent.value || hasEditorErrors || ui.saving}
+				getSource={getTemplateSource}
+			/>
+			{#if canCreateProject}
+				<ArcaneButton
+					action="save"
+					{size}
+					title={m.compose_save_source()}
+					customLabel={m.compose_save_source()}
+					disabled={!effectiveName.trim() || !inputs.composeContent.value.trim() || hasEditorErrors}
+					loading={ui.saving}
+					loadingLabel={m.common_saving()}
+					shortcut={['mod', 's']}
+					onclick={handleSubmit}
+				/>
+			{/if}
+		{/snippet}
+		{#snippet controls()}
+			{#if environmentId}
+				<div class="flex max-w-full min-w-0 items-center gap-2" data-compose-deploy-target>
+					<span class="shrink-0">{m.deploy_to()}</span>
+					{#if sourceContainerIds.length}
+						<span class="max-w-40 truncate" title={environmentName(environmentId)}>{environmentName(environmentId)}</span>
+					{:else}
+						<EnvironmentDestinationSelect
+							bind:value={() => environmentId, pickEnvironment}
+							permission="projects:create"
+							variant="field"
+							label={m.deploy_to()}
+							compact
+							showSingle
+						/>
+					{/if}
 				</div>
-			</div>
-
+			{/if}
+			<ProjectDirectorySelect bind:value={pickedDirectory} environmentId={currentEnvId} showSeparator={false} />
 			<div class="flex items-center gap-2">
-				<div class="mr-2 flex items-center gap-2">
-					<label
-						for="new-project-layout-mode-toggle"
-						class="cursor-pointer text-xs text-muted-foreground"
-						title={m.project_view_description()}
-					>
-						{m.workspace()}
-					</label>
-					<Switch
-						id="new-project-layout-mode-toggle"
-						checked={layoutMode === 'tree'}
-						aria-label={m.project_view_description()}
-						onCheckedChange={(checked) => {
-							layoutMode = checked ? 'tree' : 'classic';
-							workspaceDraft.openTab('compose');
-						}}
-					/>
-				</div>
-				<ComposeCreateMenu
-					tooltipOpen={!effectiveName && !createMenuBusy ? undefined : false}
-					tooltipVisible={effectiveName === ''}
-					tooltipTitle={m.compose_project_name_tooltip_title()}
-					tooltipDescription={m.compose_project_name_tooltip_description()}
-					tooltipExample={m.compose_project_name_tooltip_example()}
-					showCreateButton={canCreateProject}
-					createDisabled={!effectiveName || !inputs.composeContent.value || hasEditorErrors || createMenuBusy}
-					createLoading={ui.saving}
-					createLabel={m.compose_create_project()}
-					createLoadingLabel={m.common_action_creating()}
-					createShortcut={['mod', 's']}
-					onCreate={() => handleSubmit()}
-					itemsDisabled={createMenuBusy}
-					showUseTemplate={canUseTemplates}
-					useTemplateLabel={m.common_use_template()}
-					onUseTemplate={() => {
-						// fallow-ignore-next-line code-duplication -- shared ComposeCreateMenu wiring with swarm stack create; labels/handlers are page-specific
-						ui.showTemplateDialog = true;
+				<label
+					for="new-project-layout-mode-toggle"
+					class="cursor-pointer text-xs text-muted-foreground"
+					title={m.project_view_description()}
+				>
+					{m.workspace()}
+				</label>
+				<Switch
+					id="new-project-layout-mode-toggle"
+					checked={layoutMode === 'tree'}
+					aria-label={m.project_view_description()}
+					onCheckedChange={(checked) => {
+						layoutMode = checked ? 'tree' : 'classic';
+						workspaceDraft.openTab('compose');
 					}}
-					convertLabel={m.compose_convert_from_docker_run()}
-					onConvert={() => (ui.showConverterDialog = true)}
-					fromGitLabel={m.git_from_git_repo()}
-					onFromGit={async () => goto(resolve(`/(app)/gitops?action=create&env=${encodeURIComponent(environmentId)}`))}
-					createTemplateLabel={m.templates_create_template()}
-					createTemplateDisabled={!inputs.name.value ||
-						!inputs.composeContent.value ||
-						hasEditorErrors ||
-						createMenuBusy ||
-						ui.creatingTemplate}
-					createTemplateLoading={ui.creatingTemplate}
-					onCreateTemplate={handleCreateTemplate}
-					createTemplatePermission="templates:create"
 				/>
 			</div>
-		</div>
-	</div>
+		{/snippet}
+	</ComposeSourceHeader>
 
 	<div class="flex min-h-0 flex-1 overflow-hidden">
 		<div class="mx-auto h-full w-full max-w-full min-w-0">
 			<div class="flex h-full min-h-0 flex-col gap-4">
-				<div class="block flex-shrink-0 py-4 sm:hidden">
-					{@render projectNameField('block')}
-					<ProjectTagEditor bind:tags={newProjectTags} availableTags={availableProjectTags} canEdit={!ui.saving} class="mt-2" />
-				</div>
-
-				{#if loadNotices.length > 0}
+				{#if loadNotices.length > 0 || sourceContainerIds.length > 0}
 					<Alert.Root variant="warning" size="sm">
 						<AlertIcon class="size-4" />
 						<Alert.Description>
+							{#if sourceContainerIds.length}<p>{m.container_adopt_compose_hint()}</p>{/if}
 							{#each loadNotices as notice (notice)}
 								<p>{notice}</p>
 							{/each}
@@ -511,7 +519,7 @@
 									rootMenuItems={newProjectWorkspaceRootMenuItems}
 									entries={newProjectWorkspaceEntries}
 									selectedFile={workspaceDraft.selectedKey}
-									disabled={ui.saving || ui.isLoadingTemplateContent}
+									disabled={ui.saving}
 									onSelect={workspaceDraft.openTab}
 									onCreateFile={workspaceDraft.createFile}
 									onCreateFolder={workspaceDraft.createFolder}
@@ -557,6 +565,7 @@
 								bind:hasErrors={validation.composeHasErrors}
 								bind:validationReady={validation.composeValidationReady}
 							/>
+							{#if hasOverride}{@render templateOverrideEditor(false)}{/if}
 						{/snippet}
 
 						{#snippet env()}
@@ -586,17 +595,3 @@
 		</div>
 	</div>
 </div>
-
-<DockerRunConverterDialog
-	bind:open={ui.showConverterDialog}
-	{environmentId}
-	bind:converting={ui.converting}
-	onConverted={composeHandlers.handleDockerRunConverted}
-/>
-
-<TemplateSelectionDialog
-	bind:open={ui.showTemplateDialog}
-	templates={data.composeTemplates || []}
-	onSelect={composeHandlers.handleTemplateSelect}
-	onDownloadSuccess={refreshAll}
-/>

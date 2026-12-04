@@ -371,7 +371,8 @@ func (s *JobService) ActivityID(run types.SchedulerRun) string {
 	}
 	if run.Trigger != "manual" &&
 		!slices.Contains([]string{"auto-update", "auto-patch", "auto-heal", "scheduled-prune", "vulnerability-scan"}, run.JobID) &&
-		!strings.HasPrefix(run.JobID, "gitops-sync:") && !strings.HasPrefix(run.JobID, "volume-backup:") && !strings.HasPrefix(run.JobID, "system-backup:") {
+		!strings.HasPrefix(run.JobID, "gitops-sync:") && !strings.HasPrefix(run.JobID, "swarm-stack-deploy:") &&
+		!strings.HasPrefix(run.JobID, "volume-backup:") && !strings.HasPrefix(run.JobID, "system-backup:") {
 		return ""
 	}
 	return uuid.New().String()

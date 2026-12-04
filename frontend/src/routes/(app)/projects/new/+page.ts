@@ -1,7 +1,12 @@
+import { resolve } from '$app/paths';
+import { error, redirect } from '@sveltejs/kit';
 import { parse } from 'yaml';
 
+import { m } from '#lib/paraglide/messages.js';
 import { containerService } from '#lib/services/container-service.js';
 import { throwPageLoadError } from '#lib/utils/api.js';
+import { hasPermission } from '#lib/utils/auth.js';
+import { contextualResourceHref, previousResourcePath } from '#lib/utils/resource-parent.js';
 import { loadTemplateAuthoringData, loadTemplateContent } from '#lib/utils/template-load.js';
 import { tryCatch } from '#lib/utils/try-catch.js';
 
@@ -24,7 +29,21 @@ export const load: PageLoad = async ({ url, parent }) => {
 		? (url.searchParams.get('fromContainers')?.split(',').filter(Boolean) ?? [])
 		: [];
 
-	const [{ defaultTemplates, templates: allTemplates, globalVariables, permissions, loadErrors }, generated] = await Promise.all([
+	if (sourceContainerIds.length && !hasPermission('projects:create', sourceEnvironmentId)) error(403);
+
+	if (sourceContainerIds.length === 1 && hasPermission('projects:read', sourceEnvironmentId)) {
+		const result = await tryCatch(containerService.getContainerForEnvironment(sourceEnvironmentId, sourceContainerIds[0]!));
+		const projectId = result.data?.adoptedSource?.projectId;
+		if (projectId) {
+			const previous = previousResourcePath(url.href, '');
+			const href = resolve(`/(app)/projects/[projectId]?tab=compose&env=${encodeURIComponent(sourceEnvironmentId)}`, {
+				projectId
+			});
+			redirect(302, previous ? contextualResourceHref(href, new URL(previous, url).href) : href);
+		}
+	}
+
+	const [{ defaultTemplates, globalVariables, permissions, loadErrors }, generated] = await Promise.all([
 		loadTemplateAuthoringData(parent),
 		sourceContainerIds.length ? generateFromContainers(sourceContainerIds, sourceEnvironmentId) : null
 	]);
@@ -37,8 +56,12 @@ export const load: PageLoad = async ({ url, parent }) => {
 			)
 		: null;
 
+	const template = selectedTemplate?.content?.template;
+	if (template && (template.kind ?? 'compose') !== 'compose') {
+		error(400, m.templates_incompatible_kind());
+	}
+
 	return {
-		composeTemplates: allTemplates,
 		envTemplate: generated ? '' : selectedTemplate?.content?.envContent || '',
 		defaultTemplate: generated?.composeContent || selectedTemplate?.content?.content || defaultTemplates.composeTemplate,
 		selectedTemplate: selectedTemplate?.content?.template || null,

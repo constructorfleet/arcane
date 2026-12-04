@@ -258,6 +258,9 @@ func (s *WebhookService) authorizeGitOpsSyncMode(ctx context.Context, callerPerm
 	if err != nil {
 		return err
 	}
+	if mode == types.GitOpsSyncModeBidirectional || mode == types.GitOpsSyncModeDeploy {
+		return common.Classify(common.ErrBadRequest, errors.New("deployment syncs have been retired; import the repository source once instead"))
+	}
 	for _, permission := range authz.GitOpsSyncModeConditions.Required("mode", mode) {
 		if !callerPerms.Allows(permission, environmentID) {
 			return ErrWebhookForbidden

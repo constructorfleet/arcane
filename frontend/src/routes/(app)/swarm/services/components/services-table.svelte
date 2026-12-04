@@ -14,7 +14,7 @@
 	import TableIdentityCell, { type IdentityStatus } from '#lib/components/arcane-table/table-identity-cell.svelte';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import IfPermitted from '#lib/components/if-permitted.svelte';
-	import { confirmForceUpdateService } from '#lib/components/swarm/force-update-service.js';
+	import ScaleServiceDialog, { type ServiceScaleTarget } from '#lib/components/swarm/scale-service-dialog.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import {
@@ -22,7 +22,6 @@
 		GlobeIcon,
 		TrashIcon,
 		NetworksIcon,
-		RestartIcon,
 		EditIcon,
 		VolumesIcon,
 		StacksIcon,
@@ -31,7 +30,7 @@
 		SecretsIcon,
 		OverviewIcon,
 		LogsIcon,
-		ConfigurationIcon
+		InspectIcon
 	} from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { swarmService } from '#lib/services/swarm-service.js';
@@ -50,6 +49,8 @@
 	import { formatRelativeTime } from '#lib/utils/formatting.js';
 	import { resourceTableHref } from '#lib/utils/resource-navigation.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
+
+	import ServiceSourceDeployItem from './service-source-deploy-item.svelte';
 
 	let {
 		services,
@@ -92,13 +93,18 @@
 	}
 
 	const isLoading = $state({ remove: false });
+	let scaleTarget = $state<ServiceScaleTarget | null>(null);
+	const refreshServices = () => queryClient.invalidateQueries({ queryKey: invalidateKey });
 
 	const isAnyLoading = $derived(Object.values(isLoading).some(Boolean));
 
 	function openService(service: ServiceRow, action?: App.PageState['swarmServiceAction']) {
 		goto(
 			resourceTableHref(
-				environmentHref(resolve('/(app)/swarm/services/[serviceId]', { serviceId: service.id }), service.environmentId),
+				environmentHref(
+					resolve('/(app)/swarm/services/[serviceId]?tab=overview', { serviceId: service.id }),
+					service.environmentId
+				),
 				requestOptions.pagination?.page
 			),
 			{ state: { swarmServiceAction: action } }
@@ -309,7 +315,7 @@
 				)}
 				tabs={[
 					{ value: 'overview', label: m.common_overview(), icon: OverviewIcon },
-					{ value: 'config', label: m.common_configuration(), icon: ConfigurationIcon },
+					{ value: 'inspect', label: m.common_inspect(), icon: InspectIcon },
 					{
 						value: 'logs',
 						label: m.common_logs(),
@@ -339,44 +345,32 @@
 						icon: StacksIcon,
 						related: true,
 						visible: !!item.stackName && hasPermission('swarm-stacks:read', item.environmentId),
-						href: resourceTableHref(
-							environmentHref(resolve('/(app)/swarm/stacks/[name]', { name: item.stackName ?? '' }), item.environmentId),
-							requestOptions.pagination?.page
-						)
+						href: item.stackName
+							? resourceTableHref(
+									environmentHref(resolve('/(app)/swarm/stacks/[name]', { name: item.stackName }), item.environmentId),
+									requestOptions.pagination?.page
+								)
+							: undefined
 					}
 				]}
 			/>
 		</IfPermitted>
-		<IfPermitted perm="swarm-services:update" envId={item.environmentId}>
+		{#if hasPermission('swarm-services:read', item.environmentId) && hasPermission('swarm-stacks:read', item.environmentId) && (hasPermission('swarm-stacks:update', item.environmentId) || (hasPermission('swarm-stacks:create', item.environmentId) && hasPermission('swarm-services:update', item.environmentId)))}
 			<DropdownMenu.Separator />
-			<IfPermitted perm="swarm-services:read" envId={item.environmentId}>
-				<DropdownMenu.Item onclick={() => openService(item, 'rollback')}
-					><RestartIcon class="size-4" />{m.swarm_service_rollback()}</DropdownMenu.Item
-				>
-				<DropdownMenu.Item onclick={() => openService(item, 'edit')}>
-					<EditIcon class="size-4" />
-					{m.common_edit()}
-				</DropdownMenu.Item>
-				{#if isSwarmServiceModeScalable(item.mode)}
-					<DropdownMenu.Item onclick={() => openService(item, 'scale')}>
-						<ServicesIcon class="size-4" />
-						{m.swarm_service_scale()}
-					</DropdownMenu.Item>
-				{/if}
-			</IfPermitted>
+			<DropdownMenu.Item onclick={() => openService(item, 'edit')}>
+				<EditIcon class="size-4" />
+				{m.common_edit()}
+			</DropdownMenu.Item>
+		{/if}
+		<ServiceSourceDeployItem service={item} environmentId={item.environmentId} onDeployed={refreshServices} />
+		{#if hasPermission('swarm-services:update', item.environmentId) && isSwarmServiceModeScalable(item.mode)}
 			<DropdownMenu.Item
 				onclick={() =>
-					confirmForceUpdateService({
-						serviceId: item.id,
-						serviceName: item.name,
-						environmentId: item.environmentId,
-						refresh: onRetry
-					})}
+					(scaleTarget = { id: item.id, environmentId: item.environmentId, name: item.name, replicas: item.replicas })}
 			>
-				<RestartIcon class="size-4" />
-				{m.swarm_service_force_update_short()}
+				<TasksIcon class="size-4" />{m.swarm_service_scale()}
 			</DropdownMenu.Item>
-		</IfPermitted>
+		{/if}
 		<IfPermitted perm="swarm-services:delete" envId={item.environmentId}>
 			<DropdownMenu.Separator />
 			<DropdownMenu.Item variant="destructive" onclick={() => handleDelete(item)} disabled={isAnyLoading}>
@@ -400,3 +394,7 @@
 	rowActions={RowActions}
 	mobileCard={ServiceMobileCardSnippet}
 />
+
+{#if scaleTarget}
+	<ScaleServiceDialog target={scaleTarget} onClose={() => (scaleTarget = null)} onScaled={refreshServices} />
+{/if}

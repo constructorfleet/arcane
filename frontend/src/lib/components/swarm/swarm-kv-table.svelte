@@ -42,7 +42,7 @@
 		scope: string;
 		requestOptions: SearchPaginationSortRequest;
 		onRetry: () => Promise<unknown>;
-		onEdit: (item: KvRow) => void;
+		onEdit: (item: KvRow, detailUrl: string) => void;
 	} = $props();
 
 	type KvRow = EnvironmentRow<SwarmKvSummary>;
@@ -216,7 +216,7 @@
 				]}
 			/>{/if}
 		{#if hasPermission(resource.permissions.update, item.environmentId)}
-			<DropdownMenu.Item onclick={() => onEdit(item)}>
+			<DropdownMenu.Item onclick={() => onEdit(item, detailHref(item))}>
 				<EditIcon class="size-4" />
 				{m.common_edit()}
 			</DropdownMenu.Item>

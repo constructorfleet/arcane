@@ -47,7 +47,9 @@
 	const toastPosition = $derived.by(() => {
 		const preferred = userStore.current?.preferences?.toastPosition;
 		if (!preferred || preferred === 'auto') {
-			return isMobile.current || isTablet.current ? 'top-center' : 'bottom-right';
+			if (!isMobile.current && !isTablet.current) return 'bottom-right';
+			const composeEditor = page.route.id === '/(app)/projects/new' || page.route.id === '/(app)/swarm/stacks/new';
+			return composeEditor ? 'bottom-center' : 'top-center';
 		}
 		return preferred;
 	});

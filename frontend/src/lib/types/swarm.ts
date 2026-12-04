@@ -440,9 +440,17 @@ export interface SwarmStackRenderConfigResponse {
 	warnings?: string[];
 }
 
+export interface SwarmStackContinuousDeployment {
+	enabled: boolean;
+	intervalMinutes: number;
+	resolveImage: 'always' | 'changed';
+}
+
 export interface SwarmStackSource {
+	serviceSource?: boolean;
 	name: string;
 	composeContent: string;
+	composePath?: string;
 	overrideContent?: string;
 	envContent?: string;
 	files?: SwarmSyncFile[];
@@ -451,6 +459,7 @@ export interface SwarmStackSource {
 export interface SwarmStackDeployRequest {
 	name: string;
 	composeContent: string;
+	composePath?: string;
 	overrideContent?: string;
 	envContent?: string;
 	files?: SwarmSyncFile[];
@@ -460,6 +469,7 @@ export interface SwarmStackDeployRequest {
 }
 
 export interface SwarmSyncFile {
+	needsSopsKey?: boolean;
 	relativePath: string;
 	content: string;
 }

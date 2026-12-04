@@ -424,3 +424,9 @@ Resource and record schemas declare their primary identity column, permitted ico
 Conformance has three distinct layers: the source inventory follows each registered primary column into its actual renderer and validates the shared identity component and permitted icon; a Chromium schema fixture exercises every registered schema and allowed icon variant in desktop/mobile and light/dark; compiled application-route tests verify populated resource lists and related-resource detail tabs. The schema fixture demonstrates shared-component behavior; it does not claim to render every owning page. Browser fixtures do not establish live fleet behavior or aesthetic approval.
 
 A new table or primary renderer must update the registry and relevant owning-page coverage. Passing tests that inspect only already-present icons is insufficient: assertions first establish the expected populated rows and then require a shared identity and correctly sized icon on each identity row.
+
+## Resource authoring QA
+
+[Resource authoring QA](RESOURCE_QA.md) tracks reported behavior, affected
+surfaces, and regression coverage for onboarding, editors, templates, task links,
+and lifecycle actions.

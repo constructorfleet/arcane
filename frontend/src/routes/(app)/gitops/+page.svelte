@@ -6,15 +6,14 @@
 	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
-	import GitOpsImportDialog from '#lib/components/dialogs/gitops-import-dialog.svelte';
 	import GitOpsSyncFormSheet from '#lib/components/dialogs/gitops-sync-dialog.svelte';
-	import { RefreshIcon, ClockIcon, SuccessIcon, GitBranchIcon, UploadIcon } from '#lib/icons/index.js';
+	import { RefreshIcon, ClockIcon, SuccessIcon, GitBranchIcon } from '#lib/icons/index.js';
 	import { ResourcePageLayout, type ActionButton, type StatCardConfig } from '#lib/layouts/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { gitOpsSyncListQuery } from '#lib/query/gitops.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { gitOpsSyncService } from '#lib/services/gitops-sync-service.js';
-	import type { GitOpsSync, GitOpsSyncCounts, GitOpsSyncMode, ImportGitOpsSyncRequest } from '#lib/types/gitops.js';
+	import type { GitOpsSync, GitOpsSyncCounts, GitOpsSyncMode } from '#lib/types/gitops.js';
 	import type { GitOpsSyncCreate, GitOpsSyncUpdate } from '#lib/types/ui/gitops.js';
 	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { destinationEnvironmentId, hasShownPermission, readableEnvironments } from '#lib/utils/environments.js';
@@ -29,7 +28,6 @@
 	const pageState = new ResourceListPageState(untrack(() => data.syncRequestOptions));
 	let isSyncDialogOpen = $state(false);
 	let syncSession = $state(0);
-	let isImportDialogOpen = $state(false);
 	let syncToEdit = $state<GitOpsSync | null>(null);
 	let pickedEnvironmentId = $state('');
 	let isLoadingSync = $state(false);
@@ -80,32 +78,6 @@
 		}
 	}));
 
-	const importSyncsMutation = createMutation(() => ({
-		mutationFn: ({ syncs, environmentId }: { syncs: ImportGitOpsSyncRequest[]; environmentId: string }) =>
-			gitOpsSyncService.importSyncs(environmentId, syncs),
-		onSuccess: async (response) => {
-			if (response.failedCount === 0) {
-				toast.success(m.git_sync_import_success({ count: response.successCount }));
-				isImportDialogOpen = false;
-			} else {
-				if (response.successCount > 0) {
-					toast.warning(
-						m.git_sync_import_partial_success({ successCount: response.successCount, failedCount: response.failedCount })
-					);
-				} else {
-					toast.error(m.git_sync_import_failed_count({ count: response.failedCount }));
-				}
-
-				response.errors?.slice(0, 3).forEach((err) => toast.error(err));
-			}
-
-			await queryClient.invalidateQueries({ queryKey: queryKeys.gitOpsSyncs.listPrefix(pageState.scope) });
-		},
-		onError: (error) => {
-			toast.error(m.git_sync_import_failed(), { description: extractApiErrorMessage(error) });
-		}
-	}));
-
 	const syncCountsFallback: GitOpsSyncCounts = {
 		totalSyncs: 0,
 		activeSyncs: 0,
@@ -120,10 +92,6 @@
 	let dialogMode = $state<GitOpsSyncMode | undefined>(undefined);
 	let dialogProjectId = $state<string | undefined>(undefined);
 
-	function parseSyncMode(value: string | null): GitOpsSyncMode | undefined {
-		return value === 'deploy' || value === 'backup' || value === 'bidirectional' ? value : undefined;
-	}
-
 	afterNavigate(() => {
 		const action = page.url.searchParams.get('action');
 		const environmentId = page.url.searchParams.get('env') ?? '';
@@ -131,7 +99,6 @@
 			pickedEnvironmentId = environmentId;
 			openCreateSyncDialog(
 				page.url.searchParams.get('targetType') ?? undefined,
-				parseSyncMode(page.url.searchParams.get('mode')),
 				page.url.searchParams.get('projectId') ?? undefined
 			);
 		} else if (action === 'edit') {
@@ -152,16 +119,17 @@
 		});
 	});
 
-	function openCreateSyncDialog(targetType?: string | Event, mode?: GitOpsSyncMode, projectId?: string) {
+	function openCreateSyncDialog(targetType?: string | Event, projectId?: string) {
 		syncToEdit = null;
 		dialogTargetType = typeof targetType === 'string' ? targetType : undefined;
-		dialogMode = mode;
+		dialogMode = 'backup';
 		dialogProjectId = projectId;
 		syncSession += 1;
 		isSyncDialogOpen = true;
 	}
 
 	function openEditSyncDialog(sync: GitOpsSync) {
+		if (sync.mode !== 'backup') return;
 		syncToEdit = sync;
 		dialogTargetType = undefined;
 		dialogMode = undefined;
@@ -193,10 +161,6 @@
 		});
 	}
 
-	function handleImportSubmit(syncs: ImportGitOpsSyncRequest[]) {
-		importSyncsMutation.mutate({ syncs, environmentId: createEnvironmentId });
-	}
-
 	const actionButtons: ActionButton[] = $derived(
 		[
 			canCreate
@@ -204,22 +168,10 @@
 						id: 'create',
 						action: 'create',
 						placement: 'primary',
-						label: m.common_add_button({ resource: m.resource_sync_cap() }),
+						label: m.back_up_to_git(),
 						onclick: () => {
 							pickedEnvironmentId = '';
 							openCreateSyncDialog();
-						}
-					}
-				: null,
-			canCreate
-				? {
-						id: 'import',
-						action: 'create',
-						label: m.git_sync_import_open_button(),
-						icon: UploadIcon,
-						onclick: () => {
-							pickedEnvironmentId = '';
-							isImportDialogOpen = true;
 						}
 					}
 				: null,
@@ -294,11 +246,5 @@
 				/>
 			{/key}
 		{/if}
-		<GitOpsImportDialog
-			bind:open={isImportDialogOpen}
-			bind:environmentId={() => createEnvironmentId, (value) => (pickedEnvironmentId = value)}
-			onSubmit={handleImportSubmit}
-			isLoading={importSyncsMutation.isPending}
-		/>
 	{/snippet}
 </ResourcePageLayout>

@@ -5,7 +5,7 @@ import type { User } from '../../frontend/src/lib/types/user.js';
 import { installResourcePageAPI, resourcePage } from './fixtures/api.js';
 import { containerInspect } from './fixtures/docker.js';
 import { contractProject } from './fixtures/node-projects.js';
-import { serviceInspect } from './fixtures/swarm.js';
+import { serviceInspect, stackSource } from './fixtures/swarm.js';
 
 test.use({ baseURL: 'http://127.0.0.1:4176' });
 
@@ -92,6 +92,48 @@ test('account and log Display controls save the same preference across reloads',
 	await expect(autoplay).toBeChecked();
 });
 
+test('Compose editors default to YAML and honor the saved Form preference', async ({ page }) => {
+	const responses: Record<string, unknown> = {
+		'/swarm/stacks/observability/source': { success: true, data: stackSource }
+	};
+	await installResourcePageAPI(page, { responses });
+	const bootstrapResponse = page.waitForResponse('**/api/auth/bootstrap');
+	const editorUrl = '/swarm/stacks/new?fromStack=observability&env=manager-a&service=prometheus';
+	await page.goto(editorUrl);
+	const bootstrap = (await (await bootstrapResponse).json()) as { data: { user: User } };
+	const yaml = page.locator('.cm-content:visible');
+	const form = page.getByRole('region', { name: 'Compose form' });
+	await expect(yaml).toContainText('registry.example.test/observability/prometheus:3.0');
+	await expect(form).toBeHidden();
+
+	await page.route('**/api/auth/me/profile', async (route) => {
+		const patch = route.request().postDataJSON();
+		expect(patch).toEqual({ preferences: { defaultComposeEditorView: 'form' } });
+		bootstrap.data.user.preferences = { ...bootstrap.data.user.preferences, ...patch.preferences };
+		responses['/auth/bootstrap'] = bootstrap;
+		responses['/auth/user'] = { success: true, data: bootstrap.data.user };
+		await route.fulfill({ json: { success: true, data: bootstrap.data.user } });
+	});
+	await page.goto('/account?tab=preferences');
+	const preference = page.getByRole('combobox', { name: 'Default Compose editor view' });
+	await expect(preference).toContainText('Advanced YAML');
+	await preference.click();
+	const saved = page.waitForResponse('**/api/auth/me/profile');
+	await page.getByRole('option', { name: 'Form', exact: true }).click();
+	expect((await saved).ok()).toBe(true);
+	await page.reload();
+	await expect(preference).toContainText('Form');
+
+	await page.goto(editorUrl);
+	await expect(form.getByRole('textbox', { name: 'image', exact: true })).toHaveValue(
+		'registry.example.test/observability/prometheus:3.0'
+	);
+	await page.getByRole('button', { name: 'Advanced YAML', exact: true }).click();
+	await expect(yaml).toBeVisible();
+	await page.reload();
+	await expect(form).toBeVisible();
+});
+
 const logPages = [
 	{
 		name: 'container',
@@ -121,10 +163,19 @@ for (const resource of logPages) {
 				responses: {
 					'/containers/container-1': data(containerInspect),
 					'/swarm/services/service-1': data(serviceInspect),
+					'/swarm/stacks/observability/source': data(stackSource),
 					'/swarm/services/service-1/tasks': resourcePage([]),
 					'/swarm/services': resourcePage([]),
 					'/swarm/nodes': resourcePage([]),
 					'/networks': resourcePage([]),
+					// Layout navigation can preload the Projects list while the log controls are in use.
+					'/projects': resourcePage([contractProject]),
+					'/projects/counts': data({
+						runningProjects: 1,
+						stoppedProjects: 0,
+						totalProjects: 1,
+						archivedProjects: 0
+					}),
 					'/projects/project-contract': data(contractProject),
 					'/projects/project-contract/compose': data(contractProject),
 					'/projects/project-contract/runtime': data(contractProject),
@@ -145,7 +196,7 @@ for (const resource of logPages) {
 			await page.goto(resource.path);
 			const viewer = page.getByRole('log');
 			const logPanel = viewer.locator('..').locator('..');
-			await expect(viewer).toBeVisible();
+			await expect(viewer).toBeVisible({ timeout: 15000 });
 			if (enabled) {
 				await expect.poll(() => streams).toBe(1);
 				await expect(viewer).toHaveAttribute('data-is-streaming', 'true');

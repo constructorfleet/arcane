@@ -1,6 +1,9 @@
 package template
 
-import "getarcane.dev/arcane/v3/internal/database"
+import (
+	"getarcane.dev/arcane/v3/internal/database"
+	"getarcane.dev/types/v3"
+)
 
 type (
 	TemplateRegistry struct {
@@ -15,6 +18,8 @@ type (
 	ComposeTemplate struct {
 		database.BaseModel
 
+		Kind       string                   `json:"kind" gorm:"default:compose"`
+		Bundle     *types.TemplateBundle    `json:"bundle,omitempty" gorm:"serializer:json;type:text"`
 		EnvContent *string                  `json:"envContent,omitempty" gorm:"type:text"`
 		RegistryID *string                  `json:"registryId,omitempty"`
 		Registry   *TemplateRegistry        `json:"registry,omitempty" gorm:"foreignKey:RegistryID;references:ID"`

@@ -1617,7 +1617,13 @@ func (s *ContainerService) GetContainerDetails(ctx context.Context, id string) (
 	}
 	resolvedIcon := s.resolveContainerIcon(ctx, details.Labels, map[string]projects.ArcaneComposeMetadata{})
 
+	var adopted *types.ContainerAdoptedSource
+	if canHaveAdoptedSource(details.Labels) {
+		adopted = s.adoptedSources(ctx, []string{details.ID})[details.ID]
+	}
+
 	return types.ContainerDetails{ //exhaustruct:enforce
+		AdoptedSource:   adopted,
 		ID:              details.ID,
 		Name:            details.Name,
 		Image:           details.Image,
@@ -1989,6 +1995,11 @@ func (s *ContainerService) ListContainersPaginated(
 			Filters:     params.Filters,
 		})
 		groups, paginationResp := paginateContainerProjectGroups(result, params)
+		groupItems := make([][]types.ContainerSummary, 0, len(groups))
+		for _, group := range groups {
+			groupItems = append(groupItems, group.Items)
+		}
+		s.applyAdoptedSources(ctx, groupItems...)
 
 		// Icons must be resolved before flattening: groups hold value copies,
 		// so the flattened items only carry icons applied to the groups first.
@@ -2021,6 +2032,7 @@ func (s *ContainerService) ListContainersPaginated(
 		sampled := make([]types.ContainerSummary, 0, len(filtered))
 		for _, item := range filtered {
 			sampled = append(sampled, types.ContainerSummary{ //exhaustruct:enforce
+				AdoptedSource:     nil,
 				EnvironmentTag:    item.EnvironmentTag,
 				ID:                item.ID,
 				Names:             item.Names,
@@ -2048,6 +2060,7 @@ func (s *ContainerService) ListContainersPaginated(
 
 		page := config.OrderAndPaginate(sampled, params)
 		s.ApplySummaryIcons(ctx, page, nil)
+		s.applyAdoptedSources(ctx, page)
 
 		return ContainerListResult{
 			Items:      page,
@@ -2058,6 +2071,7 @@ func (s *ContainerService) ListContainersPaginated(
 
 	result := config.SearchOrderAndPaginate(items, params)
 	s.ApplySummaryIcons(ctx, result.Items, nil)
+	s.applyAdoptedSources(ctx, result.Items)
 
 	return ContainerListResult{
 		Items:      result.Items,
@@ -2350,6 +2364,7 @@ func (s *ContainerService) BuildSummaries(
 		resolved, policyErr := tagpolicy.Resolve(dc.Image, policy)
 		hidden, _ := kit.ParseBool(dc.Labels[selfcontainer.HiddenResourceLabel])
 		items = append(items, types.ContainerSummary{ //exhaustruct:enforce
+			AdoptedSource:   nil,
 			EnvironmentTag:  summary.EnvironmentTag,
 			ID:              summary.ID,
 			Names:           summary.Names,
@@ -2380,6 +2395,38 @@ func (s *ContainerService) BuildSummaries(
 		})
 	}
 	return items
+}
+
+func canHaveAdoptedSource(containerLabels map[string]string) bool {
+	return containerLabels["com.docker.compose.project"] == "" && containerLabels["com.docker.swarm.service.id"] == ""
+}
+
+func (s *ContainerService) adoptedSources(ctx context.Context, ids []string) map[string]*types.ContainerAdoptedSource {
+	if len(ids) == 0 {
+		return nil
+	}
+	sources, err := s.projectService.AdoptedContainerSources(ctx, ids)
+	if err != nil {
+		slog.WarnContext(ctx, "Failed to resolve adopted container sources", "error", err)
+	}
+	return sources
+}
+
+func (s *ContainerService) applyAdoptedSources(ctx context.Context, pages ...[]types.ContainerSummary) {
+	var ids []string
+	for _, summaries := range pages {
+		for _, item := range summaries {
+			if canHaveAdoptedSource(item.Labels) {
+				ids = append(ids, item.ID)
+			}
+		}
+	}
+	sources := s.adoptedSources(ctx, ids)
+	for _, summaries := range pages {
+		for i := range summaries {
+			summaries[i].AdoptedSource = sources[summaries[i].ID]
+		}
+	}
 }
 
 func (s *ContainerService) ApplySummaryIcons(ctx context.Context, summaries []types.ContainerSummary, metadataByProject map[string]projects.ArcaneComposeMetadata) {

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"sort"
 	"strings"
 	"time"
@@ -34,17 +33,21 @@ const (
 
 var staleSwarmResourceRemoveBackoff = concurrency.Backoff{Base: 500 * time.Millisecond}
 
-func cleanupStackResources(
+// PruneStackFileVersions removes unreferenced generated configs and secrets.
+func PruneStackFileVersions(ctx context.Context, dockerClient *dockerclient.Client, stackName string) error {
+	return cleanupOwnedResources(ctx, dockerClient, types.SwarmStackNamespaceLabel, stackName, nil, nil)
+}
+
+func cleanupOwnedResources(
 	ctx context.Context,
 	dockerClient *dockerclient.Client,
-	stackName string,
+	label, stackName string,
 	configMetaByKey map[string]resourceMeta,
 	secretMetaByKey map[string]resourceMeta,
 ) error {
 	retainedConfigs, retainedSecrets, inventoryErr := referencedStackResources(ctx, dockerClient)
 	if inventoryErr != nil {
-		slog.WarnContext(ctx, "Automatic stack resource cleanup deferred", "stack", stackName, "error", inventoryErr)
-		return nil
+		return inventoryErr
 	}
 	for _, meta := range configMetaByKey {
 		retainedConfigs[meta.Name] = struct{}{}
@@ -52,9 +55,9 @@ func cleanupStackResources(
 	for _, meta := range secretMetaByKey {
 		retainedSecrets[meta.Name] = struct{}{}
 	}
-	if err := cleanupStaleManagedResources(
+	if err := cleanupStaleOwnedResources(
 		ctx,
-		stackName,
+		label, stackName,
 		retainedConfigs,
 		configFileResourceAdapter(dockerClient),
 		true,
@@ -63,9 +66,9 @@ func cleanupStackResources(
 		return err
 	}
 
-	if err := cleanupStaleManagedResources(
+	if err := cleanupStaleOwnedResources(
 		ctx,
-		stackName,
+		label, stackName,
 		retainedSecrets,
 		secretFileResourceAdapter(dockerClient),
 		true,
@@ -130,9 +133,13 @@ func collectStaleManagedResources[T any](items []T, convert func(T) staleManaged
 	return resources
 }
 
-func cleanupStaleManagedResources(
+func cleanupStaleManagedResources(ctx context.Context, stackName string, retainedResources map[string]struct{}, adapter fileResourceAdapter, managedOnly, tolerateInUse bool) error {
+	return cleanupStaleOwnedResources(ctx, types.SwarmStackNamespaceLabel, stackName, retainedResources, adapter, managedOnly, tolerateInUse)
+}
+
+func cleanupStaleOwnedResources(
 	ctx context.Context,
-	stackName string,
+	label, stackName string,
 	retainedResources map[string]struct{},
 	adapter fileResourceAdapter,
 	managedOnly bool,
@@ -147,7 +154,7 @@ func cleanupStaleManagedResources(
 	seenResourceIDs := make(map[string]struct{})
 	for _, typeLabel := range resourceTypeLabels {
 		filters := make(dockerclient.Filters)
-		filters.Add("label", fmt.Sprintf("%s=%s", types.SwarmStackNamespaceLabel, stackName))
+		filters.Add("label", fmt.Sprintf("%s=%s", label, stackName))
 		if typeLabel != "" {
 			filters.Add("label", typeLabel+"="+adapter.ResourceType)
 		}
@@ -206,20 +213,24 @@ func removeStaleSwarmResource(ctx context.Context, tolerateInUse bool, remove fu
 }
 
 func RemoveStackResources(ctx context.Context, dockerClient *dockerclient.Client, stackName string) error {
+	return RemoveOwnedResources(ctx, dockerClient, types.SwarmStackNamespaceLabel, stackName)
+}
+
+func RemoveOwnedResources(ctx context.Context, dockerClient *dockerclient.Client, label, stackName string) error {
 	stackName = strings.TrimSpace(stackName)
 	if stackName == "" {
 		return invalidStackError(errors.New("stack name is required"))
 	}
 
 	emptyDesiredSet := map[string]struct{}{}
-	if err := cleanupStaleManagedResources(ctx, stackName, emptyDesiredSet, configFileResourceAdapter(dockerClient), false, false); err != nil {
+	if err := cleanupStaleOwnedResources(ctx, label, stackName, emptyDesiredSet, configFileResourceAdapter(dockerClient), false, false); err != nil {
 		return err
 	}
-	if err := cleanupStaleManagedResources(ctx, stackName, emptyDesiredSet, secretFileResourceAdapter(dockerClient), false, false); err != nil {
+	if err := cleanupStaleOwnedResources(ctx, label, stackName, emptyDesiredSet, secretFileResourceAdapter(dockerClient), false, false); err != nil {
 		return err
 	}
 
-	filters := make(dockerclient.Filters).Add("label", fmt.Sprintf("%s=%s", types.SwarmStackNamespaceLabel, stackName))
+	filters := make(dockerclient.Filters).Add("label", fmt.Sprintf("%s=%s", label, stackName))
 	networksResult, err := dockerClient.NetworkList(ctx, dockerclient.NetworkListOptions{Filters: filters})
 	if err != nil {
 		return fmt.Errorf("failed to list stack networks: %w", err)

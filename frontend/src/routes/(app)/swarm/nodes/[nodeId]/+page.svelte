@@ -3,6 +3,7 @@
 	import { createQuery } from '@tanstack/svelte-query';
 
 	import { KeyValueCard } from '#lib/components/resource-detail/index.js';
+	import RawInspect from '#lib/components/resource-detail/raw-inspect.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import { useUrlTab } from '#lib/hooks/use-url-tab.svelte.js';
@@ -49,7 +50,8 @@
 		{ value: 'host', label: m.swarm_node_hardware_host(), icon: CpuIcon },
 		{ value: 'docker', label: m.engine(), icon: ContainersIcon },
 		{ value: 'resources', label: m.swarm_node_local_resources_tab(), icon: LayersIcon },
-		{ value: 'agent', label: m.agent(), icon: AgentConnectionIcon }
+		{ value: 'agent', label: m.agent(), icon: AgentConnectionIcon },
+		{ value: 'inspect', label: m.common_inspect() }
 	]);
 	const urlTab = useUrlTab({ history: true, validTabs: () => tabItems.map((tab) => tab.value), defaultTab: () => 'overview' });
 	const selectedTab = $derived(urlTab.value);
@@ -154,6 +156,9 @@
 					<p class="text-sm text-muted-foreground">{m.swarm_node_local_resources_unavailable()}</p>
 				{/if}
 			</div>
+		</Tabs.Content>
+		<Tabs.Content value="inspect">
+			<RawInspect data={node} />
 		</Tabs.Content>
 		<Tabs.Content value="agent" layout="panel">
 			<div class={contentClass}>

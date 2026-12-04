@@ -55,6 +55,7 @@ type (
 		MimeType       string `json:"mimeType"`
 		ReadOnlyReason string `json:"readOnlyReason,omitempty" enum:"binary,too_large,symlink,special,gitops_managed"`
 		Size           int64  `json:"size"`
+		Protected      bool   `json:"protected,omitempty"`
 		Editable       bool   `json:"editable"`
 	}
 )

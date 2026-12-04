@@ -1,3 +1,10 @@
+# 3.0.1-cf.120
+
+- Use a shared Compose form and YAML editor for managed Swarm stacks, services, and standalone Compose workloads. Onboard discovered sources and classify templates by workload type.
+- Import a repository once into a saved bundle. Retire recurring deployment syncs and use the saved bundle for manual and scheduled deployments.
+- Support filesystem and Git-backed stack storage, SOPS-backed secret files, config and secret rotation, and Swarm health gates. Keep native Compose recovery available for compatible bundles.
+- QA covers save-only onboarding, old sync rejection, both storage backends, protected inputs, and timed deployments from saved source. Production acceptance remains open.
+
 # 3.0.1-cf.119
 
 - Show flapping Barnabee while HiveMind initializes and use a static image when reduced motion is requested.

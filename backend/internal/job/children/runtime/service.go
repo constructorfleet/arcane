@@ -253,7 +253,7 @@ func appendDynamicJobStatuses(
 		}
 		category, managerOnly, supported := func() (string, bool, bool) {
 			switch parentID {
-			case "gitops-sync":
+			case "gitops-sync", "swarm-stack-deploy":
 				return "sync", false, true
 			case "system-backup":
 				return "maintenance", true, true

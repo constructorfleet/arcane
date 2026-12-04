@@ -60,6 +60,7 @@
 		disabledReason,
 		onRefresh,
 		extraActions = [],
+		sourceEditor = false,
 		hasUnsavedChanges = false,
 		onSaveChanges
 	}: {
@@ -81,6 +82,7 @@
 		disabledReason?: string;
 		onRefresh?: () => void | Promise<void>;
 		extraActions?: ActionButton[];
+		sourceEditor?: boolean;
 		hasUnsavedChanges?: boolean;
 		onSaveChanges?: () => Promise<boolean>;
 	} = $props();
@@ -233,7 +235,7 @@
 	);
 	const canPull = $derived(type === 'project' && hasPermission('projects:deploy', environmentId));
 	const canBuild = $derived(type === 'project' && hasPermission('projects:deploy', environmentId));
-	const deployButtonLabel = $derived(projectHasBuildDirective ? m.compose_build_and_deploy() : m.common_up());
+	const deployButtonLabel = $derived(projectHasBuildDirective ? m.compose_build_and_deploy() : m.deploy_saved_source());
 
 	async function handleRefresh() {
 		if (!onRefresh) return;
@@ -535,6 +537,22 @@
 	const redeployDisabledReason = $derived(disableRedeploy ? m.common_redeploy_disabled_arcane_self() : disabledReason);
 
 	const buttons = $derived.by((): ActionButton[] => {
+		if (sourceEditor) {
+			if (archived || !canStart) return [];
+			return [
+				{
+					id: 'deploy-saved-source',
+					action: 'deploy',
+					label: hasUnsavedChanges ? m.projects_save_and_deploy() : m.deploy_saved_source(),
+					placement: 'primary',
+					loading: uiLoading.start,
+					disabled: disabled || (isRunning && disableRedeploy),
+					disabledReason: isRunning && disableRedeploy ? redeployDisabledReason : disabledReason,
+					onclick: () => confirmDeploy(false)
+				}
+			];
+		}
+
 		// Page-provided actions pause while a lifecycle operation is in flight.
 		const list: ActionButton[] = extraActions.map((action) => ({
 			...action,

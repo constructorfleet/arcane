@@ -126,6 +126,24 @@
 			{/snippet}
 		</SettingsRow>
 		<SettingsRow
+			for="swarm-sops-age-recipients"
+			label={m.swarm_sops_age_recipients()}
+			description={m.swarm_sops_age_recipients_help()}
+			error={formInputs.swarmSopsAgeRecipients.error}
+			mixed={mixed('swarmSopsAgeRecipients')}
+		>
+			{#snippet children({ describedBy, errorId })}
+				<Input
+					id="swarm-sops-age-recipients"
+					bind:value={formInputs.swarmSopsAgeRecipients.value}
+					aria-invalid={!!formInputs.swarmSopsAgeRecipients.error}
+					placeholder={mixed('swarmSopsAgeRecipients') ? m.mixed() : undefined}
+					aria-describedby={describedBy}
+					aria-errormessage={errorId}
+				/>
+			{/snippet}
+		</SettingsRow>
+		<SettingsRow
 			for="disk-usage-path"
 			label={m.disk_usage_settings()}
 			description={m.disk_usage_settings_description()}
