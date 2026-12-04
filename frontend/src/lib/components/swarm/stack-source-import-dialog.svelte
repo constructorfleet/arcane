@@ -18,15 +18,11 @@
 	let {
 		open = $bindable(false),
 		environmentId,
-		stackName,
-		kind = 'stack',
-		onImported
+		kind = 'stack'
 	}: {
 		open: boolean;
 		environmentId: string;
-		stackName?: string;
 		kind?: 'stack' | 'compose' | 'service';
-		onImported?: () => Promise<void>;
 	} = $props();
 	let repositoryId = $state('');
 	let selectedBranch = $state('');
@@ -44,7 +40,7 @@
 	const branches = createQuery(() => ({ ...gitRepositoryBranchesQuery(repositoryId), enabled: open && !!repositoryId }));
 	const branchOptions = $derived((branches.data?.branches ?? []).map(({ name }) => ({ value: name, label: name })));
 	const branch = $derived(selectedBranch || branches.data?.branches.find(({ isDefault }) => isDefault)?.name || '');
-	const targetName = $derived(stackName ?? newStackName.trim());
+	const targetName = $derived(newStackName.trim());
 
 	async function importSource(event: SubmitEvent) {
 		event.preventDefault();
@@ -67,11 +63,8 @@
 		}
 
 		open = false;
-		if (onImported) {
-			await onImported();
-			return;
-		}
-		const query = new URLSearchParams({ env, tab: kind === 'compose' ? 'compose' : 'source' });
+		const query = new URLSearchParams({ env });
+		if (kind !== 'service') query.set('tab', 'compose');
 		if (kind === 'service') {
 			query.set('fromStack', result.data.name);
 			query.set('serviceSource', '1');
@@ -108,7 +101,6 @@
 				<Input
 					id="stack-source-import-name"
 					value={targetName}
-					readonly={!!stackName}
 					disabled={submitting}
 					oninput={(event) => (newStackName = event.currentTarget.value)}
 				/>

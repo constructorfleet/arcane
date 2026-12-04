@@ -1749,12 +1749,14 @@
 					</div>
 
 					{#if canUpdateProject}
-						<SaveAsTemplate
-							sourceName={project.name}
-							kind="compose"
-							disabled={!inputs.composeContent.value.trim() || hasAnyErrors}
-							getSource={getTemplateSource}
-						/>
+						{#if layoutMode !== 'tree' || !selectedProjectWorkspacePath}
+							<SaveAsTemplate
+								sourceName={project.name}
+								kind="compose"
+								disabled={!inputs.composeContent.value.trim() || hasAnyErrors}
+								getSource={getTemplateSource}
+							/>
+						{/if}
 						<div
 							class={cn(
 								// Negative margins cancel the border + padding so toggling the highlight never shifts layout.

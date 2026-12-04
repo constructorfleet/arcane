@@ -33,7 +33,6 @@
 	} from '#lib/icons/index.js';
 	import TabbedPageLayout from '#lib/layouts/tabbed-page-layout.svelte';
 	import { m } from '#lib/paraglide/messages.js';
-	import { queryKeys } from '#lib/query/query-keys.js';
 	import { swarmService } from '#lib/services/swarm-service.js';
 	import type {
 		SwarmServiceInspect,
@@ -51,13 +50,14 @@
 		ServiceNetworkAttachment,
 		ServiceVirtualIP
 	} from '#lib/types/ui/swarm.js';
-	import { extractApiErrorStatus, handleApiResultWithCallbacks } from '#lib/utils/api.js';
+	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { getSwarmServiceModeFromSpec, isSwarmServiceModeScalable } from '#lib/utils/docker.js';
 	import { contextualResourceHref, previousResourcePath } from '#lib/utils/resource-parent.js';
-	import { hasStackSourceService, stackSourceOwnsService } from '#lib/utils/stack-resource-source.js';
+	import { stackSourceOwnsService } from '#lib/utils/stack-resource-source.js';
 	import { readSwarmPlacement } from '#lib/utils/swarm-placement.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
+	import { swarmSourceAction, swarmSourceQuery } from '#lib/utils/workload-source.js';
 
 	import { bringUpStack, confirmOwningStackDeploy } from '../../stacks/stack-actions.js';
 	import ScopedTasksPanel from '../../tasks/components/scoped-tasks-panel.svelte';
@@ -174,21 +174,19 @@
 		stackName && serviceName.startsWith(`${stackName}_`) ? serviceName.slice(stackName.length + 1) : serviceName
 	);
 	const sourceStack = $derived(stackName || serviceName);
-	const canReadStackSource = $derived(!!sourceStack && hasPermission('swarm-stacks:read', data.envId));
-
 	const envId = $derived(data.envId);
 	const canUpdateService = $derived(hasPermission('swarm-services:update', envId));
 	const canDeleteService = $derived(hasPermission('swarm-services:delete', envId));
-	const canOnboard = $derived(canUpdateService && canReadStackSource && hasPermission('swarm-stacks:create', envId));
-	const canEditSource = $derived(canReadStackSource && hasPermission('swarm-stacks:update', envId));
-
-	const sourceQuery = createQuery(() => ({
-		queryKey: [...queryKeys.swarm.stackSource(envId, sourceStack), independent],
-		queryFn: () =>
-			stackName ? swarmService.getStackSource(sourceStack, envId) : swarmService.getIndependentServiceSource(sourceStack, envId),
-		enabled: canReadStackSource,
-		retry: false
-	}));
+	const sourceOwner = $derived({ id: service?.id ?? '', name: serviceName, stackName, independent });
+	const sourceQuery = createQuery(() => swarmSourceQuery(sourceOwner, envId));
+	const sourceAction = $derived(
+		swarmSourceAction({
+			owner: sourceOwner,
+			environmentId: envId,
+			source: sourceQuery.data,
+			error: sourceQuery.error
+		})
+	);
 	const ownsSavedSource = $derived(
 		!!sourceQuery.data &&
 			stackSourceOwnsService(sourceQuery.data, {
@@ -212,13 +210,13 @@
 	}
 
 	const serviceActions = $derived<ActionButton[]>([
-		...(canOnboard || canEditSource
+		...(sourceAction
 			? [
 					{
 						id: 'edit',
 						action: 'edit' as const,
 						placement: 'primary' as const,
-						label: m.common_edit(),
+						label: sourceAction.label,
 						icon: EditIcon,
 						disabled: openingEdit,
 						onclick: () => openEdit()
@@ -306,14 +304,6 @@
 	});
 	const selectedTab = $derived(urlTab.value);
 
-	function composeEditHref(stack: string, environmentId: string, service: string, title: string, override = false) {
-		const file = override ? '&file=override' : '';
-		const sourceKind = independent ? '&serviceSource=1' : '';
-		return resolve(
-			`/(app)/swarm/stacks/new?fromStack=${encodeURIComponent(stack)}&env=${encodeURIComponent(environmentId)}&service=${encodeURIComponent(service)}&title=${encodeURIComponent(title)}${file}${sourceKind}`
-		);
-	}
-
 	function onTabChange(value: string) {
 		urlTab.select(value);
 	}
@@ -323,70 +313,29 @@
 	}
 
 	async function openEdit(fromShortcut = false) {
-		if (!service?.id || openingEdit || !canReadStackSource) return;
-		const target = {
-			id: service.id,
-			env: envId,
-			stack: sourceStack,
-			key: composeService,
-			title: serviceName,
-			standalone: !stackName,
-			independent
-		};
+		if (!service?.id || openingEdit || !sourceQuery.isEnabled) return;
+		const owner = sourceOwner;
+		const environmentId = envId;
 		const current = page.shallow?.url ?? page.url;
 		const previous = fromShortcut ? previousResourcePath(current.href, '') : '';
 		const origin = previous ? new URL(previous, current.href).href : current.href;
-		const openWorkspace = (href: string) => goto(contextualResourceHref(href, origin), { replace: !!previous });
 		openingEdit = true;
 		try {
 			const result = await sourceQuery.refetch();
-			if (service?.id !== target.id || envId !== target.env) return;
-			if (result.isSuccess && result.data) {
-				if (!stackSourceOwnsService(result.data, target)) {
-					toast.error(m.swarm_service_source_conflict());
-					return;
-				}
-				if (result.data.serviceSource) {
-					if (canEditSource) {
-						const query = new URLSearchParams({ env: target.env, fromStack: target.stack, serviceSource: '1' });
-						await openWorkspace(`${resolve('/(app)/swarm/services/source')}?${query}`);
-					}
-					return;
-				}
-				const primary = hasStackSourceService(result.data.composeContent, target.key);
-				if (canEditSource && (primary || hasStackSourceService(result.data.overrideContent, target.key))) {
-					await openWorkspace(composeEditHref(target.stack, target.env, target.key, target.title, !primary));
-				} else {
-					toast.error(m.swarm_service_source_unavailable());
-				}
-				return;
-			}
-			if (extractApiErrorStatus(result.error) === 404 && canOnboard) {
-				const query = new URLSearchParams({
-					env: target.env,
-					adoptStack: target.stack,
-					service: target.key,
-					title: target.title
-				});
-				if (target.standalone) query.set('fromService', target.id);
-				await openWorkspace(
-					`${resolve(target.standalone ? '/(app)/swarm/services/source' : '/(app)/swarm/stacks/new')}?${query}`
-				);
-				return;
-			}
-			toast.error(m.failed_to_load_saved_stack_source());
+			if (service?.id !== owner.id || envId !== environmentId) return;
+			const action = swarmSourceAction({ owner, environmentId, source: result.data, error: result.error });
+			if (action) await goto(contextualResourceHref(action.href, origin), { replace: !!previous });
 		} finally {
 			openingEdit = false;
 		}
 	}
 
 	afterNavigate(() => {
-		const { swarmServiceAction, ...state } = page.state;
 		const url = new URL(page.url.href);
-		if (!swarmServiceAction && url.searchParams.get('edit') !== '1') return;
+		if (url.searchParams.get('edit') !== '1') return;
 		url.searchParams.delete('edit');
-		void replaceState(url, state);
-		if (canEditSource || canOnboard) void openEdit(true);
+		void replaceState(url, page.state);
+		void openEdit(true);
 	});
 
 	function handleRollback() {

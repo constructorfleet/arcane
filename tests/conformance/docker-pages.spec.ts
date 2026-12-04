@@ -14,12 +14,14 @@ import {
 	networkSummary,
 	volume
 } from './fixtures/docker.js';
+import { stackSource } from './fixtures/swarm.js';
 
 test.use({ baseURL: 'http://127.0.0.1:4176' });
 
 function responses(): Record<string, unknown> {
 	const data = (data: unknown) => ({ success: true, data });
 	return {
+		'/swarm/stacks/observability/source': data(stackSource),
 		'/swarm/status': data({ enabled: true, clusterId: 'cluster-1', controlAvailable: true }),
 		'/swarm/nodes/node-1': data({
 			id: 'node-1',
@@ -414,6 +416,19 @@ for (const resource of [
 				await expect(page.getByRole('textbox', { name: 'Search…', exact: true })).toBeVisible();
 			} else expect(request?.search.volumeName).toBe(volume.name);
 		}
+		if (resource.path.startsWith('/containers')) {
+			await expect(page.getByRole('tab', { name: 'Configuration', exact: true })).toHaveCount(0);
+			await page.goto(`${resource.path}?env=manager-a&tab=config`);
+			await expect(page.getByRole('tab', { name: 'Inspect', exact: true })).toHaveAttribute(
+				'aria-selected',
+				'true'
+			);
+			await expect(page).toHaveURL(/[?&]tab=inspect/);
+			await expect(page.getByRole('tabpanel', { name: 'Inspect' })).toContainText(
+				'com.docker.swarm.service.id'
+			);
+		}
+
 		expect(api.mutations).toEqual([]);
 		expect(api.unknownGET).toEqual([]);
 	});
@@ -435,7 +450,7 @@ test('container Related resources lazily resolves exact service ownership and om
 		'href',
 		/tab=overview/
 	);
-	for (const label of ['Commit', 'Release notes', 'Pin to dashboard'])
+	for (const label of ['Commit', 'Release notes', 'Pin to dashboard', 'Configuration'])
 		await expect(page.getByRole('menuitem', { name: label, exact: true })).toHaveCount(0);
 	await related(page);
 	await expect(page.getByRole('menuitem', { name: 'Service', exact: true })).toHaveAttribute(

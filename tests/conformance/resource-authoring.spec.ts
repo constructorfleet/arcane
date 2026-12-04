@@ -68,6 +68,9 @@ test('a generated container draft stays unsaved until its Compose project is cre
 	const api = await installResourcePageAPI(page, {
 		responses: {
 			'/projects': resourcePage([]),
+			'/containers': resourcePage([]),
+			'/projects/directories': { success: true, data: [] },
+			'/projects/tags': { success: true, data: [] },
 			[`/projects/${contractProject.id}`]: {
 				success: true,
 				data: { ...contractProject, composeContent: draft }
@@ -90,10 +93,10 @@ test('a generated container draft stays unsaved until its Compose project is cre
 	await expect(
 		page.getByRole('button', { name: 'Save Compose source', exact: true })
 	).toBeEnabled();
-	await expect(page.getByRole('button', { name: 'Save as template', exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Save as template', exact: true })).toHaveCount(0);
+	await expect(page.locator('.cm-content:visible')).not.toBeEditable();
 	await page.getByRole('button', { name: 'Save Compose source', exact: true }).click();
-	await expect(page).toHaveURL(/\/projects\/project-contract\?.*tab=compose/);
-	expect(new URL(page.url()).searchParams.get('prev')).toBe('/containers');
+	await expect(page).toHaveURL(/\/containers$/);
 	expect(submitted).toContain('busybox:1.37');
 	expect(api.mutations).toEqual([]);
 });
@@ -335,14 +338,19 @@ test('an adopted container opens its saved Compose editor from list and details'
 	});
 	await page.goto('/containers?env=manager-a');
 	await page.getByRole('button', { name: 'Actions for existing-container', exact: true }).click();
-	await expect(page.getByRole('menuitem', { name: 'Onboard', exact: true })).toHaveCount(0);
-	await page.getByRole('menuitem', { name: 'Edit', exact: true }).click();
+	await expect(
+		page.getByRole('menuitem', { name: 'Onboard Compose workload…', exact: true })
+	).toHaveCount(0);
+	await page.getByRole('menuitem', { name: 'Edit Compose workload', exact: true }).click();
 	await expect(page).toHaveURL(/\/projects\/project-contract\?.*tab=compose/);
 	await expect(page.getByText('All changes saved', { exact: true })).toBeVisible();
 
 	await page.goto('/containers/container-1?env=manager-a');
 	await expect(page.getByRole('tab', { name: 'Compose', exact: true })).toBeVisible();
 	await expect(page.getByRole('link', { name: contractProject.name, exact: true })).toBeVisible();
+	await page.getByRole('button', { name: 'More actions' }).click();
+	await page.getByRole('menuitem', { name: 'Edit Compose workload', exact: true }).click();
+	await expect(page).toHaveURL(/\/projects\/project-contract\?.*tab=compose/);
 	expect(api.mutations).toEqual([]);
 });
 
@@ -369,10 +377,9 @@ test('container and stack onboarding keep the same toolbar action order', async 
 		await page.goto(url);
 		const toolbar = page.locator('[data-source-editor-actions]');
 		const actions = toolbar.getByRole('button');
-		await expect(actions).toHaveCount(3);
+		await expect(actions).toHaveCount(2);
 		await expect(actions.nth(0)).toHaveAccessibleName('Cancel');
-		await expect(actions.nth(1)).toHaveAccessibleName('Save as template');
-		await expect(actions.nth(2)).toHaveAccessibleName(save);
+		await expect(actions.nth(1)).toHaveAccessibleName(save);
 		await expect(page.locator('[data-source-editor-titlebar]')).not.toContainText(longNodeName);
 		const target = page.locator('[data-compose-deploy-target]');
 		if (url.startsWith('/projects/')) {

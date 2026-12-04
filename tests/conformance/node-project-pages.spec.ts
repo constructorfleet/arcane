@@ -16,6 +16,14 @@ test.use({ baseURL: 'http://127.0.0.1:4176' });
 
 function responses(): Record<string, unknown> {
 	return {
+		'/swarm/stacks/contract-stack/source': {
+			success: true,
+			data: {
+				name: 'contract-stack',
+				composeContent: 'services:\n  contract_web:\n    image: busybox:1.37\n',
+				envContent: ''
+			}
+		},
 		'/swarm/nodes': resourcePage([contractNode]),
 		'/swarm/nodes/node-contract': { success: true, data: contractNode },
 		'/containers/container-contract': {

@@ -13,7 +13,7 @@
 	import TableIdentityCell from '#lib/components/arcane-table/table-identity-cell.svelte';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
-	import { CalendarIcon, EditIcon, TrashIcon, OverviewIcon } from '#lib/icons/index.js';
+	import { CalendarIcon, TrashIcon, OverviewIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { swarmService } from '#lib/services/swarm-service.js';
@@ -29,20 +29,20 @@
 	import type { SwarmKvResource } from '#lib/utils/swarm-kv.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
+	import SwarmKvSourceItem from './swarm-kv-source-item.svelte';
+
 	let {
 		resource,
 		items,
 		scope,
 		requestOptions = $bindable(),
-		onRetry,
-		onEdit
+		onRetry
 	}: {
 		resource: SwarmKvResource;
 		items: KvPage;
 		scope: string;
 		requestOptions: SearchPaginationSortRequest;
 		onRetry: () => Promise<unknown>;
-		onEdit: (item: KvRow, detailUrl: string) => void;
 	} = $props();
 
 	type KvRow = EnvironmentRow<SwarmKvSummary>;
@@ -215,12 +215,7 @@
 					}
 				]}
 			/>{/if}
-		{#if hasPermission(resource.permissions.update, item.environmentId)}
-			<DropdownMenu.Item onclick={() => onEdit(item, detailHref(item))}>
-				<EditIcon class="size-4" />
-				{m.common_edit()}
-			</DropdownMenu.Item>
-		{/if}
+		<SwarmKvSourceItem kind={resource.kind} {item} environmentId={item.environmentId} />
 		{#if hasPermission(resource.permissions.delete, item.environmentId)}
 			<DropdownMenu.Separator />
 			<DropdownMenu.Item variant="destructive" onclick={() => handleDelete(item)} disabled={isDeleting}>

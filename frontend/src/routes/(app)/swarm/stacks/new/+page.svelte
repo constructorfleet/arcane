@@ -2,6 +2,7 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import { useQueryClient } from '@tanstack/svelte-query';
 	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
@@ -32,6 +33,7 @@
 		VolumesIcon
 	} from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
+	import { queryKeys } from '#lib/query/query-keys.js';
 	import { swarmService } from '#lib/services/swarm-service.js';
 	import type { SwarmSyncFile } from '#lib/types/swarm.js';
 	import type { SwarmStackSourceUpdate, SwarmStackSourceWritable } from '#lib/types/ui/swarm.js';
@@ -59,6 +61,7 @@
 	import { bringUpStack, confirmOwningStackDeploy } from '../stack-actions.js';
 
 	let { data } = $props();
+	const queryClient = useQueryClient();
 	const destinationId = $derived(data.envId);
 	const destinationSettings = useEnvironmentSettings(() => destinationId);
 	const workspaceMaxFileSizeMb = $derived(destinationSettings.current?.values.projectWorkspaceMaxFileSizeMb ?? 10);
@@ -132,13 +135,14 @@
 	}
 
 	const initialName = $derived(getInitialName());
+	const reviewingAdoption = $derived(data.usesObservedCompose && !data.replacementSecretFile);
 	const backHref = $derived(
 		previousResourcePath(
 			(page.shallow?.url ?? page.url).href,
 			data.serviceSource
 				? '/swarm/services'
 				: isEditMode || data.adoptedStackName
-					? environmentHref(`/swarm/stacks/${encodeURIComponent(initialName)}?tab=source`, destinationId)
+					? environmentHref(`/swarm/stacks/${encodeURIComponent(initialName)}?tab=compose`, destinationId)
 					: '/swarm/stacks'
 		)
 	);
@@ -520,13 +524,22 @@
 				} else {
 					toast.success(m.saved_not_deployed());
 				}
+				await Promise.all([
+					queryClient.invalidateQueries({ queryKey: queryKeys.swarm.stackSource(destinationId, name) }),
+					queryClient.invalidateQueries({ queryKey: queryKeys.swarm.kvSourceActions(destinationId) }),
+					queryClient.invalidateQueries({ queryKey: queryKeys.swarm.stack(destinationId, name) })
+				]);
+				if (data.adoptedStackName) {
+					await goto(backHref, { refreshAll: true });
+					return;
+				}
 				if (data.serviceSource) {
 					const query = new URLSearchParams({ env: destinationId, fromStack: name, serviceSource: '1', prev: backHref });
 					await goto(`${resolve('/(app)/swarm/services/source')}?${query}`, { refreshAll: true });
 					return;
 				}
 				await goto(
-					resolve(`/(app)/swarm/stacks/[name]?env=${encodeURIComponent(destinationId)}&tab=source`, {
+					resolve(`/(app)/swarm/stacks/[name]?env=${encodeURIComponent(destinationId)}&tab=compose`, {
 						name: encodeURIComponent(name)
 					}),
 					{
@@ -590,7 +603,7 @@
 					onclick={removeServiceSource}
 				/>
 			{/if}
-			{#if data.serviceSource && !isEditMode && !data.adoptedStackName && hasPermission('git-repositories:read', '')}
+			{#if !isEditMode && !data.adoptedStackName && hasPermission('swarm-stacks:create', destinationId) && hasPermission('git-repositories:read', '')}
 				<ArcaneButton action="pull" {size} customLabel={m.swarm_stack_import_git()} onclick={() => (importOpen = true)} />
 			{/if}
 			<ArcaneButton
@@ -611,13 +624,13 @@
 					href={resourceDetailHref(resolve('/(app)/projects/templates'))}
 				/>
 			{/if}
-			<SaveAsTemplate
-				{size}
-				sourceName={data.composeService || inputs.name.value}
-				kind={data.serviceSource || data.composeService || data.selectedTemplate?.kind === 'service' ? 'service' : 'stack'}
-				disabled={!!data.replacementSecretFile || !inputs.composeContent.value.trim() || ui.saving || ui.deploying}
-				getSource={getTemplateSource}
-			/>
+			{#if !data.usesObservedCompose && !data.editorTitleKind && !data.composeResource && !data.onboardConfigs && (activeStackTab === 'compose' || activeStackTab === 'override')}<SaveAsTemplate
+					{size}
+					sourceName={data.composeService || inputs.name.value}
+					kind={data.serviceSource || data.composeService || data.selectedTemplate?.kind === 'service' ? 'service' : 'stack'}
+					disabled={!inputs.composeContent.value.trim() || ui.saving || ui.deploying}
+					getSource={getTemplateSource}
+				/>{/if}
 			<ArcaneButton
 				action="save"
 				{size}
@@ -665,156 +678,170 @@
 							</Alert.Description>
 						</Alert.Root>
 					{/if}
-					<p class="text-xs text-muted-foreground" data-workspace-variable-hint>
-						{m.shared_stack_variables_hint({ reference: '${KEY}' })}
-					</p>
-					<div class="flex min-h-0 flex-1 flex-col">
-						<ResizableSplit
-							class="min-h-0 flex-1"
-							variant="gap"
-							handleSize={12}
-							firstClass="flex min-h-0 flex-col"
-							secondClass="flex min-h-0 flex-col"
-							bind:size={stackTreeWidth}
-							minSize={200}
-							maxSize={480}
-							minSecondSize={360}
-							defaultRatio={0.2}
-							fitFirst
-							stackBelow={1024}
-							ariaLabel={m.compose_editor_resize_files_panel()}
-							persistKey="arcane.swarm.split:new"
-						>
-							{#snippet first()}
-								<WorkspaceFileTreePanel
-									leadingRows={stackWorkspaceLeadingRows}
-									rootMenuItems={stackWorkspaceRootMenuItems}
-									entries={stackFileEntries}
-									selectedFile={stackWorkspace.selectedKey}
-									disabled={ui.saving}
-									onSelect={stackWorkspace.openTab}
-									onCreateFile={stackWorkspace.createFile}
-									onCreateFolder={stackWorkspace.createFolder}
-									onUpload={(parentPath, files) => stackWorkspace.uploadFile(parentPath, files, workspaceMaxFileSizeMb)}
-									validateName={(name) => validateWorkspaceFileName(name)}
-									onRename={stackWorkspace.rename}
-									onMove={stackWorkspace.move}
-									onDelete={stackWorkspace.remove}
-								/>
-							{/snippet}
+					{#if reviewingAdoption}
+						<div class="flex min-h-0 flex-1 flex-col">
+							<CodePanel
+								variant="plain"
+								open={true}
+								title={data.composePath}
+								language="yaml"
+								value={data.defaultTemplate}
+								readOnly
+								fileId="swarm:adopt:review"
+							/>
+						</div>
+					{:else}
+						<p class="text-xs text-muted-foreground" data-workspace-variable-hint>
+							{m.shared_stack_variables_hint({ reference: '${KEY}' })}
+						</p>
+						<div class="flex min-h-0 flex-1 flex-col">
+							<ResizableSplit
+								class="min-h-0 flex-1"
+								variant="gap"
+								handleSize={12}
+								firstClass="flex min-h-0 flex-col"
+								secondClass="flex min-h-0 flex-col"
+								bind:size={stackTreeWidth}
+								minSize={200}
+								maxSize={480}
+								minSecondSize={360}
+								defaultRatio={0.2}
+								fitFirst
+								stackBelow={1024}
+								ariaLabel={m.compose_editor_resize_files_panel()}
+								persistKey="arcane.swarm.split:new"
+							>
+								{#snippet first()}
+									<WorkspaceFileTreePanel
+										leadingRows={stackWorkspaceLeadingRows}
+										rootMenuItems={stackWorkspaceRootMenuItems}
+										entries={stackFileEntries}
+										selectedFile={stackWorkspace.selectedKey}
+										disabled={ui.saving}
+										onSelect={stackWorkspace.openTab}
+										onCreateFile={stackWorkspace.createFile}
+										onCreateFolder={stackWorkspace.createFolder}
+										onUpload={(parentPath, files) => stackWorkspace.uploadFile(parentPath, files, workspaceMaxFileSizeMb)}
+										validateName={(name) => validateWorkspaceFileName(name)}
+										onRename={stackWorkspace.rename}
+										onMove={stackWorkspace.move}
+										onDelete={stackWorkspace.remove}
+									/>
+								{/snippet}
 
-							{#snippet second()}
-								<EditorTabStrip
-									tabs={stackTabs}
-									activeKey={activeStackTab}
-									onSelect={stackWorkspace.openTab}
-									onClose={stackWorkspace.closeTab}
-								>
-									{#snippet actions()}
-										<ComposeFileEditorPanel
-											outlineOpen={treeOutlineOpen}
-											outlineLabel={m.compose_editor_toggle_outline()}
-											onToggleOutline={() => (treeOutlineOpen = !treeOutlineOpen)}
-											showDiff={false}
-											commandPaletteLabel={m.compose_editor_command_palette()}
-											onOpenCommandPalette={() => (treeCommandPaletteOpen = true)}
-										/>
-									{/snippet}
-									{#key activeStackTab}
-										{#if activeStackTab === 'compose'}
-											<CodePanel
-												variant="plain"
-												bind:open={composeOpen}
-												title={data.composePath}
-												composeService={data.composeService}
-												composeResource={data.composeResource}
-												language="yaml"
-												validationMode="compose"
-												bind:value={inputs.composeContent.value}
-												error={inputs.composeContent.error ?? undefined}
-												fileId={isEditMode ? `swarm:stacks:${initialName}:compose` : 'swarm:stacks:new:compose'}
-												editorContext={stackEditorContext}
-												bind:outlineOpen={treeOutlineOpen}
-												bind:commandPaletteOpen={treeCommandPaletteOpen}
+								{#snippet second()}
+									<EditorTabStrip
+										tabs={stackTabs}
+										activeKey={activeStackTab}
+										onSelect={stackWorkspace.openTab}
+										onClose={stackWorkspace.closeTab}
+									>
+										{#snippet actions()}
+											<ComposeFileEditorPanel
+												outlineOpen={treeOutlineOpen}
+												outlineLabel={m.compose_editor_toggle_outline()}
+												onToggleOutline={() => (treeOutlineOpen = !treeOutlineOpen)}
+												showDiff={false}
+												commandPaletteLabel={m.compose_editor_command_palette()}
+												onOpenCommandPalette={() => (treeCommandPaletteOpen = true)}
 											/>
-										{:else if activeStackTab === 'override'}
-											<div class="flex min-h-0 flex-1 flex-col">
-												<div class="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-2">
-													<p class="text-xs text-muted-foreground">{m.compose_override_hint()}</p>
-													<button
-														type="button"
-														class="flex shrink-0 items-center gap-1 text-xs font-medium text-muted-foreground hover:text-destructive"
-														onclick={removeOverride}
-													>
-														<TrashIcon class="size-3.5 shrink-0" />
-														<span>{m.compose_override_remove()}</span>
-													</button>
-												</div>
+										{/snippet}
+										{#key activeStackTab}
+											{#if activeStackTab === 'compose'}
 												<CodePanel
 													variant="plain"
-													open={true}
-													title="compose.override.yaml"
+													bind:open={composeOpen}
+													title={data.composePath}
 													composeService={data.composeService}
 													composeResource={data.composeResource}
 													language="yaml"
 													validationMode="compose"
-													bind:value={overrideContent}
-													fileId={isEditMode ? `swarm:stacks:${initialName}:override` : 'swarm:stacks:new:override'}
+													bind:value={inputs.composeContent.value}
+													error={inputs.composeContent.error ?? undefined}
+													fileId={isEditMode ? `swarm:stacks:${initialName}:compose` : 'swarm:stacks:new:compose'}
 													editorContext={stackEditorContext}
 													bind:outlineOpen={treeOutlineOpen}
 													bind:commandPaletteOpen={treeCommandPaletteOpen}
 												/>
-											</div>
-										{:else if activeStackTab === 'env'}
-											<CodePanel
-												variant="plain"
-												bind:open={envOpen}
-												title=".env"
-												language="env"
-												bind:value={inputs.envContent.value}
-												error={inputs.envContent.error ?? undefined}
-												fileId={isEditMode ? `swarm:stacks:${initialName}:env` : 'swarm:stacks:new:env'}
-												editorContext={stackEditorContext}
-												bind:outlineOpen={treeOutlineOpen}
-												bind:commandPaletteOpen={treeCommandPaletteOpen}
-											/>
-										{:else if activeStackTab.startsWith('file:')}
-											{@const relativePath = activeStackTab.slice(5)}
-											{#if stackWorkspace.binaryFiles[relativePath]}
-												<p class="p-4 text-sm text-muted-foreground">{m.workspace_binary_readonly()}</p>
-											{:else if isProtectedStackFile(relativePath)}
-												<StackSecretEditor
-													replacement={relativePath === data.replacementSecretFile}
-													needsSopsKey={data.sourceFiles.find((file) => file.relativePath === relativePath)?.needsSopsKey}
-													loadValue={() => loadStackSecret(relativePath)}
-													filePath={relativePath.startsWith('files/') ? relativePath : undefined}
-													label={relativePath.startsWith('secrets/') ? m.stack_secret_value() : m.swarm_configs_content_label()}
-													onChange={(value) => (stackWorkspace.contents[relativePath] = value)}
-												/>
-											{:else}
+											{:else if activeStackTab === 'override'}
+												<div class="flex min-h-0 flex-1 flex-col">
+													<div class="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-2">
+														<p class="text-xs text-muted-foreground">{m.compose_override_hint()}</p>
+														<button
+															type="button"
+															class="flex shrink-0 items-center gap-1 text-xs font-medium text-muted-foreground hover:text-destructive"
+															onclick={removeOverride}
+														>
+															<TrashIcon class="size-3.5 shrink-0" />
+															<span>{m.compose_override_remove()}</span>
+														</button>
+													</div>
+													<CodePanel
+														variant="plain"
+														open={true}
+														title="compose.override.yaml"
+														composeService={data.composeService}
+														composeResource={data.composeResource}
+														language="yaml"
+														validationMode="compose"
+														bind:value={overrideContent}
+														fileId={isEditMode ? `swarm:stacks:${initialName}:override` : 'swarm:stacks:new:override'}
+														editorContext={stackEditorContext}
+														bind:outlineOpen={treeOutlineOpen}
+														bind:commandPaletteOpen={treeCommandPaletteOpen}
+													/>
+												</div>
+											{:else if activeStackTab === 'env'}
 												<CodePanel
 													variant="plain"
-													open={true}
-													title={relativePath}
-													language={detectWorkspaceFileLanguage(relativePath, stackWorkspace.contents[relativePath] ?? '')}
-													validationMode="none"
-													bind:value={stackWorkspace.contents[relativePath]}
-													fileId={`swarm:stacks:${isEditMode ? initialName : 'new'}:file:${relativePath}`}
+													bind:open={envOpen}
+													title=".env"
+													language="env"
+													bind:value={inputs.envContent.value}
+													error={inputs.envContent.error ?? undefined}
+													fileId={isEditMode ? `swarm:stacks:${initialName}:env` : 'swarm:stacks:new:env'}
 													editorContext={stackEditorContext}
 													bind:outlineOpen={treeOutlineOpen}
 													bind:commandPaletteOpen={treeCommandPaletteOpen}
 												/>
+											{:else if activeStackTab.startsWith('file:')}
+												{@const relativePath = activeStackTab.slice(5)}
+												{#if stackWorkspace.binaryFiles[relativePath]}
+													<p class="p-4 text-sm text-muted-foreground">{m.workspace_binary_readonly()}</p>
+												{:else if isProtectedStackFile(relativePath)}
+													<StackSecretEditor
+														replacement={relativePath === data.replacementSecretFile}
+														needsSopsKey={data.sourceFiles.find((file) => file.relativePath === relativePath)?.needsSopsKey}
+														loadValue={() => loadStackSecret(relativePath)}
+														filePath={relativePath.startsWith('files/') ? relativePath : undefined}
+														label={relativePath.startsWith('secrets/') ? m.stack_secret_value() : m.swarm_configs_content_label()}
+														onChange={(value) => (stackWorkspace.contents[relativePath] = value)}
+													/>
+												{:else}
+													<CodePanel
+														variant="plain"
+														open={true}
+														title={relativePath}
+														language={detectWorkspaceFileLanguage(relativePath, stackWorkspace.contents[relativePath] ?? '')}
+														validationMode="none"
+														bind:value={stackWorkspace.contents[relativePath]}
+														fileId={`swarm:stacks:${isEditMode ? initialName : 'new'}:file:${relativePath}`}
+														editorContext={stackEditorContext}
+														bind:outlineOpen={treeOutlineOpen}
+														bind:commandPaletteOpen={treeCommandPaletteOpen}
+													/>
+												{/if}
 											{/if}
-										{/if}
-									{/key}
-								</EditorTabStrip>
-							{/snippet}
-						</ResizableSplit>
-					</div>
+										{/key}
+									</EditorTabStrip>
+								{/snippet}
+							</ResizableSplit>
+						</div>
+					{/if}
 				</form>
 			</div>
 		</div>
 	</div>
 </div>
 
-<SourceImportDialog bind:open={importOpen} environmentId={destinationId} kind="service" />
+<SourceImportDialog bind:open={importOpen} environmentId={destinationId} kind={data.serviceSource ? 'service' : 'stack'} />

@@ -79,7 +79,7 @@ func (s *ProjectService) AdoptComposeContainer(ctx context.Context, id string, a
 	name := labels["com.docker.compose.project"]
 	service := labels["com.docker.compose.service"]
 	directory := filepath.Clean(labels["com.docker.compose.project.working_dir"])
-	if name == "" || service == "" || labels["com.docker.swarm.service.id"] != "" ||
+	if name == "" || service == "" || labels["com.docker.swarm.service.id"] != "" || labels[types.SwarmStackNamespaceLabel] != "" ||
 		!filepath.IsAbs(directory) || directory == string(filepath.Separator) {
 		return nil, common.Classify(common.ErrBadRequest, errors.New("container has no standalone Compose source directory"))
 	}

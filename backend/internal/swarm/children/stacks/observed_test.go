@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/containerd/errdefs"
 	"github.com/moby/moby/client"
 	"github.com/stretchr/testify/require"
 
@@ -40,6 +41,8 @@ func TestObservedComposeAdoptsOwnedUnsharedConfigs(t *testing.T) {
 			} else {
 				_, _ = w.Write([]byte("[" + ownedService + "," + foreignService + "]"))
 			}
+		case "/services/web":
+			_, _ = w.Write([]byte(ownedService))
 		case "/configs/one":
 			_, _ = w.Write([]byte(`{"ID":"one","Spec":{"Name":"owned","Labels":{"com.docker.stack.namespace":"demo"},"Data":"AAEC/w=="}}`))
 		case "/configs/three":
@@ -69,4 +72,7 @@ func TestObservedComposeAdoptsOwnedUnsharedConfigs(t *testing.T) {
 	require.Contains(t, result.ComposeContent, "target: /etc/owned")
 	require.Contains(t, result.ComposeContent, `uid: "42"`)
 	require.Contains(t, result.ComposeContent, `gid: "7"`)
+
+	_, err = svc.ObservedCompose(t.Context(), observedComposeOptions{StackName: "demo_web", ServiceID: "web"})
+	require.True(t, errdefs.IsNotFound(err), "a stack-owned service cannot be onboarded independently")
 }

@@ -3280,13 +3280,26 @@ func TestAdoptedContainerSourcesUseSavedContainerIdentity(t *testing.T) {
 	service, project, projectPath := newProjectServiceForOverrideTest(t, "renamed-workload")
 	ctx := t.Context()
 	path := filepath.Join(projectPath, "compose.yaml")
-	source := "services:\n  original-container:\n    image: busybox\nx-hivemind:\n  adopted-containers:\n    original-container: existing-container-id\n    missing-service: unrelated-container-id\n"
+	source := `services:
+  original-container:
+    image: busybox
+  scaled:
+    image: busybox
+    scale: 2
+x-hivemind:
+  adopted-containers:
+    original-container: existing-container-id
+    scaled: [replica-one, replica-two, replica-two]
+    missing-service: unrelated-container-id
+`
 	require.NoError(t, os.WriteFile(path, []byte(source), 0o600))
 
-	sources, err := service.AdoptedContainerSources(ctx, []string{"existing-container-id", "unrelated-container-id", "replacement-id"})
+	sources, err := service.AdoptedContainerSources(ctx, []string{"existing-container-id", "unrelated-container-id", "replacement-id", "replica-one", "replica-two"})
 	require.NoError(t, err)
 	require.Equal(t, map[string]*types.ContainerAdoptedSource{
 		"existing-container-id": {ProjectID: project.ID, ProjectName: project.Name, ServiceName: "original-container"},
+		"replica-one":           {ProjectID: project.ID, ProjectName: project.Name, ServiceName: "scaled"},
+		"replica-two":           {ProjectID: project.ID, ProjectName: project.Name, ServiceName: "scaled"},
 	}, sources)
 
 	require.NoError(t, os.WriteFile(path, []byte("services:\n  original-container:\n    image: busybox\n"), 0o600))

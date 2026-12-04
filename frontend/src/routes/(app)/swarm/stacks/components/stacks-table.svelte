@@ -22,7 +22,7 @@
 		TrashIcon,
 		StopIcon,
 		PlayIcon,
-		FileTextIcon,
+		ConfigurationIcon,
 		NetworksIcon,
 		VolumesIcon,
 		TasksIcon,
@@ -207,9 +207,9 @@
 			tabs={[
 				{ value: 'overview', label: m.common_overview(), icon: OverviewIcon },
 				{
-					value: 'source',
-					label: m.source(),
-					icon: FileTextIcon,
+					value: 'compose',
+					label: m.compose(),
+					icon: ConfigurationIcon,
 					visible: hasPermission('swarm-stacks:read', item.environmentId)
 				},
 				{ value: 'services', label: m.services(), icon: ServicesIcon, related: true, visible: item.services > 0 },
@@ -257,7 +257,7 @@
 					)}
 			>
 				<EditIcon class="size-4" />
-				{m.swarm_adopt()}
+				{m.onboard_stack()}
 			</DropdownMenu.Item>
 		{/if}
 		<IfPermitted perm="swarm-stacks:update" envId={item.environmentId}>
@@ -272,7 +272,7 @@
 								),
 								requestOptions.pagination?.page
 							)
-						)}><EditIcon />{m.common_edit()}</DropdownMenu.Item
+						)}><EditIcon />{m.edit_stack()}</DropdownMenu.Item
 				>
 			{/if}
 			{#if item.services > 0}

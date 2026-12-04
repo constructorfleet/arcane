@@ -34,7 +34,6 @@
 		TrashIcon,
 		ContainersIcon,
 		ClockIcon,
-		EditIcon,
 		ImagesIcon,
 		NetworksIcon,
 		ProjectsIcon,
@@ -51,8 +50,7 @@
 		CodeIcon,
 		OverviewIcon,
 		LogsIcon,
-		MetricsIcon,
-		ConfigurationIcon
+		MetricsIcon
 	} from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
@@ -85,6 +83,7 @@
 	} from '../container-table.helpers';
 	import ContainerOwnerLinks from './container-owner-links.svelte';
 	import { ContainerResourcePoller } from './container-resource-poller.svelte';
+	import ContainerSourceItem from './container-source-item.svelte';
 	import ContainerStatsCell from './container-stats-cell.svelte';
 	import { ContainerStatsManager } from './container-stats-manager.svelte';
 	import ContainerStatsSync from './container-stats-sync.svelte';
@@ -1053,7 +1052,6 @@
 						visible: item.state === 'running' && hasPermission('containers:exec', envId)
 					},
 					{ value: 'healthcheck', label: m.containers_nav_healthcheck(), icon: HealthIcon },
-					{ value: 'config', label: m.common_configuration(), icon: ConfigurationIcon },
 					{ value: 'network', label: m.resource_networks_cap(), icon: NetworksIcon, related: true },
 					{ value: 'storage', label: m.resource_volumes_cap(), icon: VolumesIcon, related: true, visible: !!item.mounts?.length },
 					{
@@ -1066,22 +1064,7 @@
 				]}
 			/>
 
-			{#if hasPermission('containers:read', envId) && (item.adoptedSource ? hasPermission('projects:update', envId) && hasPermission('projects:read', envId) : hasPermission('projects:create', envId) || item.labels?.[COMPOSE_PROJECT_LABEL] || item.labels?.['com.docker.swarm.service.id']) && !item.redeployDisabled}
-				<DropdownMenu.Item
-					onclick={() =>
-						goto(
-							resourceDetailHref(
-								resolve(`/(app)/containers/[containerId]/edit?env=${encodeURIComponent(envId)}`, { containerId: item.id })
-							)
-						)}
-					disabled={isBulkActionRunning || !!status}
-				>
-					<EditIcon class="size-4" />
-					{item.adoptedSource || item.labels?.[COMPOSE_PROJECT_LABEL] || item.labels?.['com.docker.swarm.service.id']
-						? m.common_edit()
-						: m.swarm_adopt()}
-				</DropdownMenu.Item>
-			{/if}
+			<ContainerSourceItem {item} environmentId={envId} disabled={isBulkActionRunning || !!status} />
 
 			<DropdownMenu.Separator />
 

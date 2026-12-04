@@ -64,7 +64,7 @@ HiveMind owns the saved source for a managed workload. Git and filesystem storag
 - **Rotate configs and secrets.** When a file-backed payload changes, deploy its new Docker object version and update the affected service references. Compare effective payloads so re-encrypting identical bytes does not rotate the Docker object. Keep previous objects required by Docker rollback and leave pruning to an explicit operation. Keep encrypted source in the store throughout deployment.
 - **Honor Swarm health and rollout behavior.** Apply configured dependency readiness checks before deploying. Swarm owns task retries and rollback once a rollout starts. Report a failed rollout against the saved revision so the operator can correct the source.
 
-Configure continuous deployment on a stack's Source tab. The schedule is stored
+Configure continuous deployment on a managed stack’s Overview. The schedule is stored
 on the manager that owns the workload and restored on startup. An initial
 manual deployment starts the workload. A stopped stack skips scheduled runs.
 Reapply uses the existing Swarm deployment path and never rewrites the saved

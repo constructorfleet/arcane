@@ -22,7 +22,6 @@
 		GlobeIcon,
 		TrashIcon,
 		NetworksIcon,
-		EditIcon,
 		VolumesIcon,
 		StacksIcon,
 		TasksIcon,
@@ -50,7 +49,7 @@
 	import { resourceTableHref } from '#lib/utils/resource-navigation.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
-	import ServiceSourceDeployItem from './service-source-deploy-item.svelte';
+	import ServiceSourceMenuItems from './service-source-menu-items.svelte';
 
 	let {
 		services,
@@ -97,19 +96,6 @@
 	const refreshServices = () => queryClient.invalidateQueries({ queryKey: invalidateKey });
 
 	const isAnyLoading = $derived(Object.values(isLoading).some(Boolean));
-
-	function openService(service: ServiceRow, action?: App.PageState['swarmServiceAction']) {
-		goto(
-			resourceTableHref(
-				environmentHref(
-					resolve('/(app)/swarm/services/[serviceId]?tab=overview', { serviceId: service.id }),
-					service.environmentId
-				),
-				requestOptions.pagination?.page
-			),
-			{ state: { swarmServiceAction: action } }
-		);
-	}
 
 	function handleDelete(service: ServiceRow) {
 		openConfirmDialog({
@@ -355,14 +341,12 @@
 				]}
 			/>
 		</IfPermitted>
-		{#if hasPermission('swarm-services:read', item.environmentId) && hasPermission('swarm-stacks:read', item.environmentId) && (hasPermission('swarm-stacks:update', item.environmentId) || (hasPermission('swarm-stacks:create', item.environmentId) && hasPermission('swarm-services:update', item.environmentId)))}
-			<DropdownMenu.Separator />
-			<DropdownMenu.Item onclick={() => openService(item, 'edit')}>
-				<EditIcon class="size-4" />
-				{m.common_edit()}
-			</DropdownMenu.Item>
-		{/if}
-		<ServiceSourceDeployItem service={item} environmentId={item.environmentId} onDeployed={refreshServices} />
+		<ServiceSourceMenuItems
+			service={item}
+			environmentId={item.environmentId}
+			onDeployed={refreshServices}
+			onOpen={(href) => goto(resourceTableHref(href, requestOptions.pagination?.page))}
+		/>
 		{#if hasPermission('swarm-services:update', item.environmentId) && isSwarmServiceModeScalable(item.mode)}
 			<DropdownMenu.Item
 				onclick={() =>

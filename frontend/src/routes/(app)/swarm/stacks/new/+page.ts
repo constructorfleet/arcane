@@ -24,6 +24,9 @@ export const load = (async ({ parent, url }) => {
 		url.pathname.endsWith('/swarm/services/source') || url.searchParams.get('serviceSource') === '1' || !!adoptedServiceId;
 	const sourceStackName = fromStack ? decodeURIComponent(fromStack) : null;
 	const isEditMode = sourceStackName !== null;
+	if (adoptedStackName && (isEditMode || (serviceSource && !adoptedServiceId))) {
+		error(400, m.swarm_stack_observed_load_failed());
+	}
 	const replacementSecret = url.searchParams.get('replaceSecret');
 	const onboardConfigs = isEditMode && url.searchParams.get('onboardConfigs') === '1';
 
@@ -54,7 +57,7 @@ export const load = (async ({ parent, url }) => {
 			).then((result) => {
 				if (result.error === null) return result.data;
 				const status = extractApiErrorStatus(result.error);
-				if (!adoptedServiceId && (status === 404 || (!onboardConfigs && status === 403))) return null;
+				if (onboardConfigs && status === 404) return null;
 				throwPageLoadError(result.error, m.swarm_stack_observed_load_failed());
 			})
 		: Promise.resolve(null);
@@ -72,6 +75,8 @@ export const load = (async ({ parent, url }) => {
 				permissions.canReadTemplates
 			)
 		: null;
+
+	if (adoptedStackName && !observedStack) error(404, m.swarm_stack_observed_load_failed());
 
 	const template = selectedTemplate?.content?.template;
 	if (template && (template.kind ?? 'compose') === 'compose') {
@@ -111,23 +116,24 @@ export const load = (async ({ parent, url }) => {
 				replacementSecret
 			)
 		: undefined;
-	if (replacementSecret && (!stagedSecret || !hasPermission('swarm-secrets:update', envId))) {
+	if (replacementSecret && (!sourceStack || !stagedSecret || !hasPermission('swarm-secrets:update', envId))) {
 		error(400, m.swarm_secret_replacement_unavailable());
 	}
 	const composeContent = stagedSecret?.composeContent ?? originalCompose;
 	const overrideContent = stagedSecret?.overrideContent ?? originalOverride;
 	const sourceFiles = stagedSecret?.files ?? originalFiles;
-	const draftKey = user?.id
-		? JSON.stringify([
-				'hivemind.swarm-compose-draft.v1',
-				user.id,
-				envId,
-				sourceStackName ?? adoptedStackName,
-				templateId,
-				...(onboardConfigs ? ['configs'] : []),
-				...(replacementSecret ? ['secret', replacementSecret] : [])
-			])
-		: undefined;
+	const draftKey =
+		user?.id && !adoptedStackName
+			? JSON.stringify([
+					'hivemind.swarm-compose-draft.v1',
+					user.id,
+					envId,
+					sourceStackName ?? adoptedStackName,
+					templateId,
+					...(onboardConfigs ? ['configs'] : []),
+					...(replacementSecret ? ['secret', replacementSecret] : [])
+				])
+			: undefined;
 	const draftBaseline =
 		draftKey && globalThis.crypto?.subtle
 			? Array.from(
@@ -188,7 +194,7 @@ export const load = (async ({ parent, url }) => {
 		workspaceFile,
 		editorTitle: url.searchParams.get('title') ?? undefined,
 		editorTitleKind: url.searchParams.get('titleKind') ?? undefined,
-		composeService: isEditMode || adoptedStackName ? (url.searchParams.get('service') ?? undefined) : undefined,
+		composeService: isEditMode ? (url.searchParams.get('service') ?? undefined) : undefined,
 		composeFile:
 			isEditMode && url.searchParams.get('file') === 'override' && sourceStack?.overrideContent ? 'override' : 'compose',
 		globalVariables

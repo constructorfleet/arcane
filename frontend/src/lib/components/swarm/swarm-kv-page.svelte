@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { untrack } from 'svelte';
 
@@ -14,11 +13,10 @@
 	import type { SwarmKvSummary } from '#lib/types/ui/swarm.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
-	import { destinationEnvironmentId, type EnvironmentPage, type EnvironmentRow } from '#lib/utils/environments.js';
+	import { destinationEnvironmentId, type EnvironmentPage } from '#lib/utils/environments.js';
 	import { createRefreshActionButtons } from '#lib/utils/resource-actions.js';
 	import { ResourceListPageState } from '#lib/utils/resource-list-page.svelte.js';
-	import { resourceDetailHref } from '#lib/utils/resource-navigation.js';
-	import { swarmKvFileEditHref, type SwarmKvResource } from '#lib/utils/swarm-kv.js';
+	import type { SwarmKvResource } from '#lib/utils/swarm-kv.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	import SwarmKvTable from './swarm-kv-table.svelte';
@@ -69,12 +67,6 @@
 		isDialogOpen = true;
 	}
 
-	async function openEditor(item: EnvironmentRow<SwarmKvSummary>, detailUrl: string) {
-		if (!hasPermission(resource.permissions.read, item.environmentId)) return;
-		const href = await swarmKvFileEditHref(resource.kind, item, item.environmentId);
-		await goto(href ? resourceDetailHref(href) : detailUrl);
-	}
-
 	async function handleSaved() {
 		isDialogOpen = false;
 		await queryClient.invalidateQueries({ queryKey: queryKeys.swarm.listPrefix(swarm.scope, resource.kind) });
@@ -111,7 +103,6 @@
 			scope={swarm.scope}
 			bind:requestOptions={pageState.requestOptions}
 			onRetry={() => itemsQuery.refetch()}
-			onEdit={openEditor}
 		/>
 	{/snippet}
 

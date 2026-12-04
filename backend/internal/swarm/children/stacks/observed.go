@@ -29,14 +29,14 @@ func (s *Service) ObservedCompose(ctx context.Context, options observedComposeOp
 	if err := s.ensureManager(ctx); err != nil {
 		return nil, err
 	}
-	services, err := s.listStackServicesRaw(ctx, name)
-	if err != nil {
-		return nil, err
-	}
-	if serviceID != "" {
-		if len(services) != 0 {
-			return nil, fmt.Errorf("stack %q already owns running services: %w", name, errdefs.ErrAlreadyExists)
+	var services []swarm.Service
+	var err error
+	if serviceID == "" {
+		services, err = s.listStackServicesRaw(ctx, name)
+		if err != nil {
+			return nil, err
 		}
+	} else {
 		inspected, inspectErr := s.docker.Call(ctx, func(ctx context.Context, dockerClient *client.Client) (client.ServiceInspectResult, error) {
 			return dockerClient.ServiceInspect(ctx, serviceID, client.ServiceInspectOptions{})
 		})

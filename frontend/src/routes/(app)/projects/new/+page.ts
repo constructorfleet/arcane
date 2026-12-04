@@ -17,7 +17,7 @@ async function generateFromContainers(ids: string[], environmentId: string) {
 	if (error) throwPageLoadError(error, 'Failed to generate compose file from containers');
 
 	const parsed = await tryCatch(Promise.resolve(data.composeContent).then(parse));
-	return { composeContent: data.composeContent, name: Object.keys(parsed.data?.services ?? {})[0] ?? '' };
+	return { composeContent: data.composeContent, name: parsed.data?.name || Object.keys(parsed.data?.services ?? {})[0] || '' };
 }
 
 export const load: PageLoad = async ({ url, parent }) => {

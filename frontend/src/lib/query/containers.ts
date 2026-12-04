@@ -62,7 +62,14 @@ export function containerOwnershipQuery(scope: { environmentId: string; containe
 			const labels = service.spec['Labels'] as Record<string, unknown> | undefined;
 			const stackName =
 				typeof labels?.['com.docker.stack.namespace'] === 'string' ? labels['com.docker.stack.namespace'] : undefined;
-			return { manager, serviceId, serviceName, stackName, placement: readSwarmPlacement(service.spec) };
+			return {
+				manager,
+				serviceId,
+				serviceName,
+				stackName,
+				independent: !!labels?.['app.getarcane.swarm.service-source'],
+				placement: readSwarmPlacement(service.spec)
+			};
 		}
 	});
 }

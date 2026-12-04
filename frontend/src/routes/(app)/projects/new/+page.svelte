@@ -43,7 +43,7 @@
 	} from '#lib/utils/compose-flow.js';
 	import { destinationEnvironmentId, environmentName } from '#lib/utils/environments.js';
 	import { resourceDetailHref } from '#lib/utils/resource-navigation.js';
-	import { contextualResourceHref, previousResourcePath } from '#lib/utils/resource-parent.js';
+	import { previousResourcePath } from '#lib/utils/resource-parent.js';
 	import { preventDefault, createForm } from '#lib/utils/settings.svelte.js';
 	import {
 		getTemplateEditorValidationState,
@@ -236,7 +236,7 @@
 			? pickedDirectory
 			: '';
 		await submitComposeResourceForm({
-			validate: () => validateTemplateEditorForm(validationState, form.validate),
+			validate: () => (sourceContainerIds.length ? form.validate() : validateTemplateEditorForm(validationState, form.validate)),
 			setLoading: (value) => (ui.saving = value),
 			submit: ({ name, composeContent, envContent }) =>
 				projectService.createProject(
@@ -265,12 +265,12 @@
 				}
 				await Promise.all([
 					queryClient.invalidateQueries({ queryKey: queryKeys.containers.all }),
+					queryClient.invalidateQueries({ queryKey: queryKeys.projects.all, refetchType: 'none' }),
 					...sourceContainerIds.map((id) =>
 						queryClient.invalidateQueries({ queryKey: queryKeys.containers.detail(destination, id) })
 					)
 				]);
-				const origin = new URL(backHref, page.url.href).href;
-				await goto(contextualResourceHref(href, origin), { refreshAll: true });
+				await goto(backHref, { refreshAll: true });
 			}
 		});
 	}
@@ -406,7 +406,11 @@
 	<ComposeSourceHeader {backHref} status={m.common_unsaved_changes()}>
 		{#snippet identity()}
 			{@render projectNameField()}
-			<ProjectTagEditor bind:tags={newProjectTags} availableTags={availableProjectTags} canEdit={!ui.saving} />
+			{#if !sourceContainerIds.length}<ProjectTagEditor
+					bind:tags={newProjectTags}
+					availableTags={availableProjectTags}
+					canEdit={!ui.saving}
+				/>{/if}
 		{/snippet}
 		{#snippet actions(size)}
 			<ArcaneButton
@@ -427,20 +431,22 @@
 					href={resourceDetailHref(resolve('/(app)/projects/templates'))}
 				/>
 			{/if}
-			<SaveAsTemplate
-				{size}
-				sourceName={effectiveName}
-				kind="compose"
-				disabled={!inputs.composeContent.value || hasEditorErrors || ui.saving}
-				getSource={getTemplateSource}
-			/>
+			{#if !sourceContainerIds.length && (layoutMode !== 'tree' || !activeProjectTab.startsWith('file:'))}<SaveAsTemplate
+					{size}
+					sourceName={effectiveName}
+					kind="compose"
+					disabled={!inputs.composeContent.value || hasEditorErrors || ui.saving}
+					getSource={getTemplateSource}
+				/>{/if}
 			{#if canCreateProject}
 				<ArcaneButton
 					action="save"
 					{size}
 					title={m.compose_save_source()}
 					customLabel={m.compose_save_source()}
-					disabled={!effectiveName.trim() || !inputs.composeContent.value.trim() || hasEditorErrors}
+					disabled={!effectiveName.trim() ||
+						!inputs.composeContent.value.trim() ||
+						(!sourceContainerIds.length && hasEditorErrors)}
 					loading={ui.saving}
 					loadingLabel={m.common_saving()}
 					shortcut={['mod', 's']}
@@ -466,25 +472,29 @@
 					{/if}
 				</div>
 			{/if}
-			<ProjectDirectorySelect bind:value={pickedDirectory} environmentId={currentEnvId} showSeparator={false} />
-			<div class="flex items-center gap-2">
-				<label
-					for="new-project-layout-mode-toggle"
-					class="cursor-pointer text-xs text-muted-foreground"
-					title={m.project_view_description()}
-				>
-					{m.workspace()}
-				</label>
-				<Switch
-					id="new-project-layout-mode-toggle"
-					checked={layoutMode === 'tree'}
-					aria-label={m.project_view_description()}
-					onCheckedChange={(checked) => {
-						layoutMode = checked ? 'tree' : 'classic';
-						workspaceDraft.openTab('compose');
-					}}
+			{#if !sourceContainerIds.length}<ProjectDirectorySelect
+					bind:value={pickedDirectory}
+					environmentId={currentEnvId}
+					showSeparator={false}
 				/>
-			</div>
+				<div class="flex items-center gap-2">
+					<label
+						for="new-project-layout-mode-toggle"
+						class="cursor-pointer text-xs text-muted-foreground"
+						title={m.project_view_description()}
+					>
+						{m.workspace()}
+					</label>
+					<Switch
+						id="new-project-layout-mode-toggle"
+						checked={layoutMode === 'tree'}
+						aria-label={m.project_view_description()}
+						onCheckedChange={(checked) => {
+							layoutMode = checked ? 'tree' : 'classic';
+							workspaceDraft.openTab('compose');
+						}}
+					/>
+				</div>{/if}
 		{/snippet}
 	</ComposeSourceHeader>
 
@@ -503,7 +513,19 @@
 					</Alert.Root>
 				{/if}
 
-				{#if layoutMode === 'tree'}
+				{#if sourceContainerIds.length}
+					<div class="flex min-h-0 flex-1 flex-col">
+						<CodePanel
+							variant="plain"
+							open={true}
+							title="compose.yaml"
+							language="yaml"
+							value={inputs.composeContent.value}
+							readOnly
+							fileId="projects:adopt:review"
+						/>
+					</div>
+				{:else if layoutMode === 'tree'}
 					<div class="flex min-h-0 flex-1 flex-col">
 						<ResizableSplit
 							class="min-h-0 flex-1"

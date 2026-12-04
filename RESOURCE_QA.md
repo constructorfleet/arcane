@@ -169,16 +169,16 @@ stack directory, a relative config, an optional missing env file, and a
 SOPS-encrypted secret. Import saved a normalized bundle under
 `stacks/<name>/{compose,files,secrets}` and created no Docker services.
 
-| Check | Result |
-| --- | --- |
-| Filesystem timer | An unchanged tick reapplied the source without replacing tasks. Editing the saved backing config directly rotated the config on the next tick. A Save replaced the secret under SOPS, and a subsequent tick deployed it. An explicit stop survived the next tick. |
-| Git-backed timer | HiveMind published Save to a dedicated Git branch. A separate checkout pushed a backing-file edit. The next tick fetched that commit and rotated the config. An unchanged tick kept the running tasks, Save rotated the secret on a later tick, and an explicit stop survived the next tick. The final preview also recreated a service that was removed outside HiveMind using the newer committed config. |
-| Imported secret recovery | The QA manager initially lacked the source key. The source flagged the secret, reveal and deployment were blocked, and ciphertext matched the import byte for byte. Adding the test key unlocked reveal and deployment without rewriting ciphertext. Separately, the editor saved a replacement as SOPS and deployment read the new plaintext. |
-| Registry policy | An authenticated private QA registry served an updated digest under the same tag. `always` resolved and deployed the new digest. `changed` kept the previous digest for the unchanged reference. |
-| Dependency readiness | A missing dependency and a running dependency without a health check both blocked deployment. A healthy dependency allowed deployment. |
-| Explicit pruning | Removed generated configs and secrets with no references. The live and previous versions remained available for running tasks and rollback. |
-| Independent recovery | Decrypted the imported secret in a protected scratch copy and ran native `docker stack deploy` on it. Both replicas read the imported environment, config, and secret values. The managed ciphertext remained byte-identical. |
-| Authenticated browser | The stack Source tab displayed the unresolved-secret warning. The editor kept the value hidden, accepted a replacement, and saved it without deploying. The timed deployment dialog persisted enablement, interval, and image policy. |
+| Check                    | Result                                                                                                                                                                                                                                                                                                                                                                                                      |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Filesystem timer         | An unchanged tick reapplied the source without replacing tasks. Editing the saved backing config directly rotated the config on the next tick. A Save replaced the secret under SOPS, and a subsequent tick deployed it. An explicit stop survived the next tick.                                                                                                                                           |
+| Git-backed timer         | HiveMind published Save to a dedicated Git branch. A separate checkout pushed a backing-file edit. The next tick fetched that commit and rotated the config. An unchanged tick kept the running tasks, Save rotated the secret on a later tick, and an explicit stop survived the next tick. The final preview also recreated a service that was removed outside HiveMind using the newer committed config. |
+| Imported secret recovery | The QA manager initially lacked the source key. The source flagged the secret, reveal and deployment were blocked, and ciphertext matched the import byte for byte. Adding the test key unlocked reveal and deployment without rewriting ciphertext. Separately, the editor saved a replacement as SOPS and deployment read the new plaintext.                                                              |
+| Registry policy          | An authenticated private QA registry served an updated digest under the same tag. `always` resolved and deployed the new digest. `changed` kept the previous digest for the unchanged reference.                                                                                                                                                                                                            |
+| Dependency readiness     | A missing dependency and a running dependency without a health check both blocked deployment. A healthy dependency allowed deployment.                                                                                                                                                                                                                                                                      |
+| Explicit pruning         | Removed generated configs and secrets with no references. The live and previous versions remained available for running tasks and rollback.                                                                                                                                                                                                                                                                 |
+| Independent recovery     | Decrypted the imported secret in a protected scratch copy and ran native `docker stack deploy` on it. Both replicas read the imported environment, config, and secret values. The managed ciphertext remained byte-identical.                                                                                                                                                                               |
+| Authenticated browser    | The stack Source tab displayed the unresolved-secret warning. The editor kept the value hidden, accepted a replacement, and saved it without deploying. The timed deployment dialog persisted enablement, interval, and image policy.                                                                                                                                                                       |
 
 The preview tests used the local Swarm manager, a separate Git remote, and
 synthetic secrets and images. Agent route coverage checks the proxy allowlist.
@@ -203,3 +203,20 @@ import branch and a different config change to its saved bundle. The next
 scheduled deployment on both filesystem and Git-backed storage rolled two
 Swarm replicas onto the saved config and preserved the replacement secret.
 The original import branches had no effect on either deployment.
+
+## Observed workload ownership
+
+Tracking: #306 (owner onboarding) and #307 (template action).
+
+The cf.120 production QA pass verified resource links, config viewing, and live
+service scaling before onboarding. It also found Edit in the service and
+container menus for an unsaved stack, and Save as template in the config editor.
+
+- An observed Swarm service or task in a stack opens onboarding for the whole
+  stack. Saving returns to the originating resource without issuing a deploy.
+- An observed independent Swarm service or Compose workload onboards as its own
+  unit. A Swarm task never creates a standalone Compose workload.
+- Review is read-only until Save succeeds. Edit on a task resolves the saved
+  owning service. Config and secret file editors require a saved owner.
+- Save as template belongs on the workload definition and is absent from
+  config, secret, and other individual workspace file views.

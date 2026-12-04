@@ -6,22 +6,15 @@
 	import { toast } from 'svelte-sonner';
 
 	import { ActionButtonGroup } from '#lib/components/action-button-group/index.js';
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import CodePanel from '#lib/components/code-panel.svelte';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
-	import EditorTabStrip from '#lib/components/editor-tab-strip.svelte';
-	import ResizableSplit from '#lib/components/resizable-split.svelte';
 	import { KeyValueCard } from '#lib/components/resource-detail/index.js';
 	import ResourceHeaderIdentity from '#lib/components/resource-detail/resource-header-identity.svelte';
 	import StackContinuousDeployment from '#lib/components/swarm/stack-continuous-deployment.svelte';
-	import StackSourceImportDialog from '#lib/components/swarm/stack-source-import-dialog.svelte';
 	import SwarmKvScopedPanel from '#lib/components/swarm/swarm-kv-scoped-panel.svelte';
 	import { type TabItem } from '#lib/components/tab-bar/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
-	import * as CodeBlock from '#lib/components/ui/code-block/index.js';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
-	import WorkspaceFileTreePanel from '#lib/components/workspace-file-tree-panel.svelte';
-	import { useHighlightedCode } from '#lib/hooks/use-highlighted-code.svelte.js';
 	import { useUrlTab } from '#lib/hooks/use-url-tab.svelte.js';
 	import {
 		ServicesIcon,
@@ -29,7 +22,6 @@
 		StacksIcon,
 		TrashIcon,
 		EditIcon,
-		FileTextIcon,
 		StopIcon,
 		PlayIcon,
 		NetworksIcon,
@@ -71,47 +63,7 @@
 	}));
 	const stack = $derived(stackQuery.data ?? data.stack);
 
-	let selectedSourceFile = $state('compose');
-	let openSourceTabs = $state<string[]>(['compose']);
-	let sourceTreeWidth = $state<number | null>(null);
-	const sourceOpenTabs = $derived(openSourceTabs.length > 0 ? openSourceTabs : ['compose']);
-	const activeSourceTab = $derived(
-		sourceOpenTabs.includes(selectedSourceFile) ? selectedSourceFile : (sourceOpenTabs[0] ?? 'compose')
-	);
-	const sourceTabs = $derived(
-		sourceOpenTabs.map((key) => ({
-			key,
-			label: key === 'compose' ? (source?.composePath ?? 'compose.yaml') : '.env',
-			title: key === 'compose' ? (source?.composePath ?? 'compose.yaml') : '.env',
-			iconClass: key === 'compose' ? 'text-info' : 'text-success',
-			pending: false
-		}))
-	);
-	const sourceLines = useHighlightedCode(
-		() => (activeSourceTab === 'compose' ? (source?.composeContent ?? '') : (source?.envContent ?? '')),
-		() => (activeSourceTab === 'compose' ? 'yaml' : 'env')
-	);
-	const sourceWorkspaceLeadingRows = $derived([
-		{ key: 'compose', label: source?.composePath ?? 'compose.yaml', iconClass: 'text-info', locked: true },
-		{ key: 'env', label: '.env', iconClass: 'text-success', locked: true }
-	]);
-
-	function openSourceTab(key: string) {
-		if (!openSourceTabs.includes(key)) {
-			openSourceTabs = [...openSourceTabs, key];
-		}
-		selectedSourceFile = key;
-	}
-
-	function closeSourceTab(key: string) {
-		const index = sourceOpenTabs.indexOf(key);
-		const remaining = sourceOpenTabs.filter((tab) => tab !== key);
-		openSourceTabs = openSourceTabs.filter((tab) => tab !== key);
-		if (selectedSourceFile === key) {
-			selectedSourceFile = remaining[Math.min(Math.max(index - 1, 0), remaining.length - 1)] ?? 'compose';
-		}
-	}
-	type StackTab = 'overview' | 'config' | 'services' | 'tasks' | 'source' | 'networks' | 'volumes' | 'secrets' | 'configs';
+	type StackTab = 'overview' | 'compose' | 'services' | 'tasks' | 'networks' | 'volumes' | 'secrets' | 'configs';
 	const isLoading = $state({ refresh: false, remove: false, down: false, up: false });
 	const isMutating = $derived(isLoading.remove || isLoading.down || isLoading.up);
 
@@ -119,11 +71,10 @@
 	const hasLiveStack = $derived((stack?.services ?? 0) > 0);
 	const envId = $derived(data.envId);
 	const canReadStackSource = $derived(hasPermission('swarm-stacks:read', envId));
-	let showGitImport = $state(false);
 	const canViewSource = $derived(canReadStackSource && sourceState !== 'forbidden');
 	const tabItems = $derived<TabItem[]>([
 		{ value: 'overview', label: m.common_overview(), icon: OverviewIcon },
-		...(canViewSource ? [{ value: 'config', label: m.compose(), icon: ConfigurationIcon }] : []),
+		...(canViewSource ? [{ value: 'compose', label: m.compose(), icon: ConfigurationIcon }] : []),
 		{ value: 'services', label: m.services(), icon: ServicesIcon },
 		{ value: 'tasks', label: m.tasks(), icon: TasksIcon },
 		...(hasPermission('networks:list', envId)
@@ -135,10 +86,10 @@
 			: []),
 		...(hasPermission('swarm-configs:list', envId)
 			? [{ value: 'configs', label: m.swarm_configs_title(), icon: ConfigsIcon }]
-			: []),
-		...(canViewSource ? [{ value: 'source', label: m.source(), icon: FileTextIcon }] : [])
+			: [])
 	]);
 	const urlTab = useUrlTab<StackTab>({
+		aliases: () => ({ config: 'compose', source: 'compose' }),
 		history: true,
 		validTabs: () => tabItems.map((tab) => tab.value as StackTab),
 		defaultTab: () => 'overview'
@@ -147,10 +98,7 @@
 	const observedSource = createQuery(() => ({
 		queryKey: ['swarm', envId, 'observed-compose', stackName],
 		queryFn: () => swarmService.getObservedStackCompose(stackName, envId),
-		enabled:
-			(selectedTab === 'source' || selectedTab === 'config') &&
-			sourceState === 'missing' &&
-			hasPermission('swarm-services:read', envId),
+		enabled: selectedTab === 'compose' && sourceState === 'missing' && hasPermission('swarm-services:read', envId),
 		retry: false
 	}));
 	const servicesQuery = createQuery(() => ({
@@ -291,7 +239,7 @@
 						id: 'edit',
 						action: 'base' as const,
 						placement: 'primary' as const,
-						label: sourceState === 'missing' ? m.swarm_adopt() : m.common_edit(),
+						label: sourceState === 'missing' ? m.onboard_stack() : m.edit_stack(),
 						icon: EditIcon,
 						onclick: () =>
 							goto(
@@ -440,6 +388,9 @@
 				{:else}<p role="status">{servicesQuery.error?.message ?? m.common_loading()}</p>{/if}
 			</Tabs.Content>
 			<Tabs.Content value="overview">
+				{#if sourceState === 'available' && hasPermission('swarm-stacks:update', envId)}
+					<StackContinuousDeployment name={stackName} environmentId={envId} />
+				{/if}
 				<Card.Root
 					><Card.Header><Card.Title>{m.details()}</Card.Title></Card.Header><Card.Content
 						><div class="grid gap-4 sm:grid-cols-2">
@@ -518,8 +469,11 @@
 					/>
 				{:else}<p role="status">{tasksQuery.error?.message ?? m.common_loading()}</p>{/if}
 			</Tabs.Content>
-			<Tabs.Content value="config">
+			<Tabs.Content value="compose">
 				{#if sourceState === 'available' && source}
+					{#if source.files?.some((file) => file.needsSopsKey)}
+						<p role="status" class="text-sm text-muted-foreground">{m.swarm_secret_needs_sops_key()}</p>
+					{/if}
 					<CodePanel
 						title={m.saved_compose()}
 						value={source.composeContent}
@@ -553,140 +507,6 @@
 				{:else}
 					<p role="status">{observedSource.error?.message ?? m.swarm_stack_source_load_error()}</p>
 				{/if}
-			</Tabs.Content>
-			<Tabs.Content value="source" class="flex min-h-96 flex-1 flex-col">
-				{#if sourceState === 'available' && source}
-					{@const stackSource = source}
-					{@const unresolvedSecrets = source.files?.filter((file) => file.needsSopsKey) ?? []}
-					{#if unresolvedSecrets.length || hasPermission('swarm-stacks:update', envId)}
-						<div class="mb-3 flex flex-wrap items-center justify-between gap-3">
-							{#if unresolvedSecrets.length}
-								<p role="status" class="text-sm text-muted-foreground">{m.swarm_secret_needs_sops_key()}</p>
-							{/if}
-							{#if hasPermission('swarm-stacks:update', envId)}
-								<StackContinuousDeployment name={stackName} environmentId={envId} />
-							{/if}
-						</div>
-					{/if}
-					<div class="flex min-h-0 flex-1 flex-col">
-						{#key `arcane.swarm.split:${stackName}:source`}
-							<ResizableSplit
-								class="min-h-0 flex-1"
-								variant="gap"
-								handleSize={12}
-								firstClass="flex min-h-0 flex-col"
-								secondClass="flex min-h-0 flex-col"
-								bind:size={sourceTreeWidth}
-								minSize={200}
-								maxSize={480}
-								minSecondSize={360}
-								defaultRatio={0.2}
-								stackBelow={1024}
-								ariaLabel={m.compose_editor_resize_files_panel()}
-								persistKey={`arcane.swarm.split:${stackName}:source`}
-							>
-								{#snippet first()}
-									<WorkspaceFileTreePanel
-										leadingRows={sourceWorkspaceLeadingRows}
-										entries={[]}
-										selectedFile={selectedSourceFile}
-										onSelect={openSourceTab}
-									/>
-								{/snippet}
-
-								{#snippet second()}
-									<EditorTabStrip tabs={sourceTabs} activeKey={activeSourceTab} onSelect={openSourceTab} onClose={closeSourceTab}>
-										<div class="relative min-h-0 flex-1">
-											{#if activeSourceTab === 'compose'}
-												<div class="absolute inset-0 flex flex-col">
-													<CodePanel
-														variant="plain"
-														language="yaml"
-														validationMode="compose"
-														title={stackSource.composePath ?? 'compose.yaml'}
-														value={stackSource.composeContent}
-														editorContext={{ composeTarget: 'stack' }}
-														readOnly
-													/>
-												</div>
-											{:else if stackSource.envContent?.length}
-												<CodeBlock.Root variant="ghost" class="absolute inset-0">
-													<CodeBlock.Content lineNumbers class="flex-1">
-														{#each sourceLines.current as line, index (index)}
-															<CodeBlock.Line code={line} />
-														{/each}
-													</CodeBlock.Content>
-												</CodeBlock.Root>
-											{:else}
-												<div class="flex h-full items-center justify-center p-6 text-center text-sm text-muted-foreground">
-													No saved `.env` file was stored for this stack.
-												</div>
-											{/if}
-										</div>
-									</EditorTabStrip>
-								{/snippet}
-							</ResizableSplit>
-						{/key}
-					</div>
-				{:else if sourceState === 'loading'}
-					<Card.Root>
-						<Card.Content>
-							<p class="text-center text-sm text-muted-foreground">{m.swarm_stack_source_loading()}</p>
-						</Card.Content>
-					</Card.Root>
-				{:else if sourceState === 'missing'}
-					<Card.Root>
-						<Card.Content>
-							<div class="space-y-2 text-sm">
-								<p class="font-medium">{m.common_not_found_title({ resource: 'Saved source' })}</p>
-								<p class="text-muted-foreground">
-									{m.common_not_found_description({ resource: 'saved source' })}
-								</p>
-								{#if hasPermission('swarm-stacks:create', envId)}
-									<div class="flex flex-wrap gap-2">
-										<ArcaneButton
-											action="edit"
-											tone="outline"
-											href={resourceDetailHref(
-												`${resolve('/(app)/swarm/stacks/new')}?${new URLSearchParams({ env: envId, adoptStack: stackName })}`
-											)}
-											customLabel={m.swarm_stack_adopt_local()}
-										/>
-										{#if hasPermission('git-repositories:read', '')}
-											<ArcaneButton
-												action="base"
-												tone="outline"
-												customLabel={m.swarm_stack_import_git()}
-												onclick={() => (showGitImport = true)}
-											/>
-										{/if}
-									</div>
-								{/if}
-								{#if observedSource.data}
-									<h2 class="font-medium">{m.swarm_stack_observed_compose()}</h2>
-									<p class="text-muted-foreground">{m.swarm_stack_observed_compose_description()}</p>
-									<pre class="overflow-auto rounded-md border p-3"><code>{observedSource.data.composeContent}</code></pre>
-								{/if}
-							</div>
-						</Card.Content>
-					</Card.Root>
-				{:else if sourceState === 'error'}
-					<Card.Root>
-						<Card.Content>
-							<div class="space-y-2 text-sm">
-								<p class="font-medium">{m.common_action_failed()}</p>
-								<p class="text-muted-foreground">{m.swarm_stack_source_load_error()}</p>
-							</div>
-						</Card.Content>
-					</Card.Root>
-				{/if}
-
-				<StackSourceImportDialog
-					bind:open={showGitImport}
-					environmentId={envId}
-					{stackName}
-					onImported={() => refreshSource(true)}
-				/>
 			</Tabs.Content>
 		</div>
 	{/snippet}

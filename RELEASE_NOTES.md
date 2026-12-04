@@ -1,3 +1,14 @@
+# 3.0.1-cf.121
+
+- Consolidate stack review in Compose, move Git import to Create stack, and keep timed deployment settings on managed stacks’ Overview.
+
+- Reconstruct one Compose service for matching observed replicas, preserve their count, and link each replica to the saved workload.
+- Use Inspect for raw container configuration and direct old Configuration links to Inspect.
+
+- Offer onboarding through the owning stack, standalone service, or Compose workload. Enable editing after the source is saved.
+- Keep observed onboarding previews read-only. Return to the original resource after saving and keep deployment separate.
+- Route config and secret edits through saved sources. Continue to show observed config contents and allow live service scaling. Reserve Save as template for workload definitions.
+
 # 3.0.1-cf.120
 
 - Use a shared Compose form and YAML editor for managed Swarm stacks, services, and standalone Compose workloads. Onboard discovered sources and classify templates by workload type.

@@ -2655,17 +2655,19 @@ func (s *ProjectService) AdoptedContainerSources(ctx context.Context, containerI
 	}
 	env := s.newProjectMetadataEnv(ctx, candidates)
 	for _, candidate := range candidates {
-		for key, id := range s.ProjectMetadata(ctx, candidate, env).AdoptedContainers {
-			if !requested[id] {
-				continue
-			}
-			if _, exists := sources[id]; exists {
-				// An ambiguous source must never route an edit to one arbitrary owner.
-				sources[id] = nil
-				continue
-			}
-			sources[id] = &types.ContainerAdoptedSource{
-				ProjectID: candidate.ID, ProjectName: candidate.Name, ServiceName: key,
+		for key, ids := range s.ProjectMetadata(ctx, candidate, env).AdoptedContainers {
+			for _, id := range ids {
+				if !requested[id] {
+					continue
+				}
+				if _, exists := sources[id]; exists {
+					// An ambiguous source must never route an edit to one arbitrary owner.
+					sources[id] = nil
+					continue
+				}
+				sources[id] = &types.ContainerAdoptedSource{
+					ProjectID: candidate.ID, ProjectName: candidate.Name, ServiceName: key,
+				}
 			}
 		}
 	}

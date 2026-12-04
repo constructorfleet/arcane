@@ -5006,5 +5006,11 @@
   "templates_protected_file_changed": "Save protected file changes to the source before creating a template.",
   "templates_incompatible_kind": "Use this template from its matching resource type.",
   "compose_save_source": "Save Compose source",
-  "compose_source_unavailable": "Saved source is unavailable."
+  "compose_source_unavailable": "Saved source is unavailable.",
+  "onboard_stack": "Onboard stack…",
+  "onboard_service": "Onboard service…",
+  "onboard_compose_workload": "Onboard Compose workload…",
+  "edit_stack": "Edit stack",
+  "edit_owning_service": "Edit owning service",
+  "edit_compose_workload": "Edit Compose workload"
 }

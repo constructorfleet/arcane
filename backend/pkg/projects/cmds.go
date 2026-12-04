@@ -5,10 +5,13 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
 	composetypes "github.com/compose-spec/compose-go/v2/types"
+	"github.com/containerd/errdefs"
 	"github.com/docker/compose/v5/pkg/api"
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/client"
@@ -155,31 +158,70 @@ func ComposeGenerate(ctx context.Context, dockerHost, projectName string, contai
 		return "", err
 	}
 
-	model, err := c.svc.Generate(ctx, api.GenerateOptions{ProjectName: projectName, Containers: containerIDs})
-	if err != nil {
-		return "", err
-	}
-	adopted := make(map[string]string, len(containerIDs))
+	engine := c.dockerCli.Client()
+	inspected := make([]container.InspectResponse, 0, len(containerIDs))
 	for _, id := range containerIDs {
-		result, inspectErr := c.dockerCli.Client().ContainerInspect(ctx, id, client.ContainerInspectOptions{})
+		result, inspectErr := engine.ContainerInspect(ctx, id, client.ContainerInspectOptions{})
 		if inspectErr != nil {
 			return "", inspectErr
 		}
-		inspect := result.Container
-		name := strings.TrimPrefix(inspect.Name, "/")
-		key := cmp.Or(inspect.Config.Labels[api.ServiceLabel], name)
-		service, ok := model.Services[key]
-		if !ok || inspect.HostConfig == nil {
-			return "", fmt.Errorf("unable to project container %q into Compose", name)
-		}
-		if _, exists := adopted[key]; exists {
-			return "", fmt.Errorf("multiple containers belong to service %q, import its original Compose instead", key)
-		}
-		applyObservedContainerConfig(&service, inspect)
-		model.Services[key] = service
-		adopted[key] = inspect.ID
+		inspected = append(inspected, result.Container)
 	}
-	model.Extensions = composetypes.Extensions{"x-hivemind": map[string]any{"adopted-containers": adopted}}
+	for _, candidate := range inspected {
+		if candidate.Config == nil || candidate.Config.Labels[types.SwarmStackNamespaceLabel] != "" ||
+			candidate.Config.Labels["com.docker.swarm.service.id"] != "" {
+			return "", fmt.Errorf("adopt the owning Swarm workload instead of its containers: %w", errdefs.ErrInvalidArgument)
+		}
+		name := candidate.Config.Labels[api.ProjectLabel]
+		if name == "" {
+			continue
+		}
+		if len(inspected) != 1 || strings.EqualFold(candidate.Config.Labels[api.OneoffLabel], "true") {
+			return "", fmt.Errorf("onboard a Compose workload using one of its service containers: %w", errdefs.ErrInvalidArgument)
+		}
+		projectName = name
+		filters := make(client.Filters).Add("label", api.ProjectLabel+"="+name)
+		group, listErr := engine.ContainerList(ctx, client.ContainerListOptions{All: true, Filters: filters})
+		if listErr != nil {
+			return "", listErr
+		}
+		inspected = nil
+		for _, member := range group.Items {
+			if strings.EqualFold(member.Labels[api.OneoffLabel], "true") {
+				continue
+			}
+			if member.Labels["com.docker.swarm.service.id"] != "" || member.Labels[types.SwarmStackNamespaceLabel] != "" {
+				return "", fmt.Errorf("the Compose workload contains a Swarm task: %w", errdefs.ErrInvalidArgument)
+			}
+			result, inspectErr := engine.ContainerInspect(ctx, member.ID, client.ContainerInspectOptions{})
+			if inspectErr != nil {
+				return "", inspectErr
+			}
+			if result.Container.Config == nil || result.Container.Config.Labels[api.ProjectLabel] != name ||
+				result.Container.Config.Labels[api.ServiceLabel] == "" {
+				return "", fmt.Errorf("cannot verify the Compose service of container %q: %w", result.Container.Name, errdefs.ErrInvalidArgument)
+			}
+			inspected = append(inspected, result.Container)
+		}
+		if len(inspected) == 0 {
+			return "", fmt.Errorf("no containers remain in Compose workload %q: %w", name, errdefs.ErrNotFound)
+		}
+	}
+	groups, err := groupObservedContainers(inspected)
+	if err != nil {
+		return "", err
+	}
+	representatives := make([]string, 0, len(groups))
+	for _, key := range slices.Sorted(maps.Keys(groups)) {
+		representatives = append(representatives, groups[key][0].ID)
+	}
+	model, err := c.svc.Generate(ctx, api.GenerateOptions{ProjectName: projectName, Containers: representatives})
+	if err != nil {
+		return "", err
+	}
+	if projectionErr := applyObservedContainerGroups(model, groups); projectionErr != nil {
+		return "", projectionErr
+	}
 	content, err := model.MarshalYAML()
 	return string(content), err
 }

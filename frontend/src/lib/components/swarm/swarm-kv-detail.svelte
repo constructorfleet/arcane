@@ -22,13 +22,7 @@
 	import { environmentHref, fetchAcrossEnvironments } from '#lib/utils/environments.js';
 	import { formatRelativeTime } from '#lib/utils/formatting.js';
 	import { resourceDetailHref } from '#lib/utils/resource-navigation.js';
-	import {
-		decodeBase64ToText,
-		swarmKvFileEditHref,
-		swarmKvSourceFile,
-		swarmKvWorkspaceHref,
-		type SwarmKvResource
-	} from '#lib/utils/swarm-kv.js';
+	import { decodeBase64ToText, swarmKvSourceActionQuery, swarmKvSourceFile, type SwarmKvResource } from '#lib/utils/swarm-kv.js';
 	import { detectWorkspaceFileLanguage, isSopsWorkspaceFile } from '#lib/utils/workspace-files.js';
 
 	import SwarmServicesTable from '../../../routes/(app)/swarm/services/components/services-table.svelte';
@@ -67,21 +61,7 @@
 		retry: false
 	}));
 	const managedFile = $derived(source.data ? swarmKvSourceFile(source.data, resource.kind, item) : undefined);
-	const secretEdit = createQuery(() => ({
-		queryKey: ['swarm', environmentId, 'secret-file-edit', item.id],
-		queryFn: async () => (await swarmKvFileEditHref('secrets', item, environmentId)) ?? null,
-		enabled:
-			resource.kind === 'secrets' &&
-			!source.isFetching &&
-			!managedFile &&
-			hasPermission(resource.permissions.update, environmentId),
-		retry: false
-	}));
-	const editHref = $derived(
-		managedFile && hasPermission('swarm-stacks:update', environmentId)
-			? swarmKvWorkspaceHref(sourceName, environmentId, managedFile.relativePath, resource.kind, item.spec.Name, !!serviceOwner)
-			: secretEdit.data
-	);
+	const sourceAction = createQuery(() => swarmKvSourceActionQuery(resource.kind, item, environmentId));
 	const contentPath = $derived(managedFile?.relativePath ?? item.spec.Name);
 	const content = $derived(decodeBase64ToText(managedFile?.content ?? item.spec.Data ?? ''));
 	const protectedFile = $derived(!!managedFile && (resource.kind === 'secrets' || isSopsWorkspaceFile(content)));
@@ -114,16 +94,16 @@
 		<ResourceHeaderIdentity icon={resource.icon} title={item.spec.Name} appearance="plain" />
 	{/snippet}
 	{#snippet headerActions()}
-		{#if editHref}
+		{#if sourceAction.data}
 			<ActionButtonGroup
 				buttons={[
 					{
 						id: 'edit',
 						action: 'edit',
 						placement: 'primary',
-						label: m.common_edit(),
+						label: sourceAction.data.label,
 						onclick: () => {
-							if (editHref) void goto(resourceDetailHref(editHref));
+							if (sourceAction.data) void goto(resourceDetailHref(sourceAction.data.href));
 						}
 					}
 				]}

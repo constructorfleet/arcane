@@ -1,7 +1,9 @@
 import { resolve } from '$app/paths';
+import { queryOptions } from '@tanstack/svelte-query';
 
 import { SecretsIcon, ConfigsIcon, type IconType } from '#lib/icons/index.js';
 import { m } from '#lib/paraglide/messages.js';
+import { queryKeys } from '#lib/query/query-keys.js';
 import { swarmService } from '#lib/services/swarm-service.js';
 import type { SwarmStackSource } from '#lib/types/swarm.js';
 import type { SwarmKvKind, SwarmKvSummary } from '#lib/types/ui/swarm.js';
@@ -120,12 +122,21 @@ export function swarmKvWorkspaceHref(
 	return `${resolve(serviceSource ? '/(app)/swarm/services/source' : '/(app)/swarm/stacks/new')}?${query}`;
 }
 
-export async function swarmKvFileEditHref(
+export function swarmKvSourceActionQuery(kind: SwarmKvKind, item: SwarmKvSummary, environmentId: string) {
+	return queryOptions({
+		queryKey: [...queryKeys.swarm.kvSourceActions(environmentId), kind, item.id],
+		queryFn: () => swarmKvSourceAction(kind, item, environmentId),
+		enabled: hasPermission(swarmKvResources[kind].permissions.read, environmentId),
+		retry: false
+	});
+}
+
+async function swarmKvSourceAction(
 	kind: SwarmKvKind,
 	item: SwarmKvSummary,
 	environmentId: string
-): Promise<string | undefined> {
-	if (!hasPermission('swarm-stacks:read', environmentId)) return;
+): Promise<{ href: string; label: string } | null> {
+	if (!hasPermission('swarm-stacks:read', environmentId)) return null;
 	const serviceOwner = item.spec.Labels?.['app.getarcane.swarm.service-source'];
 	let stack = item.spec.Labels?.['com.docker.stack.namespace'] ?? serviceOwner;
 	let standaloneService: string | undefined;
@@ -133,41 +144,52 @@ export async function swarmKvFileEditHref(
 		const result = await tryCatch(
 			swarmService.getServices({ pagination: { page: 1, limit: 100 }, filters: { secretId: item.id } }, environmentId)
 		);
-		if (result.error !== null || result.data.pagination.totalItems > result.data.data.length) return;
+		if (result.error !== null || result.data.pagination.totalItems > result.data.data.length) return null;
 		const consumers = result.data.data.filter((service) => service.secrets?.some((secret) => secret.id === item.id));
 		const owners = new Set(
 			consumers.map((service) => (service.stackName ? `stack:${service.stackName}` : `service:${service.id}`))
 		);
-		if (owners.size !== 1) return;
+		if (owners.size !== 1) return null;
 		const first = consumers[0];
-		if (!first) return;
+		if (!first) return null;
 		stack = first.stackName || first.name;
 		standaloneService = first.stackName ? undefined : first.id;
 	}
-	if (!stack) return;
+	if (!stack) return null;
 
 	const independent = !!(serviceOwner || standaloneService);
 	const source = await tryCatch(swarmService.getStackSource(stack, environmentId, independent || undefined));
-	if (source.error === null) {
-		if (!hasPermission('swarm-stacks:update', environmentId)) return;
-		const file = swarmKvSourceFile(source.data, kind, item);
-		if (file) return swarmKvWorkspaceHref(stack, environmentId, file.relativePath, kind, item.spec.Name, independent);
-		if (kind !== 'secrets' || !stageStackSecretReplacement(source.data, item.spec.Name)) return;
-	} else if (
-		kind !== 'secrets' ||
-		!hasPermission('swarm-stacks:create', environmentId) ||
-		extractApiErrorStatus(source.error) !== 404
-	) {
-		return;
+	const path = resolve(independent ? '/(app)/swarm/services/source' : '/(app)/swarm/stacks/new');
+	const query = new URLSearchParams({ env: environmentId });
+	if (source.error !== null) {
+		if (
+			extractApiErrorStatus(source.error) !== 404 ||
+			!hasPermission('swarm-stacks:create', environmentId) ||
+			(independent &&
+				(!standaloneService ||
+					!hasPermission('swarm-services:create', environmentId) ||
+					!hasPermission('swarm-services:update', environmentId)))
+		)
+			return null;
+		query.set('adoptStack', stack);
+		if (standaloneService) query.set('fromService', standaloneService);
+		return { href: `${path}?${query}`, label: independent ? m.onboard_service() : m.onboard_stack() };
 	}
-
-	const query = new URLSearchParams({
-		env: environmentId,
-		[source.error === null ? 'fromStack' : 'adoptStack']: stack,
-		replaceSecret: item.spec.Name,
-		titleKind: kind,
-		title: item.spec.Name
-	});
-	if (standaloneService && source.error !== null) query.set('fromService', standaloneService);
-	return `${resolve(independent ? '/(app)/swarm/services/source' : '/(app)/swarm/stacks/new')}?${query}`;
+	if (
+		!hasPermission('swarm-stacks:update', environmentId) ||
+		!hasPermission(swarmKvResources[kind].permissions.update, environmentId)
+	)
+		return null;
+	const file = swarmKvSourceFile(source.data, kind, item);
+	if (file)
+		return {
+			href: swarmKvWorkspaceHref(stack, environmentId, file.relativePath, kind, item.spec.Name, independent),
+			label: m.common_edit()
+		};
+	if (kind !== 'secrets' || !stageStackSecretReplacement(source.data, item.spec.Name)) return null;
+	query.set('fromStack', stack);
+	query.set('replaceSecret', item.spec.Name);
+	query.set('titleKind', kind);
+	query.set('title', item.spec.Name);
+	return { href: `${path}?${query}`, label: m.common_edit() };
 }

@@ -11,8 +11,7 @@
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
 	import SwarmTaskContainer from '#lib/components/swarm/swarm-task-container.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
-	import { ConnectionIcon, EditIcon, StacksIcon, ServicesIcon } from '#lib/icons/index.js';
+	import { ConnectionIcon, StacksIcon, ServicesIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { SwarmTaskSummary } from '#lib/types/swarm.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
@@ -23,6 +22,8 @@
 	import { formatRelativeTime } from '#lib/utils/formatting.js';
 	import { resourceTableHref } from '#lib/utils/resource-navigation.js';
 	import { getSwarmTaskStateVariant } from '#lib/utils/swarm-tasks.js';
+
+	import ServiceSourceMenuItems from '../../services/components/service-source-menu-items.svelte';
 
 	let {
 		tasks,
@@ -239,10 +240,9 @@
 			menu
 		/>{/snippet}
 	{@const canReadService = hasPermission('swarm-services:read', item.environmentId)}
-	{@const canUpdateService = hasPermission('swarm-services:update', item.environmentId)}
 	{@const canReadStack = !!item.stackName && hasPermission('swarm-stacks:read', item.environmentId)}
 	{@const canReadContainer = !!item.containerId && !!item.nodeId && hasPermission('swarm-nodes:read', item.environmentId)}
-	{#if (item.serviceId && (canReadService || (item.desiredState === 'running' && canUpdateService))) || canReadStack || canReadContainer}
+	{#if (item.serviceId && canReadService) || canReadStack || canReadContainer}
 		{@const href = item.serviceId
 			? resourceTableHref(
 					environmentHref(
@@ -291,13 +291,13 @@
 					]}
 				/>
 			{/if}
-			{#if item.serviceId && canReadService}
-				{#if canUpdateService}
-					<DropdownMenu.Item onclick={() => goto(href, { state: { swarmServiceAction: 'edit' } })}>
-						<EditIcon class="size-4" />
-						{m.swarm_edit_service()}
-					</DropdownMenu.Item>
-				{/if}
+			{#if item.serviceId && item.serviceName && canReadService}
+				<ServiceSourceMenuItems
+					service={{ id: item.serviceId, name: item.serviceName, stackName: item.stackName }}
+					environmentId={item.environmentId}
+					fromTask
+					onOpen={(url) => goto(resourceTableHref(url, requestOptions.pagination?.page))}
+				/>
 			{/if}
 		</RowActionsMenu>
 	{/if}
