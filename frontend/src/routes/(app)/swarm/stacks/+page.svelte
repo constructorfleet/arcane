@@ -22,7 +22,7 @@
 	let { data } = $props();
 
 	const pageState = new ResourceListPageState<SearchPaginationSortRequest>(untrack(() => data.requestOptions));
-	const swarmQuery = createQuery(() => swarmEnvironmentsQueryOptions('swarm-stacks:list'));
+	const swarmQuery = createQuery(() => swarmEnvironmentsQueryOptions('swarm-stacks:list', { environmentId: data.environmentId }));
 	const swarm = $derived(swarmQuery.data ?? data.swarm);
 
 	const stacksScope = $derived(swarmStacksScope(swarm));

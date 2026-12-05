@@ -1,3 +1,14 @@
+# 3.0.1-cf.122
+
+- Give Git repositories explicit Import source, Managed storage, and Backup destination uses. Scope repository actions to those uses and remove retired Git sync actions.
+- Discover Compose files from a reviewed Git revision and import stacks, standalone services, or Compose workloads into managed storage without deploying them.
+- Show saved standalone services as Not deployed in the Services table, with Deploy saved source available from the row menu.
+- Inventory managed bundles by storage type and scope. Open saved files in the existing read-only editor.
+- Share backup creation, scheduling, storage targets, and history search across System, Volumes, and Resources. Back up managed stacks and standalone services to Git with the saved Compose, backing files, and SOPS ciphertext.
+- Browse backup files in the shared full-page browser with expandable folders. Resource backup history opens the selected Git revision.
+- QA covered repository-backed storage and imports, System and Volume backup runs, managed workload backup contents, and browsing an exact Git revision. System snapshot QA used a local SQLite instance with a Docker-visible data mount. Control-plane snapshot execution remains unsupported.
+- Refs #304 and #312.
+
 # 3.0.1-cf.121
 
 - Consolidate stack review in Compose, move Git import to Create stack, and keep timed deployment settings on managed stacks’ Overview.

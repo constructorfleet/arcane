@@ -5,11 +5,12 @@
 	import FormInput from '#lib/components/form/form-input.svelte';
 	import SwitchWithLabel from '#lib/components/form/labeled-switch.svelte';
 	import SheetFooterActions from '#lib/components/sheets/sheet-footer-actions.svelte';
+	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import * as ResponsiveDialog from '#lib/components/ui/responsive-dialog/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { GitRepository } from '#lib/types/gitops.js';
+	import type { GitRepository, GitRepositoryUse } from '#lib/types/gitops.js';
 	import type { GitRepositoryCreate, GitRepositoryUpdate } from '#lib/types/ui/gitops.js';
 	import { changedFields } from '#lib/utils/payload.js';
 	import { createForm, preventDefault } from '#lib/utils/settings.svelte.js';
@@ -35,6 +36,17 @@
 	}: GitRepositoryFormProps = $props();
 
 	type GitProvider = '' | 'github' | 'gitlab' | 'gitea' | 'bitbucket';
+
+	const useOptions: { id: GitRepositoryUse; label: () => string }[] = [
+		{ id: 'import', label: m.git_import_source },
+		{ id: 'storage', label: m.managed_storage },
+		{ id: 'backup', label: m.git_backup_destination }
+	];
+	let uses = $state<GitRepositoryUse[]>(untrack(() => repositoryToEdit?.uses ?? []));
+
+	function setUse(use: GitRepositoryUse, checked: boolean | 'indeterminate') {
+		uses = checked === true ? [...uses, use] : uses.filter((item) => item !== use);
+	}
 
 	const providerLabels: Record<GitProvider, string> = {
 		'': m.detect_from_url(),
@@ -156,6 +168,8 @@
 		const payload: GitRepositoryCreate | GitRepositoryUpdate = isEditMode
 			? changedFields(repositoryFields(formData, formData.authType, formData.sshHostKeyVerification), fields)
 			: fields;
+
+		if (!isEditMode || uses.join(',') !== (repositoryToEdit?.uses ?? []).join(',')) payload.uses = uses;
 
 		if (hasToken && clearToken) payload.token = '';
 		else if ((selectedAuthType.value === 'http' || hasToken) && data.token) payload.token = data.token;
@@ -369,6 +383,16 @@
 			placeholder={m.common_description_placeholder()}
 			bind:input={inputs.description}
 		/>
+
+		<fieldset class="space-y-2">
+			<legend class="text-sm font-medium">{m.repository_use()}</legend>
+			{#each useOptions as { id, label } (id)}
+				<div class="flex min-h-11 items-center gap-3">
+					<Checkbox id={`repository-use-${id}`} checked={uses.includes(id)} onCheckedChange={(checked) => setUse(id, checked)} />
+					<Label for={`repository-use-${id}`}>{label()}</Label>
+				</div>
+			{/each}
+		</fieldset>
 
 		<SwitchWithLabel
 			id="isEnabledSwitch"

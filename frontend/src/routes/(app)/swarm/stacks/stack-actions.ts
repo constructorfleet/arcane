@@ -25,10 +25,10 @@ export async function bringUpStack({
 	setLoading(true);
 	await handleApiResultWithCallbacks({
 		result: await tryCatch(swarmService.upStack(name, environmentId, serviceSource)),
-		message: m.failed_to_bring_up_stack({ name }),
+		message: serviceSource ? m.failed_to_deploy_saved_service({ name }) : m.failed_to_bring_up_stack({ name }),
 		setLoadingState: setLoading,
 		onSuccess: async () => {
-			toast.success(m.stack_brought_up({ name }));
+			toast.success(serviceSource ? m.saved_service_deployed({ name }) : m.stack_brought_up({ name }));
 			await onSuccess();
 		}
 	});

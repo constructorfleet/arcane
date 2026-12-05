@@ -93,7 +93,15 @@
 	const backupState = $derived<GitOpsBackupState>(sync?.backupState ?? 'never');
 	const needsAttention = $derived(backupState === 'needs_attention');
 	const showError = $derived(!!sync?.lastSyncError && (backupState === 'failed' || needsAttention));
-	const createHref = $derived(environmentHref(`/gitops?action=create&mode=backup&projectId=${projectId}`, environmentId));
+	const createHref = $derived(
+		environmentHref(`/system/backups?source=resources&action=create&projectId=${encodeURIComponent(projectId)}`, environmentId)
+	);
+	const scheduleHref = $derived(
+		environmentHref(
+			`/system/backups?source=resources&action=create&intent=schedule&projectId=${encodeURIComponent(projectId)}`,
+			environmentId
+		)
+	);
 	const destination = $derived.by(() => {
 		if (!sync) return '';
 		const repository = sync.repository?.name ?? sync.repositoryId;
@@ -177,7 +185,7 @@
 				</Empty.Media>
 				<Empty.Title>{m.not_backed_up_to_git()}</Empty.Title>
 				<Empty.Description>
-					{m.back_up_to_git_description()}
+					{m.git_backups_description()}
 				</Empty.Description>
 			</Empty.Header>
 			{#if canCreate}
@@ -187,8 +195,9 @@
 						tone="outline-primary"
 						href={createHref}
 						icon={UploadIcon}
-						customLabel={m.back_up_to_git()}
+						customLabel={m.backup_create_now()}
 					/>
+					<ArcaneButton action="create" href={scheduleHref} customLabel={m.system_backups_add_schedule()} />
 				</Empty.Content>
 			{/if}
 		</Empty.Root>
@@ -216,7 +225,7 @@
 						action="base"
 						tone="outline-primary"
 						icon={UploadIcon}
-						customLabel={m.back_up_now()}
+						customLabel={m.backup_run_now()}
 						loading={backingUp}
 						disabled={backingUp || disconnecting}
 						onclick={backUpNow}
@@ -233,10 +242,14 @@
 						{#if canEdit}
 							<DropdownMenu.Item
 								onclick={() =>
-									goto(resolve(`/(app)/gitops?action=edit&syncId=${sync.id}&env=${encodeURIComponent(environmentId)}`))}
+									goto(
+										resolve(
+											`/(app)/system/backups?source=resources&action=edit&syncId=${sync.id}&env=${encodeURIComponent(environmentId)}`
+										)
+									)}
 							>
 								<SettingsIcon class="size-4" />
-								{m.settings()}
+								{m.system_backups_configure()}
 							</DropdownMenu.Item>
 						{/if}
 

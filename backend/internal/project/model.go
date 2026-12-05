@@ -100,7 +100,7 @@ type (
 		RedeployAfterSync   bool                 `json:"redeployAfterSync" gorm:"column:redeploy_after_sync;default:false"`
 		PendingRedeploy     bool                 `json:"-" gorm:"column:pending_redeploy;not null;default:false"`
 
-		BackupOnSave   bool `json:"backupOnSave" gorm:"column:backup_on_save;default:true"`
+		BackupOnSave   bool `json:"backupOnSave" gorm:"column:backup_on_save"`
 		BackupPending  bool `json:"backupPending" gorm:"column:backup_pending;default:false"`
 		BackupConflict bool `json:"backupConflict" gorm:"column:backup_conflict;default:false"`
 	}

@@ -17,9 +17,9 @@
 	type GitOpsSyncDialogProps = {
 		open: boolean;
 		syncToEdit: GitOpsSync | null;
+		intent: 'backup' | 'schedule';
 		environmentId: string;
 		targetType?: string;
-		mode?: GitOpsSyncMode;
 		projectId?: string;
 		onSubmit: (detail: { sync: GitOpsSyncCreate | GitOpsSyncUpdate; isEditMode: boolean }) => void;
 		isLoading: boolean;
@@ -28,17 +28,16 @@
 	let {
 		open = $bindable(false),
 		syncToEdit,
+		intent,
 		environmentId = $bindable(),
 		targetType,
-		mode,
 		projectId,
 		onSubmit,
 		isLoading
 	}: GitOpsSyncDialogProps = $props();
 
 	const isEditMode = $derived(!!syncToEdit);
-	let selectedMode = $state<GitOpsSyncMode>(untrack(() => syncToEdit?.mode ?? mode ?? 'deploy'));
-	const isBackupMode = $derived(selectedMode === 'backup');
+	let selectedMode = $state<GitOpsSyncMode>(untrack(() => syncToEdit?.mode ?? 'backup'));
 
 	const settingsQuery = createQuery(() => {
 		const requestEnvironmentId = environmentId;
@@ -52,8 +51,12 @@
 
 <ResponsiveDialog
 	bind:open
-	title={isEditMode ? m.git_sync_edit_title() : m.git_sync_add_title()}
-	description={isEditMode ? m.common_edit_description() : m.git_sync_add_description()}
+	title={isEditMode
+		? m.system_backups_configure()
+		: intent === 'schedule'
+			? m.system_backups_add_schedule()
+			: m.backup_create_now()}
+	description={m.git_backups_description()}
 	contentClass="sm:max-w-3xl"
 >
 	{#if settingsQuery.data}
@@ -61,6 +64,7 @@
 			<GitOpsSyncForm
 				{open}
 				{syncToEdit}
+				{intent}
 				bind:environmentId
 				bind:mode={selectedMode}
 				{targetType}
@@ -82,15 +86,7 @@
 					{#if isLoading}
 						<Spinner class="mr-2 size-4" />
 					{/if}
-					{#if isEditMode && isBackupMode}
-						{m.common_save()}
-					{:else if isEditMode}
-						{m.common_save_changes()}
-					{:else if isBackupMode}
-						{m.save_and_back_up()}
-					{:else}
-						{m.common_add_button({ resource: m.resource_sync_cap() })}
-					{/if}
+					{isEditMode || intent === 'schedule' ? m.common_save() : m.backup_create_now()}
 				</Button>
 			{/snippet}
 		</GitopsDialogFooter>

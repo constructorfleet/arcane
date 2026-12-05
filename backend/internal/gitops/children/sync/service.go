@@ -156,8 +156,26 @@ func (s *Service) Run(ctx context.Context, sourceTimeout time.Duration, sync *pr
 	return s.deliver(ctx, stageCtx, sync, actor, result, source, syncFiles)
 }
 
+func verifyDiscoveryRevision(repoPath, revision string) error {
+	if revision == "" {
+		return nil
+	}
+	checkout, err := git.PlainOpen(repoPath)
+	if err != nil {
+		return err
+	}
+	head, err := checkout.Head()
+	if err != nil {
+		return err
+	}
+	if head.Hash().String() != revision {
+		return common.Classify(common.ErrBadRequest, errors.New("the branch changed since Compose discovery; scan it again"))
+	}
+	return nil
+}
+
 // ImportStackSource saves a bundle from one Git checkout without registering a sync or applying Docker changes.
-func (s *Service) ImportStackSource(ctx context.Context, sync *projectpkg.GitOpsSync, serviceSource bool) (*types.SwarmStackSource, error) {
+func (s *Service) ImportStackSource(ctx context.Context, sync *projectpkg.GitOpsSync, serviceSource bool, revision string) (*types.SwarmStackSource, error) {
 	composePath := swarmCDComposePath(sync)
 	if !filepath.IsLocal(sync.ComposePath) || filepath.ToSlash(filepath.Clean(sync.ComposePath)) != sync.ComposePath ||
 		(!strings.HasSuffix(sync.ComposePath, ".yml") && !strings.HasSuffix(sync.ComposePath, ".yaml")) {
@@ -172,6 +190,10 @@ func (s *Service) ImportStackSource(ctx context.Context, sync *projectpkg.GitOps
 		return nil, fmt.Errorf("clone stack source: %w", err)
 	}
 	defer s.repoService.Discard(context.WithoutCancel(ctx), repoPath)
+	if revisionErr := verifyDiscoveryRevision(repoPath, revision); revisionErr != nil {
+		return nil, revisionErr
+	}
+
 	if composePath == "" {
 		maxFiles, maxBytes, _ := s.limits(ctx, sync)
 		source, readErr := readFlatStackBundle(ctx, acfs.Root{Path: repoPath}, sync.ComposePath, maxFiles, maxBytes)

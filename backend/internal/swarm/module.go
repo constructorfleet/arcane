@@ -53,7 +53,7 @@ func (m *Module) RegisterRoutes(api huma.API) {
 
 	h := NewHandler(m.service, m.event)
 	RegisterSwarm(api, h)
-	services.RegisterRoutes(api, services.NewHandler(service.services, h.auditSwarmMutation, mapSwarmServiceError))
+	services.RegisterRoutes(api, services.NewHandler(service.services, service.stacks.ListIndependentSourceSummaries, h.auditSwarmMutation, mapSwarmServiceError))
 	nodes.RegisterRoutes(api, nodes.NewHandler(nodes.HandlerParams{
 		Service:            service.nodes,
 		Audit:              h.auditSwarmMutation,

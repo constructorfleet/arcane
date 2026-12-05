@@ -129,19 +129,11 @@ export const navigationItems: NavigationSections = {
 			]
 		},
 		{
-			title: m.git_syncs_title(),
-			url: resolve('/(app)/gitops'),
+			title: m.git_repositories_title(),
+			url: resolve('/(app)/gitops/repositories'),
 			icon: GitBranchIcon,
 			shortcut: ['mod', 'g'],
-			accessSurfaceId: 'route.gitops',
-			items: [
-				{
-					title: m.git_repositories_title(),
-					url: resolve('/(app)/gitops/repositories'),
-					icon: GitBranchIcon,
-					accessSurfaceId: 'route.gitops.repositories'
-				}
-			]
+			accessSurfaceId: 'route.gitops.repositories'
 		}
 	],
 	resourceItems: [
@@ -320,6 +312,12 @@ export const navigationItems: NavigationSections = {
 					icon: NotificationsIcon,
 					shortcut: ['mod', 'shift', '4'],
 					accessSurfaceId: 'settings.category.notifications'
+				},
+				{
+					title: m.managed_storage(),
+					url: resolve('/(app)/system/managed-storage'),
+					icon: FileTextIcon,
+					accessSurfaceId: 'route.system.managed-storage'
 				},
 				{
 					title: m.system_backups_title(),

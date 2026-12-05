@@ -68,7 +68,9 @@
 		withoutPagination = false,
 		restoreAllPageSize = true,
 		selectionDisabled = false,
+		selectAll = true,
 		loading = false,
+		compactEmpty = false,
 		unstyled = false,
 		onRetry,
 		refreshError,
@@ -108,7 +110,9 @@
 		withoutPagination?: boolean;
 		restoreAllPageSize?: boolean;
 		selectionDisabled?: boolean;
+		selectAll?: boolean;
 		loading?: boolean;
+		compactEmpty?: boolean;
 		unstyled?: boolean;
 		onRetry?: () => Promise<unknown>;
 		refreshError?: unknown;
@@ -425,6 +429,7 @@
 			cols.push({
 				id: 'select',
 				header: ({ table }) => {
+					if (!selectAll) return undefined;
 					const pageIds = table.getRowModel().rows.map((r) => r.id);
 					const selectedSet = new Set(selectedIds ?? []);
 					const total = pageIds.length;
@@ -963,6 +968,7 @@
 					scrollElement={desktopScrollEl}
 					{loading}
 					{wrapText}
+					{compactEmpty}
 					empty={EmptySnippet}
 				/>
 			</div>

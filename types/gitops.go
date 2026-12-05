@@ -10,6 +10,7 @@ type (
 		Branch        string `json:"branch" minLength:"1" maxLength:"255"`
 		ComposePath   string `json:"composePath" minLength:"1" maxLength:"512"`
 		StackName     string `json:"stackName" minLength:"1" maxLength:"128"`
+		Revision      string `json:"revision,omitempty" pattern:"^[a-f0-9]{40}$"`
 		ServiceSource bool   `json:"serviceSource,omitempty"`
 	}
 
@@ -18,6 +19,7 @@ type (
 		Branch       string `json:"branch" minLength:"1" maxLength:"255"`
 		ComposePath  string `json:"composePath" minLength:"1" maxLength:"512"`
 		ProjectName  string `json:"projectName" minLength:"1" maxLength:"128"`
+		Revision     string `json:"revision,omitempty" pattern:"^[a-f0-9]{40}$"`
 	}
 
 	GitComposeSourceImportResponse struct {
@@ -39,14 +41,15 @@ type (
 		CommitAuthorName       string    `json:"commitAuthorName,omitempty" unorm:"nfc" trim:"true" doc:"Author name on commits HiveMind pushes; defaults to HiveMind"`
 		CommitAuthorEmail      string    `json:"commitAuthorEmail,omitempty" trim:"true" doc:"Author email on commits HiveMind pushes; defaults to arcane@localhost"`
 
-		Token                string `json:"token,omitempty" writeOnly:"true" copier:"-" doc:"Password or access token for http authentication; stored encrypted, empty on update removes it"`
-		SSHKey               string `json:"sshKey,omitempty" writeOnly:"true" copier:"-" doc:"Private key for ssh authentication; stored encrypted, empty on update removes it"`
-		SigningKey           string `json:"signingKey,omitempty" writeOnly:"true" copier:"-" doc:"Armored OpenPGP private key that signs the commits HiveMind pushes; empty on update removes it"`
-		SigningKeyPassphrase string `json:"signingKeyPassphrase,omitempty" writeOnly:"true" copier:"-" doc:"Needed only when the signing key is passphrase-protected"`
-		HasToken             bool   `json:"hasToken" readOnly:"true"`
-		HasSshKey            bool   `json:"hasSshKey" readOnly:"true"`
-		HasSigningKey        bool   `json:"hasSigningKey" readOnly:"true"`
-		Enabled              bool   `json:"enabled" required:"false" doc:"Defaults to true"`
+		Token                string   `json:"token,omitempty" writeOnly:"true" copier:"-" doc:"Password or access token for http authentication; stored encrypted, empty on update removes it"`
+		SSHKey               string   `json:"sshKey,omitempty" writeOnly:"true" copier:"-" doc:"Private key for ssh authentication; stored encrypted, empty on update removes it"`
+		SigningKey           string   `json:"signingKey,omitempty" writeOnly:"true" copier:"-" doc:"Armored OpenPGP private key that signs the commits HiveMind pushes; empty on update removes it"`
+		SigningKeyPassphrase string   `json:"signingKeyPassphrase,omitempty" writeOnly:"true" copier:"-" doc:"Needed only when the signing key is passphrase-protected"`
+		Uses                 []string `json:"uses" required:"false" doc:"Declared uses: import, storage, backup"`
+		HasToken             bool     `json:"hasToken" readOnly:"true"`
+		HasSshKey            bool     `json:"hasSshKey" readOnly:"true"`
+		HasSigningKey        bool     `json:"hasSigningKey" readOnly:"true"`
+		Enabled              bool     `json:"enabled" required:"false" doc:"Defaults to true"`
 	}
 
 	GitOpsSync struct {
@@ -108,6 +111,7 @@ type (
 
 		RedeployAfterSync bool `json:"redeployAfterSync" required:"false" doc:"Redeploy the project after a sync that changed files even when it is stopped; a running project always is"`
 		BackupOnSave      bool `json:"backupOnSave" required:"false" doc:"Run the sync when project files are saved in HiveMind; defaults to true, backup and bidirectional syncs only"`
+		RunOnCreate       bool `json:"runOnCreate" required:"false" doc:"Run the first backup immediately; defaults to true and only applies when creating a backup"`
 		BackupPending     bool `json:"backupPending" readOnly:"true"`
 	}
 
@@ -152,8 +156,9 @@ type (
 	}
 
 	GitOpsBrowseResponse struct {
-		Path  string         `json:"path"`
-		Files []FileTreeNode `json:"files"`
+		Path     string         `json:"path"`
+		Revision string         `json:"revision,omitempty"`
+		Files    []FileTreeNode `json:"files"`
 	}
 
 	GitBranchInfo struct {
@@ -182,6 +187,7 @@ type (
 		CommitAuthorEmail      string    `json:"commitAuthorEmail,omitempty"`
 		SigningKey             string    `json:"signingKey,omitempty"`
 		SigningKeyPassphrase   string    `json:"signingKeyPassphrase,omitempty"`
+		Uses                   []string  `json:"uses"`
 		Enabled                bool      `json:"enabled"`
 	}
 

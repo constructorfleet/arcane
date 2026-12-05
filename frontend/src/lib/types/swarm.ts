@@ -248,6 +248,7 @@ export interface SwarmServiceSummary {
 	runningReplicas: number;
 	completedReplicas?: number | null;
 	statusObserved?: boolean;
+	savedOnly?: boolean;
 	runningImageVersions?: string[];
 	ports: SwarmServicePort[];
 	createdAt: string;

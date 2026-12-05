@@ -31,13 +31,15 @@
 		selectedPaths = $bindable([]),
 		selectAll = $bindable(false),
 		search = $bindable(''),
-		onRootLoad
+		onRootLoad,
+		readOnly = false
 	}: {
 		provider: BackupFileProvider;
 		selectedPaths?: string[];
 		selectAll?: boolean;
 		search?: string;
 		onRootLoad?: (state: BackupFileRootLoadState) => void;
+		readOnly?: boolean;
 	} = $props();
 
 	let pages = $state<Record<string, FolderPageState>>({});
@@ -253,10 +255,10 @@
 			isDirectory={row.entry.isDirectory}
 			expanded={expandedFolders.has(row.entry.path)}
 			showDisclosure={!searchActive}
-			selectable
+			selectable={!readOnly}
 			checked={entryCheckedInternal(row.entry)}
 			indeterminate={entryIndeterminateInternal(row.entry)}
-			disabled={selectAll || coveringAncestorInternal(row.entry.path) !== undefined}
+			disabled={readOnly || selectAll || coveringAncestorInternal(row.entry.path) !== undefined}
 			loading={row.entry.isDirectory && expandedFolders.has(row.entry.path) && folderLoadingInternal(row.entry.path)}
 			expandLabel={m.workspace_file_expand_folder({ name: row.entry.name })}
 			collapseLabel={m.workspace_file_collapse_folder({ name: row.entry.name })}
@@ -297,15 +299,15 @@
 <div class="space-y-3">
 	<div class="flex items-center justify-between gap-2">
 		<Input class="h-9" placeholder={m.volume_search_files()} bind:value={() => search, updateSearchInternal} />
-		<div class="flex items-center gap-2">
-			<ArcaneButton
-				action="base"
-				tone="ghost"
-				onclick={selectAllInternal}
-				customLabel={search.trim() ? m.backup_file_browser_select_all_matches() : m.common_select_all()}
-			/>
-			<ArcaneButton action="base" tone="ghost" onclick={clearSelectionInternal} customLabel={m.common_clear()} />
-		</div>
+		{#if !readOnly}<div class="flex items-center gap-2">
+				<ArcaneButton
+					action="base"
+					tone="ghost"
+					onclick={selectAllInternal}
+					customLabel={search.trim() ? m.backup_file_browser_select_all_matches() : m.common_select_all()}
+				/>
+				<ArcaneButton action="base" tone="ghost" onclick={clearSelectionInternal} customLabel={m.common_clear()} />
+			</div>{/if}
 	</div>
 
 	<div bind:this={scrollElement} class="h-64 overflow-auto rounded-md border p-1" data-backup-file-tree>

@@ -35,7 +35,6 @@
 		CalendarIcon,
 		ProjectsIcon,
 		GitBranchIcon,
-		RefreshIcon,
 		type IconType,
 		OverviewIcon,
 		ConfigurationIcon
@@ -47,7 +46,6 @@
 	import type { Paginated } from '#lib/types/base.js';
 	import type { Project, ProjectTagOption } from '#lib/types/project.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
-	import { hasPermission } from '#lib/utils/auth.js';
 	import { hasAnyLoadingState } from '#lib/utils/bulk-actions.js';
 	import { getStatusVariant, getThemedIconUrl } from '#lib/utils/docker.js';
 	import {
@@ -155,23 +153,16 @@
 	const canDownProject = $derived(hasShownPermission('projects:down'));
 	const canArchiveProject = $derived(hasShownPermission('projects:archive'));
 
-	const {
-		performProjectAction,
-		handleDestroyProject,
-		handleSyncFromGit,
-		handleBulkUp,
-		handleBulkDown,
-		handleBulkRedeploy,
-		handleBulkArchive
-	} = createProjectActions({
-		getRequestOptions: () => requestOptions,
-		refreshProjects,
-		setSelectedIds: (next) => {
-			selectedIds = next;
-		},
-		actionStatus,
-		isBulkLoading
-	});
+	const { performProjectAction, handleDestroyProject, handleBulkUp, handleBulkDown, handleBulkRedeploy, handleBulkArchive } =
+		createProjectActions({
+			getRequestOptions: () => requestOptions,
+			refreshProjects,
+			setSelectedIds: (next) => {
+				selectedIds = next;
+			},
+			actionStatus,
+			isBulkLoading
+		});
 
 	const isAnyLoading = $derived(hasAnyLoadingState(actionStatus, isBulkLoading));
 	const isBulkActionRunning = $derived(Object.values(isBulkLoading).some(Boolean));
@@ -348,13 +339,7 @@
 	<div class="flex items-center gap-2">
 		{#if item.gitOpsManagedBy || item.gitRepositoryURL}
 			<GitBranchIcon class="size-4" />
-			<ResourceNameLink
-				hitArea="cell"
-				class="font-medium hover:underline"
-				href={resolve(`/(app)/gitops?env=${encodeURIComponent(item.environmentId)}`)}
-			>
-				{m.git()}
-			</ResourceNameLink>
+			<span>{m.git()}</span>
 			{#if item.lastSyncCommit}<span class="font-mono text-xs text-muted-foreground" title={item.lastSyncCommit}
 					>{item.lastSyncCommit.slice(0, 7)}</span
 				>{/if}
@@ -524,21 +509,11 @@
 				{ value: 'compose', label: m.common_configuration(), icon: ConfigurationIcon },
 				{
 					value: 'backup',
-					label: item.gitOpsSyncMode === 'bidirectional' ? m.git_sync() : m.git_backup(),
-					visible: !item.gitOpsManagedBy || item.gitOpsSyncMode === 'bidirectional'
+					label: m.git_backup(),
+					visible: !item.gitOpsManagedBy
 				}
 			]}
 		/>
-
-		{#if item.gitOpsManagedBy && hasPermission('projects:update', envId)}
-			<ActionMenuItem
-				onclick={() => handleSyncFromGit(item.id, item.gitOpsManagedBy!, envId)}
-				disabled={isBulkActionRunning || !!status}
-				icon={RefreshIcon}
-				label={m.git_sync_from_git()}
-				loading={status === 'syncing'}
-			/>
-		{/if}
 
 		<DropdownMenu.Separator />
 

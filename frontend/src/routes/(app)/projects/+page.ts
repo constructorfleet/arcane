@@ -3,7 +3,7 @@ import { queryKeys } from '#lib/query/query-keys.js';
 import { environmentStore } from '#lib/stores/environment.store.svelte.js';
 import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 import { throwPageLoadError } from '#lib/utils/api.js';
-import { readableEnvironments } from '#lib/utils/environments.js';
+import { readableEnvironments, resolveLinkedListAgent } from '#lib/utils/environments.js';
 import { resolveInitialTableRequest } from '#lib/utils/tables.js';
 import { tryCatch } from '#lib/utils/try-catch.js';
 
@@ -12,8 +12,9 @@ import { fetchProjectTags } from './projects-table.helpers';
 
 export const load: PageLoad = async ({ parent, url }) => {
 	const [{ queryClient }] = await Promise.all([parent(), environmentStore.ready]);
-	const environments = readableEnvironments('projects:list');
-	const scope = environmentStore.shownKey;
+	const environmentId = resolveLinkedListAgent(url, 'projects:list');
+	const environments = readableEnvironments('projects:list', environmentId);
+	const scope = environmentId ?? environmentStore.shownKey;
 	const showArchived = url.searchParams.get('archived') === 'true';
 
 	const projectRequestOptions = resolveInitialTableRequest('arcane-project-table', {
@@ -50,5 +51,5 @@ export const load: PageLoad = async ({ parent, url }) => {
 	}
 	const [projects, projectStatusCounts, projectTags] = operationResult.data;
 
-	return { scope, projects, projectRequestOptions, projectStatusCounts, projectTags, showArchived };
+	return { scope, environmentId, projects, projectRequestOptions, projectStatusCounts, projectTags, showArchived };
 };

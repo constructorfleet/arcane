@@ -12,7 +12,7 @@ import (
 	"getarcane.dev/types/v3"
 )
 
-func (s *Service) ImportComposeSource(ctx context.Context, target *projectpkg.GitOpsSync, actor types.Actor) (*types.GitComposeSourceImportResponse, error) {
+func (s *Service) ImportComposeSource(ctx context.Context, target *projectpkg.GitOpsSync, actor types.Actor, revision string) (*types.GitComposeSourceImportResponse, error) {
 	if !filepath.IsLocal(target.ComposePath) || filepath.ToSlash(filepath.Clean(target.ComposePath)) != target.ComposePath {
 		return nil, common.Classify(common.ErrBadRequest, errors.New("select a repository-relative Compose file"))
 	}
@@ -33,6 +33,9 @@ func (s *Service) ImportComposeSource(ctx context.Context, target *projectpkg.Gi
 		return nil, fmt.Errorf("clone Compose source: %w", err)
 	}
 	defer s.repoService.Discard(context.WithoutCancel(ctx), repoPath)
+	if revisionErr := verifyDiscoveryRevision(repoPath, revision); revisionErr != nil {
+		return nil, revisionErr
+	}
 
 	files, err := s.walkAndParseSyncDirectory(ctx, target, repoPath)
 	if err != nil {

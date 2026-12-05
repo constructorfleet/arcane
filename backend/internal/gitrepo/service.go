@@ -3,10 +3,13 @@ package gitrepo
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
+	gogit "github.com/go-git/go-git/v5"
 	"github.com/samber/mo"
 	"gorm.io/gorm"
 
@@ -126,6 +129,22 @@ func (s *GitRepositoryService) FindEnabledRepositoryByURL(ctx context.Context, r
 	return nil, nil
 }
 
+func normalizeRepositoryUses(uses []string) ([]string, error) {
+	normalized := make([]string, 0, len(uses))
+	for _, use := range uses {
+		switch use {
+		case "import", "storage", "backup":
+			if !slices.Contains(normalized, use) {
+				normalized = append(normalized, use)
+			}
+		default:
+			return nil, common.Classify(common.ErrValidation, &types.FieldError{Field: "uses", Err: errors.New("invalid repository use")})
+		}
+	}
+	slices.Sort(normalized)
+	return normalized, nil
+}
+
 func (s *GitRepositoryService) CreateRepository(ctx context.Context, req types.GitRepository, submitted map[string]bool, actor types.Actor) (*GitRepository, error) {
 	if err := normalization.Normalize(&req); err != nil {
 		return nil, err
@@ -138,7 +157,12 @@ func (s *GitRepositoryService) CreateRepository(ctx context.Context, req types.G
 	case req.AuthType == "":
 		return nil, common.Classify(common.ErrValidation, &types.FieldError{Field: "authType", Err: errors.New("authentication type is required")})
 	}
+	uses, usesErr := normalizeRepositoryUses(req.Uses)
+	if usesErr != nil {
+		return nil, usesErr
+	}
 	repository := GitRepository{
+		Uses:                   uses,
 		Name:                   req.Name,
 		URL:                    req.URL,
 		Provider:               req.Provider,
@@ -222,6 +246,17 @@ func (s *GitRepositoryService) UpdateRepository(ctx context.Context, id string, 
 	}
 
 	updates := make(map[string]any)
+	if change.Submitted["uses"] {
+		uses, useErr := normalizeRepositoryUses(change.Request.Uses)
+		if useErr != nil {
+			return nil, useErr
+		}
+		encoded, encodeErr := json.Marshal(uses)
+		if encodeErr != nil {
+			return nil, encodeErr
+		}
+		updates["uses"] = string(encoded)
+	}
 	for field, update := range map[string]struct {
 		value  any
 		column string
@@ -503,7 +538,7 @@ func (s *GitRepositoryService) ListBranches(ctx context.Context, id string) ([]t
 	return result, nil
 }
 
-func (s *GitRepositoryService) BrowseFiles(ctx context.Context, id, branch, path string) (*types.GitOpsBrowseResponse, error) {
+func (s *GitRepositoryService) BrowseFiles(ctx context.Context, id, branch, path string, composeOnly bool) (*types.GitOpsBrowseResponse, error) {
 	localSettings := s.settingsService.GetSettingsConfig()
 	ctx, cancel := context.WithTimeout(ctx, timeouts.GetDuration(localSettings.GitOperationTimeout.AsInt(), timeouts.DefaultGitOperation))
 	defer cancel()
@@ -524,14 +559,33 @@ func (s *GitRepositoryService) BrowseFiles(ctx context.Context, id, branch, path
 	}
 	defer s.Discard(ctx, repoPath)
 
-	files, err := s.BrowseTree(ctx, repoPath, path)
+	var files []types.FileTreeNode
+	var revision string
+	if composeOnly {
+		if !repository.Enabled {
+			return nil, common.Classify(common.ErrBadRequest, errors.New("git repository is disabled"))
+		}
+		checkout, openErr := gogit.PlainOpen(repoPath)
+		if openErr != nil {
+			return nil, openErr
+		}
+		head, headErr := checkout.Head()
+		if headErr != nil {
+			return nil, headErr
+		}
+		revision = head.Hash().String()
+		files, err = discoverComposeFiles(ctx, repoPath)
+	} else {
+		files, err = s.BrowseTree(ctx, repoPath, path)
+	}
 	if err != nil {
 		return nil, err
 	}
 
 	return &types.GitOpsBrowseResponse{
-		Path:  path,
-		Files: files,
+		Path:     path,
+		Revision: revision,
+		Files:    files,
 	}, nil
 }
 
@@ -596,6 +650,10 @@ func (s *GitRepositoryService) updateExistingRepository(ctx context.Context, ite
 
 func (s *GitRepositoryService) checkRepositoryNeedsUpdate(item types.GitRepositorySync, existing *GitRepository) (bool, error) {
 	needsUpdate := update.ApplyChanged(&existing.Name, mo.Some(item.Name))
+	if item.Uses != nil && !slices.Equal(existing.Uses, item.Uses) {
+		existing.Uses = item.Uses
+		needsUpdate = true
+	}
 	needsUpdate = update.ApplyChanged(&existing.URL, mo.Some(item.URL)) || needsUpdate
 	needsUpdate = update.ApplyChanged(&existing.Provider, mo.Some(item.Provider)) || needsUpdate
 	needsUpdate = update.ApplyChanged(&existing.AuthType, mo.Some(item.AuthType)) || needsUpdate
@@ -659,6 +717,7 @@ func (s *GitRepositoryService) createNewRepository(ctx context.Context, item typ
 	sshHostKeyVerification := cmp.Or(item.SSHHostKeyVerification, "accept_new")
 
 	repo := GitRepository{
+		Uses:                   append([]string{}, item.Uses...),
 		Name:                   item.Name,
 		URL:                    item.URL,
 		Provider:               item.Provider,

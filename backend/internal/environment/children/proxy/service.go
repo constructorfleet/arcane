@@ -341,6 +341,7 @@ func (s *Service) SyncRepositoriesToEnvironment(ctx context.Context, envID strin
 				Name:                   repo.Name,
 				URL:                    repo.URL,
 				Provider:               repo.Provider,
+				Uses:                   repo.Uses,
 				AuthType:               repo.AuthType,
 				Username:               repo.Username,
 				Token:                  token,

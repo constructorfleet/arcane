@@ -1,17 +1,22 @@
 package stacks
 
 import (
+	"net/http/cgi"
+	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 	"time"
 
+	"filippo.io/age"
 	git "github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/object"
 	"github.com/stretchr/testify/require"
 
 	"getarcane.dev/arcane/v3/pkg/projects"
+	"getarcane.dev/types/v3"
 )
 
 func TestGitSourceStoreCommitsBackingFilesAndChecksPublishedRevision(t *testing.T) {
@@ -55,4 +60,88 @@ func TestGitSourceStoreCommitsBackingFilesAndChecksPublishedRevision(t *testing.
 	published, err := store.deployRevision()
 	require.NoError(t, err)
 	require.Equal(t, head.Hash().String(), published)
+}
+
+func TestManagedStoragePublishesStackAndServiceBundles(t *testing.T) {
+	ctx := t.Context()
+	seed := t.TempDir()
+	seedRepo, err := git.PlainInitWithOptions(seed, &git.PlainInitOptions{
+		InitOptions: git.InitOptions{DefaultBranch: plumbing.NewBranchReferenceName("main")},
+	})
+	require.NoError(t, err)
+	tree, err := seedRepo.Worktree()
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(filepath.Join(seed, "README.md"), []byte("fixture"), 0o600))
+	_, err = tree.Add("README.md")
+	require.NoError(t, err)
+	_, err = tree.Commit("Initialize", &git.CommitOptions{
+		Author: &object.Signature{Name: "Fixture", Email: "fixture@example.invalid", When: time.Now()},
+	})
+	require.NoError(t, err)
+	upstreamRoot := t.TempDir()
+	upstream := filepath.Join(upstreamRoot, "fixture.git")
+	initRemote := exec.CommandContext(ctx, "git", "clone", "--bare", seed, upstream)
+	output, err := initRemote.CombinedOutput()
+	require.NoError(t, err, "%s", output)
+	enablePush := exec.CommandContext(ctx, "git", "-C", upstream, "config", "http.receivepack", "true")
+	output, err = enablePush.CombinedOutput()
+	require.NoError(t, err, "%s", output)
+	gitBinary, err := exec.LookPath("git")
+	require.NoError(t, err)
+	server := httptest.NewServer(&cgi.Handler{
+		Path: gitBinary,
+		Args: []string{"http-backend"},
+		Env:  []string{"GIT_PROJECT_ROOT=" + upstreamRoot, "GIT_HTTP_EXPORT_ALL=1"},
+	})
+	t.Cleanup(server.Close)
+	remote, err := git.PlainOpen(upstream)
+	require.NoError(t, err)
+	checkout := t.TempDir()
+	_, err = git.PlainClone(checkout, false, &git.CloneOptions{URL: server.URL + "/fixture.git"})
+	require.NoError(t, err)
+
+	t.Setenv("ARCANE_SWARM_STACK_SOURCES_DIRECTORY", checkout)
+	identity, err := age.GenerateX25519Identity()
+	require.NoError(t, err)
+	t.Setenv("ARCANE_SWARM_SOPS_AGE_RECIPIENTS", identity.Recipient().String())
+	cfg, err := newSettingsServiceForSwarmTest(t, ctx, setupSwarmServiceTestDB(t))
+	require.NoError(t, err)
+	svc := NewService(ServiceParams{SettingsService: cfg})
+	const compose = "services:\n  app:\n    image: busybox:1.37\n"
+	const secret = "fixture private value"
+	source := types.SwarmStackSource{
+		ComposePath:    types.SwarmCDComposePath,
+		ComposeContent: compose,
+		Files: []types.SwarmSyncFile{
+			{RelativePath: "files/message.txt", Content: []byte("fixture config")},
+			{RelativePath: "secrets/token", Content: []byte(secret)},
+		},
+	}
+
+	_, err = svc.CreateStackSource(ctx, "0", "qa-stack", source)
+	require.NoError(t, err)
+	_, err = svc.CreateStackSource(IndependentServiceSource(ctx, true), "0", "qa-service", source)
+	require.NoError(t, err)
+
+	head, err := remote.Head()
+	require.NoError(t, err)
+	published, err := remote.CommitObject(head.Hash())
+	require.NoError(t, err)
+	for _, dir := range []string{"stacks/qa-stack/", "services/qa-service/"} {
+		for _, path := range []string{"compose/compose.yml", "files/message.txt", "secrets/token"} {
+			file, readErr := published.File(dir + path)
+			require.NoError(t, readErr)
+			body, readErr := file.Contents()
+			require.NoError(t, readErr)
+			switch path {
+			case "compose/compose.yml":
+				require.Equal(t, compose, body)
+			case "files/message.txt":
+				require.Equal(t, "fixture config", body)
+			default:
+				require.Contains(t, body, "ENC[")
+				require.NotContains(t, body, secret)
+			}
+		}
+	}
 }

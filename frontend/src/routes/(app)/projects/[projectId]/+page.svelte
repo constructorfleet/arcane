@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { afterNavigate } from '$app/navigation';
+	import { afterNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { createMutation, createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { mode } from 'mode-watcher';
@@ -46,7 +46,6 @@
 		GlobeIcon,
 		CodeIcon,
 		ArrowsUpDownIcon,
-		ExternalLinkIcon,
 		SearchIcon,
 		ResetIcon,
 		GitBranchIcon,
@@ -57,7 +56,6 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { projectWorkspaceFolderQuery } from '#lib/query/projects.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
-	import { gitOpsSyncService } from '#lib/services/gitops-sync-service.js';
 	import { projectService } from '#lib/services/project-service.js';
 	import { projectWorkspaceService } from '#lib/services/project-workspace-service.js';
 	import type { Project, ProjectIncludeFile, ProjectTagColor } from '#lib/types/project.js';
@@ -78,9 +76,9 @@
 	import { getStatusVariant, getThemedIconUrl } from '#lib/utils/docker.js';
 	import { environmentName, listScopes } from '#lib/utils/environments.js';
 	import { capitalizeFirstLetter, withOccurrenceKeys } from '#lib/utils/formatting.js';
-	import { gitOpsComposeEditUrl, gitOpsFileEditUrl, gitOpsProjectUrl } from '#lib/utils/gitops.js';
 	import { toGitRouteUrl, toSafeHref } from '#lib/utils/navigation.js';
 	import { changedFields } from '#lib/utils/payload.js';
+	import { previousResourcePath } from '#lib/utils/resource-parent.js';
 	import { createForm } from '#lib/utils/settings.svelte.js';
 	import { globalVariablesToMap } from '#lib/utils/template-load.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
@@ -131,7 +129,9 @@
 	});
 
 	const envId = $derived(data.envId);
-	const canUpdateProject = $derived(hasPermission('projects:update', envId));
+	const viewOnly = $derived(page.url.searchParams.get('viewOnly') === '1');
+	const storageFile = $derived(page.url.searchParams.get('workspaceFile'));
+	const canUpdateProject = $derived(!viewOnly && hasPermission('projects:update', envId));
 	const canArchiveProject = $derived(hasPermission('projects:archive', envId));
 	const canViewProjectLogs = $derived(hasPermission('projects:logs', envId));
 
@@ -188,27 +188,6 @@
 		enabled: () => !!projectId,
 		changes: () => projectWorkspaceChanges
 	});
-
-	const lifecycleSyncQuery = createQuery(() => {
-		const syncId = data.project?.gitOpsManagedBy;
-		return {
-			queryKey: queryKeys.gitOpsSyncs.detail(envId, syncId ?? 'none'),
-			queryFn: () => gitOpsSyncService.getSync(envId, syncId!),
-			enabled: !!syncId,
-			staleTime: 30_000
-		};
-	});
-
-	const lifecycleSync = $derived(lifecycleSyncQuery.data);
-	watch(
-		() => lifecycleSync?.preDeployScriptPath,
-		(scriptPath) => {
-			if (scriptPath) projectWorkspaceFolders.reveal([scriptPath]);
-		}
-	);
-	const hasLifecycleHook = $derived(
-		!!(lifecycleSync?.preDeployScriptPath && lifecycleSync.preDeployScriptPath.trim().length > 0)
-	);
 
 	const formSchema = z.object({
 		name: z.string().min(1, m.compose_project_name_required()),
@@ -329,9 +308,6 @@
 	let overrideExists = $derived(!!project?.overrideFileName);
 	let overrideFileName = $derived(project?.overrideFileName || 'compose.override.yaml');
 	let overrideActive = $derived(overrideExists || overrideEditorRequested);
-	const gitProjectUrl = $derived(gitOpsProjectUrl(lifecycleSync));
-	const gitComposeEditUrl = $derived(gitOpsComposeEditUrl(lifecycleSync));
-	const gitOverrideEditUrl = $derived(gitOpsFileEditUrl(lifecycleSync, overrideFileName));
 	let envEditorRequested = $state(false);
 	let envExists = $derived(!!project?.envFileExists);
 	let envActive = $derived(envExists || envEditorRequested);
@@ -456,11 +432,6 @@
 	let projectWorkspaceValidationReady = $state<Record<string, boolean>>({});
 	const includeFilePaths = $derived.by(() => new Set((project?.includeFiles ?? []).map((file) => file.relativePath)));
 	const directoryFilePaths = $derived.by(() => new Set(projectWorkspaceEntries.map((file) => file.relativePath)));
-	const lifecycleFilePath = $derived(
-		hasLifecycleHook && lifecycleSync?.preDeployScriptPath && directoryFilePaths.has(lifecycleSync.preDeployScriptPath)
-			? lifecycleSync.preDeployScriptPath
-			: undefined
-	);
 	const selectedFile = $derived.by(() => {
 		const current = selectedFilePreference;
 		if (current === 'override') return overrideActive ? 'override' : 'compose';
@@ -547,29 +518,31 @@
 
 	let canSave = $derived(canUpdateProject && !project?.isArchived && hasChanges && !hasAnyErrors && !composeActionsBlocked);
 
-	const tabItems = $derived<TabItem[]>([
-		{ value: 'overview', label: m.common_overview(), icon: OverviewIcon },
-		{
-			value: 'services',
-			label: m.services(),
-			icon: ServicesIcon,
-			badge: project?.serviceCount
-		},
-		{
-			value: 'compose',
-			label: m.common_configuration(),
-			icon: ConfigurationIcon
-		},
-		...(gitOwnsFiles
-			? []
-			: [
-					{
-						value: 'backup',
-						label: m.git_backup(),
-						icon: GitBranchIcon
-					}
-				])
-	]);
+	const tabItems = $derived<TabItem[]>(
+		[
+			{ value: 'overview', label: m.common_overview(), icon: OverviewIcon },
+			{
+				value: 'services',
+				label: m.services(),
+				icon: ServicesIcon,
+				badge: project?.serviceCount
+			},
+			{
+				value: 'compose',
+				label: m.common_configuration(),
+				icon: ConfigurationIcon
+			},
+			...(gitOwnsFiles
+				? []
+				: [
+						{
+							value: 'backup',
+							label: m.git_backup(),
+							icon: GitBranchIcon
+						}
+					])
+		].filter((tab) => !viewOnly || tab.value === 'compose')
+	);
 
 	let nameInputRef = $state<HTMLInputElement | null>(null);
 
@@ -790,7 +763,11 @@
 		overrideOpen = cur.overrideOpen ?? false;
 		envOpen = cur.envOpen ?? defaultComposeUIPrefs.envOpen;
 		autoScrollStackLogs = cur.autoScroll ?? defaultComposeUIPrefs.autoScroll;
-		selectedFilePreference = cur.selectedFile ?? defaultComposeUIPrefs.selectedFile ?? 'compose';
+		selectedFilePreference = storageFile
+			? `file:${storageFile}`
+			: viewOnly
+				? 'compose'
+				: (cur.selectedFile ?? defaultComposeUIPrefs.selectedFile ?? 'compose');
 		openTabsPreference = [selectedFilePreference];
 		if (cur.openTabs && cur.openTabs.length > 0) openTabsPreference = cur.openTabs;
 		projectWorkspaceFolders.reveal(
@@ -802,7 +779,7 @@
 		// Stored layout only counts when saved under the account default still in effect (legacy prefs count as auto).
 		const defaultMode = resolveProjectEditorLayout('tree');
 		const storedLayoutValid = hadStoredPrefs && (cur.layoutPreference ?? 'auto') === layoutPreference;
-		layoutMode = storedLayoutValid ? (cur.layoutMode ?? defaultMode) : defaultMode;
+		layoutMode = viewOnly || storageFile ? 'tree' : storedLayoutValid ? (cur.layoutMode ?? defaultMode) : defaultMode;
 		// PersistedState seeds storage with the defaults on first mount; persist the
 		// resolved state so the resolved layout survives the next visit.
 		if (!storedLayoutValid || userSelectedTabForProject) {
@@ -814,7 +791,7 @@
 	afterNavigate(initializeProjectPreferences);
 
 	async function handleSaveChanges(): Promise<boolean> {
-		if (!project) return false;
+		if (viewOnly || !project) return false;
 		if (!hasChanges) return true;
 		if (project.isArchived) {
 			toast.error(m.projects_archive_edit_blocked());
@@ -1615,10 +1592,8 @@
 	}
 
 	const backUrl = $derived.by(() => {
-		if (page.url.searchParams.get('from') === 'gitops') {
-			return '/gitops';
-		}
-
+		const previous = previousResourcePath(page.url.href, '');
+		if (previous.startsWith('/system/managed-storage')) return previous;
 		return '/projects';
 	});
 
@@ -1632,8 +1607,7 @@
 			fileId: `project:${projectId}:compose`,
 			originalValue: serverComposeContent,
 			enableDiff: true,
-			editorContext: codeEditorContext,
-			gitEditUrl: gitComposeEditUrl
+			editorContext: codeEditorContext
 		} as const;
 	}
 
@@ -1647,8 +1621,7 @@
 			fileId: `project:${projectId}:override`,
 			originalValue: serverOverrideContent,
 			enableDiff: true,
-			editorContext: codeEditorContext,
-			gitEditUrl: gitOverrideEditUrl
+			editorContext: codeEditorContext
 		} as const;
 	}
 
@@ -1715,204 +1688,220 @@
 
 {#snippet projectComposeTab(project: Project)}
 	<Tabs.Content value="compose" class="h-full min-h-0">
-		<div class="flex h-full min-h-0 flex-col">
-			{@render configurationErrorNotice()}
-			{@render gitSourceNotice()}
-			{@render composeFilesNotice()}
-			{#if lastPrefsProjectId === project.id}
-				<div class="mb-3 flex shrink-0 flex-wrap items-center justify-between gap-2">
-					<div class="flex min-w-0 flex-wrap items-center gap-3">
-						<div class="flex min-w-0 items-center gap-2 text-xs text-muted-foreground" data-compose-deploy-target>
-							<span class="shrink-0">{m.deploy_to()}</span>
-							<span class="max-w-40 truncate" title={environmentName(envId)}>{environmentName(envId)}</span>
-						</div>
-						<label
-							for="layout-mode-toggle"
-							class="cursor-pointer text-xs text-muted-foreground"
-							title={m.project_view_description()}
-						>
-							{m.workspace()}
-						</label>
-						<Switch
-							id="layout-mode-toggle"
-							checked={layoutMode === 'tree'}
-							aria-label={m.project_view_description()}
-							onCheckedChange={(checked) => {
-								layoutMode = checked ? 'tree' : 'classic';
-								if (checked) {
-									openFileTab('compose');
-									selectedIncludeTabPreference = null;
-								}
-								persistPrefs();
-							}}
-						/>
-					</div>
-
-					{#if canUpdateProject}
-						{#if layoutMode !== 'tree' || !selectedProjectWorkspacePath}
-							<SaveAsTemplate
-								sourceName={project.name}
-								kind="compose"
-								disabled={!inputs.composeContent.value.trim() || hasAnyErrors}
-								getSource={getTemplateSource}
+		{#if viewOnly}
+			<div class="flex h-full min-h-0 flex-col">
+				{#if storageFile}
+					{#if storageFile === '.env' || storageFile.startsWith('secrets/') || selectedProjectWorkspaceMetadata?.protected}
+						<p role="status">{m.storage_read_only()}</p>
+					{:else if selectedProjectWorkspacePath}
+						{@render workspaceFileEditor(selectedProjectWorkspacePath)}
+					{:else}
+						<p role="status">{m.common_loading()}</p>
+					{/if}
+				{:else}
+					<CodePanel {...composePanelProps()} open={true} value={serverComposeContent} readOnly />
+				{/if}
+			</div>
+		{:else}
+			<div class="flex h-full min-h-0 flex-col">
+				{@render configurationErrorNotice()}
+				{@render gitSourceNotice()}
+				{@render composeFilesNotice()}
+				{#if lastPrefsProjectId === project.id}
+					<div class="mb-3 flex shrink-0 flex-wrap items-center justify-between gap-2">
+						<div class="flex min-w-0 flex-wrap items-center gap-3">
+							<div class="flex min-w-0 items-center gap-2 text-xs text-muted-foreground" data-compose-deploy-target>
+								<span class="shrink-0">{m.deploy_to()}</span>
+								<span class="max-w-40 truncate" title={environmentName(envId)}>{environmentName(envId)}</span>
+							</div>
+							<label
+								for="layout-mode-toggle"
+								class="cursor-pointer text-xs text-muted-foreground"
+								title={m.project_view_description()}
+							>
+								{m.workspace()}
+							</label>
+							<Switch
+								id="layout-mode-toggle"
+								checked={layoutMode === 'tree'}
+								aria-label={m.project_view_description()}
+								onCheckedChange={(checked) => {
+									layoutMode = checked ? 'tree' : 'classic';
+									if (checked) {
+										openFileTab('compose');
+										selectedIncludeTabPreference = null;
+									}
+									persistPrefs();
+								}}
 							/>
-						{/if}
-						<div
-							class={cn(
-								// Negative margins cancel the border + padding so toggling the highlight never shifts layout.
-								'-my-1.25 -mr-1.25 flex items-center gap-2 rounded-xl border py-1 pr-1 pl-3 transition-colors duration-200',
-								hasChanges ? 'border-warning/30 bg-warning/10' : 'border-transparent'
-							)}
-						>
-							<span role="status" class={cn('text-xs', hasChanges ? 'font-medium text-warning' : 'text-muted-foreground')}>
-								{hasChanges
-									? m.common_unsaved_changes()
-									: serverComposeContent
-										? m.common_all_changes_saved()
-										: m.compose_source_unavailable()}
-							</span>
-							{#if hasChanges}
-								<ArcaneButton
-									action="base"
-									tone="outline"
-									icon={ResetIcon}
-									customLabel={m.common_reset()}
-									disabled={isLoading.saving}
-									onclick={() => rebaseEditorDraft(project)}
+						</div>
+
+						{#if canUpdateProject}
+							{#if layoutMode !== 'tree' || !selectedProjectWorkspacePath}
+								<SaveAsTemplate
+									sourceName={project.name}
+									kind="compose"
+									disabled={!inputs.composeContent.value.trim() || hasAnyErrors}
+									getSource={getTemplateSource}
 								/>
 							{/if}
-							<ArcaneButton
-								action="save"
-								tone={hasChanges ? 'outline-warning' : undefined}
-								class="min-w-20"
-								disabled={!canSave}
-								loading={isLoading.saving}
-								loadingLabel={m.common_saving()}
-								shortcut={['mod', 's']}
-								onclick={handleSaveChanges}
-							/>
-						</div>
-					{/if}
-				</div>
-
-				{#if layoutMode === 'tree' && projectWorkspaceFolders.truncated}
-					<Alert.Root class="mb-3 shrink-0">
-						<AlertIcon class="size-4" />
-						<Alert.Description>{m.volumes_workspace_truncated()}</Alert.Description>
-					</Alert.Root>
-				{/if}
-
-				<div class="min-h-0 flex-1">
-					{#if layoutMode === 'tree'}
-						<div class="flex h-full min-h-0 flex-col">
-							<ResizableSplit
-								class="h-full min-h-0 flex-1"
-								{...composeTreeSplitProps}
-								bind:size={treePaneWidth}
-								ariaLabel={m.compose_editor_resize_files_panel()}
-								persistKey="arcane.compose.split:tree"
-								persistStorage="local"
-								onResizeEnd={persistPrefs}
+							<div
+								class={cn(
+									// Negative margins cancel the border + padding so toggling the highlight never shifts layout.
+									'-my-1.25 -mr-1.25 flex items-center gap-2 rounded-xl border py-1 pr-1 pl-3 transition-colors duration-200',
+									hasChanges ? 'border-warning/30 bg-warning/10' : 'border-transparent'
+								)}
 							>
-								{#snippet first()}
-									<WorkspaceFileTreePanel
-										leadingRows={projectWorkspaceLeadingRows}
-										rootMenuItems={projectWorkspaceRootMenuItems}
-										entries={projectWorkspaceEntries}
-										loadedFolders={projectWorkspaceFolders.loaded}
-										onOpenFolder={projectWorkspaceFolders.load}
-										{selectedFile}
-										disabled={!canEditProjectWorkspace}
-										readOnlyMessage={gitOwnsFiles ? m.projects_workspace_readonly_git() : undefined}
-										onSelect={selectProjectWorkspaceFile}
-										onCreateFile={createProjectWorkspaceFile}
-										onCreateFolder={createProjectWorkspaceFolder}
-										onUpload={uploadProjectWorkspaceFiles}
-										onDownload={downloadProjectWorkspaceFile}
-										validateName={(name, parentPath) => validateProjectWorkspaceFileName(name, parentPath, composeFileName)}
-										onRename={renameProjectWorkspaceFile}
-										onMove={moveProjectWorkspaceFile}
-										onDelete={deleteProjectWorkspaceFile}
+								<span role="status" class={cn('text-xs', hasChanges ? 'font-medium text-warning' : 'text-muted-foreground')}>
+									{hasChanges
+										? m.common_unsaved_changes()
+										: serverComposeContent
+											? m.common_all_changes_saved()
+											: m.compose_source_unavailable()}
+								</span>
+								{#if hasChanges}
+									<ArcaneButton
+										action="base"
+										tone="outline"
+										icon={ResetIcon}
+										customLabel={m.common_reset()}
+										disabled={isLoading.saving}
+										onclick={() => rebaseEditorDraft(project)}
 									/>
-								{/snippet}
+								{/if}
+								<ArcaneButton
+									action="save"
+									tone={hasChanges ? 'outline-warning' : undefined}
+									class="min-w-20"
+									disabled={!canSave}
+									loading={isLoading.saving}
+									loadingLabel={m.common_saving()}
+									shortcut={['mod', 's']}
+									onclick={handleSaveChanges}
+								/>
+							</div>
+						{/if}
+					</div>
 
-								{#snippet second()}
-									<!-- fallow-ignore-next-line code-duplication -- compose editor tree panel; per-page bindings/persistKey/file-rendering diverge -->
-									<EditorTabStrip tabs={treeTabs} activeKey={activeTreeTab} onSelect={openFileTab} onClose={closeFileTab}>
-										{#snippet actions()}
-											<ComposeFileEditorPanel
-												outlineOpen={treeOutlineOpen}
-												outlineLabel={m.compose_editor_toggle_outline()}
-												onToggleOutline={() => (treeOutlineOpen = !treeOutlineOpen)}
-												diffOpen={treeDiffOpen}
-												diffLabel={m.compose_editor_toggle_diff()}
-												onToggleDiff={() => (treeDiffOpen = !treeDiffOpen)}
-												commandPaletteLabel={m.compose_editor_command_palette()}
-												onOpenCommandPalette={() => (treeCommandPaletteOpen = true)}
-											/>
-										{/snippet}
-										{@render activeWorkspaceEditor()}
-									</EditorTabStrip>
-								{/snippet}
-							</ResizableSplit>
-						</div>
-					{:else}
-						<div class="flex h-full min-h-0 flex-col gap-4">
-							{@render includeFileNavigation(project)}
-
-							{#if selectedIncludeTab}
-								{@render selectedIncludeEditor(project, selectedIncludeTab)}
-							{:else}
-								{#key `arcane.compose.split:${project.id}:classic`}
-									<ResizableSplit
-										class="min-h-0 flex-1 lg:gap-2"
-										firstClass="flex min-h-0 flex-col"
-										secondClass="flex min-h-0 flex-col"
-										bind:size={composeSplitWidth}
-										minSize={minComposePaneWidth}
-										minSecondSize={minEnvPaneWidth}
-										defaultRatio={0.6}
-										stackBelow={1024}
-										ariaLabel={m.compose_editor_resize_compose_env()}
-										persistKey={`arcane.compose.split:${project.id}:classic`}
-										onResizeEnd={persistPrefs}
-									>
-										{#snippet first()}
-											{@render composeOverrideEditor()}
-										{/snippet}
-
-										{#snippet second()}
-											<div class="flex min-h-0 flex-1 flex-col">
-												{#if configurationError}
-													{@render envUnavailable()}
-												{:else if envActive}
-													<CodePanel
-														{...envPanelProps()}
-														bind:open={envOpen}
-														bind:value={inputs.envContent.value}
-														bind:hasErrors={envHasErrors}
-														bind:validationReady={envValidationReady}
-													/>
-												{:else if canEditEnv}
-													<button
-														type="button"
-														class="flex shrink-0 items-center gap-2 rounded-lg border border-dashed border-border px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-card hover:text-foreground"
-														onclick={handleAddEnv}
-													>
-														<CreateFileIcon class="size-4 shrink-0" />
-														<span>{m.add_env_file()}</span>
-													</button>
-												{/if}
-											</div>
-										{/snippet}
-									</ResizableSplit>
-								{/key}
-							{/if}
-						</div>
+					{#if layoutMode === 'tree' && projectWorkspaceFolders.truncated}
+						<Alert.Root class="mb-3 shrink-0">
+							<AlertIcon class="size-4" />
+							<Alert.Description>{m.volumes_workspace_truncated()}</Alert.Description>
+						</Alert.Root>
 					{/if}
-				</div>
-			{/if}
-		</div>
+
+					<div class="min-h-0 flex-1">
+						{#if layoutMode === 'tree'}
+							<div class="flex h-full min-h-0 flex-col">
+								<ResizableSplit
+									class="h-full min-h-0 flex-1"
+									{...composeTreeSplitProps}
+									bind:size={treePaneWidth}
+									ariaLabel={m.compose_editor_resize_files_panel()}
+									persistKey="arcane.compose.split:tree"
+									persistStorage="local"
+									onResizeEnd={persistPrefs}
+								>
+									{#snippet first()}
+										<WorkspaceFileTreePanel
+											leadingRows={projectWorkspaceLeadingRows}
+											rootMenuItems={projectWorkspaceRootMenuItems}
+											entries={projectWorkspaceEntries}
+											loadedFolders={projectWorkspaceFolders.loaded}
+											onOpenFolder={projectWorkspaceFolders.load}
+											{selectedFile}
+											disabled={!canEditProjectWorkspace}
+											readOnlyMessage={gitOwnsFiles ? m.projects_workspace_readonly_git() : undefined}
+											onSelect={selectProjectWorkspaceFile}
+											onCreateFile={createProjectWorkspaceFile}
+											onCreateFolder={createProjectWorkspaceFolder}
+											onUpload={uploadProjectWorkspaceFiles}
+											onDownload={downloadProjectWorkspaceFile}
+											validateName={(name, parentPath) => validateProjectWorkspaceFileName(name, parentPath, composeFileName)}
+											onRename={renameProjectWorkspaceFile}
+											onMove={moveProjectWorkspaceFile}
+											onDelete={deleteProjectWorkspaceFile}
+										/>
+									{/snippet}
+
+									{#snippet second()}
+										<!-- fallow-ignore-next-line code-duplication -- compose editor tree panel; per-page bindings/persistKey/file-rendering diverge -->
+										<EditorTabStrip tabs={treeTabs} activeKey={activeTreeTab} onSelect={openFileTab} onClose={closeFileTab}>
+											{#snippet actions()}
+												<ComposeFileEditorPanel
+													outlineOpen={treeOutlineOpen}
+													outlineLabel={m.compose_editor_toggle_outline()}
+													onToggleOutline={() => (treeOutlineOpen = !treeOutlineOpen)}
+													diffOpen={treeDiffOpen}
+													diffLabel={m.compose_editor_toggle_diff()}
+													onToggleDiff={() => (treeDiffOpen = !treeDiffOpen)}
+													commandPaletteLabel={m.compose_editor_command_palette()}
+													onOpenCommandPalette={() => (treeCommandPaletteOpen = true)}
+												/>
+											{/snippet}
+											{@render activeWorkspaceEditor()}
+										</EditorTabStrip>
+									{/snippet}
+								</ResizableSplit>
+							</div>
+						{:else}
+							<div class="flex h-full min-h-0 flex-col gap-4">
+								{@render includeFileNavigation(project)}
+
+								{#if selectedIncludeTab}
+									{@render selectedIncludeEditor(project, selectedIncludeTab)}
+								{:else}
+									{#key `arcane.compose.split:${project.id}:classic`}
+										<ResizableSplit
+											class="min-h-0 flex-1 lg:gap-2"
+											firstClass="flex min-h-0 flex-col"
+											secondClass="flex min-h-0 flex-col"
+											bind:size={composeSplitWidth}
+											minSize={minComposePaneWidth}
+											minSecondSize={minEnvPaneWidth}
+											defaultRatio={0.6}
+											stackBelow={1024}
+											ariaLabel={m.compose_editor_resize_compose_env()}
+											persistKey={`arcane.compose.split:${project.id}:classic`}
+											onResizeEnd={persistPrefs}
+										>
+											{#snippet first()}
+												{@render composeOverrideEditor()}
+											{/snippet}
+
+											{#snippet second()}
+												<div class="flex min-h-0 flex-1 flex-col">
+													{#if configurationError}
+														{@render envUnavailable()}
+													{:else if envActive}
+														<CodePanel
+															{...envPanelProps()}
+															bind:open={envOpen}
+															bind:value={inputs.envContent.value}
+															bind:hasErrors={envHasErrors}
+															bind:validationReady={envValidationReady}
+														/>
+													{:else if canEditEnv}
+														<button
+															type="button"
+															class="flex shrink-0 items-center gap-2 rounded-lg border border-dashed border-border px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-card hover:text-foreground"
+															onclick={handleAddEnv}
+														>
+															<CreateFileIcon class="size-4 shrink-0" />
+															<span>{m.add_env_file()}</span>
+														</button>
+													{/if}
+												</div>
+											{/snippet}
+										</ResizableSplit>
+									{/key}
+								{/if}
+							</div>
+						{/if}
+					</div>
+				{/if}
+			</div>
+		{/if}
 	</Tabs.Content>
 {/snippet}
 
@@ -1950,7 +1939,6 @@
 			value={selectedProjectWorkspaceMetadata.content ?? ''}
 			readOnly={true}
 			editorContext={codeEditorContext}
-			gitEditUrl={gitOpsFileEditUrl(lifecycleSync, relativePath)}
 		/>
 	{:else if projectWorkspaceContents[relativePath] === undefined}
 		<div class="flex h-full min-h-0 items-center justify-center text-muted-foreground">
@@ -2154,7 +2142,6 @@
 			originalValue={serverIncludeFiles[includeFile.relativePath] ?? ''}
 			enableDiff={true}
 			editorContext={codeEditorContext}
-			gitEditUrl={gitOpsFileEditUrl(lifecycleSync, includeFile.relativePath)}
 		/>
 	{:else if dirFile && loadedDirectoryFileContents[dirFile.relativePath] !== undefined}
 		<CodePanel
@@ -2171,57 +2158,15 @@
 	{/if}
 {/snippet}
 
-{#snippet gitLifecycleHookSummary()}
-	{#if hasLifecycleHook && lifecycleSync?.preDeployScriptPath}
-		<div class="flex items-center gap-1.5 font-mono text-xs">
-			<span class="text-muted-foreground">{m.git_sync_pre_deploy_title()}:</span>
-			<span class="rounded-xl bg-muted px-1.5 py-0.5">{lifecycleSync.preDeployScriptPath}</span>
-			<span class="text-muted-foreground">
-				{m.lifecycle_inline_runner_summary({
-					image: lifecycleSync.preDeployRunnerImage || 'alpine:latest',
-					network: lifecycleSync.preDeployNetworkMode || 'none'
-				})}
-			</span>
-		</div>
-	{/if}
-{/snippet}
-
-{#snippet gitRepositoryLink()}
-	{#if gitProjectUrl}
-		<ArcaneButton
-			action="base"
-			tone="outline"
-			href={gitProjectUrl}
-			target="_blank"
-			rel="noopener noreferrer"
-			icon={ExternalLinkIcon}
-			customLabel={m.git_open_project_in_repository()}
-		/>
-	{/if}
-{/snippet}
-
 {#snippet gitSourceNotice()}
 	{#if gitOwnsFiles}
 		<Alert.Root variant="default" class="mb-4">
 			<AlertIcon class="size-4" />
-			<div class="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
-				<div class="flex-1">
-					<Alert.Title>{m.git()} {m.read_only_label()}</Alert.Title>
-					<Alert.Description>
-						{m.git_managed_readonly_alert()}
-						<br />
-						<div class="mt-2 flex flex-col gap-1">
-							{@render gitLifecycleHookSummary()}
-							<span class="text-xs text-muted-foreground">
-								{m.git_managed_env_note()}
-							</span>
-						</div>
-					</Alert.Description>
-				</div>
-				<div class="flex shrink-0 flex-wrap items-center gap-2">
-					{@render gitRepositoryLink()}
-				</div>
-			</div>
+			<Alert.Title>{m.git()} {m.read_only_label()}</Alert.Title>
+			<Alert.Description>
+				{m.git_managed_readonly_alert()}
+				<span class="mt-2 block text-xs text-muted-foreground">{m.git_managed_env_note()}</span>
+			</Alert.Description>
 		</Alert.Root>
 	{/if}
 {/snippet}
@@ -2328,7 +2273,7 @@
 {/snippet}
 
 {#snippet includeFileNavigation(project: Project)}
-	{#if project.includeFiles?.length || lifecycleFilePath}
+	{#if project.includeFiles?.length}
 		<div class="rounded-lg border border-border bg-card">
 			<div class="scrollbar-hide flex gap-2 overflow-x-auto border-b border-border p-2">
 				{#each project?.includeFiles ?? [] as includeFile (includeFile.relativePath)}
@@ -2341,17 +2286,6 @@
 						customLabel={includeFile.relativePath}
 					/>
 				{/each}
-				{#if lifecycleFilePath}
-					{@const scriptPath = lifecycleFilePath}
-					<ArcaneButton
-						action="base"
-						tone={selectedIncludeTab === scriptPath ? 'outline-primary' : 'ghost'}
-						class="shrink-0"
-						onclick={() => toggleIncludeFileTab(scriptPath)}
-						icon={CodeIcon}
-						customLabel={scriptPath}
-					/>
-				{/if}
 			</div>
 		</div>
 	{/if}
@@ -2510,39 +2444,53 @@
 		{/snippet}
 
 		{#snippet headerActions()}
-			<ActionButtons
-				id={project.id}
-				environmentId={envId}
-				name={project.name}
-				type="project"
-				itemState={project.status}
-				{hasBuildDirective}
-				disableRedeploy={!!project.redeployDisabled}
-				archived={!!project.isArchived}
-				sourceEditor={selectedTab === 'compose'}
-				disabled={composeActionsBlocked ||
-					(selectedTab === 'compose' && (!serverComposeContent || isLoading.saving || (hasChanges && !canSave)))}
-				disabledReason={composeActionsBlocked ? m.env_file_unreadable_title() : undefined}
-				bind:startLoading={isLoading.deploying}
-				bind:stopLoading={isLoading.stopping}
-				bind:restartLoading={isLoading.restarting}
-				bind:removeLoading={isLoading.removing}
-				bind:redeployLoading={isLoading.redeploying}
-				onActionComplete={() => {
-					void refreshProjectDetails();
-				}}
-				onRefresh={async () => {
-					await refreshProjectDetails({
-						clearLoadedFileCache: true
-					});
-					await queryClient.invalidateQueries({
-						queryKey: queryKeys.projects.workspace(envId, projectId)
-					});
-				}}
-				extraActions={projectExtraActions}
-				hasUnsavedChanges={hasChanges}
-				onSaveChanges={handleSaveChanges}
-			/>
+			{#if viewOnly}
+				{#if hasPermission('projects:update', envId) && !project.isArchived}
+					<ArcaneButton
+						action="edit"
+						customLabel={m.storage_edit_workspace()}
+						onclick={() => {
+							const url = new URL(page.url.href);
+							url.searchParams.delete('viewOnly');
+							void goto(url);
+						}}
+					/>
+				{/if}
+			{:else}
+				<ActionButtons
+					id={project.id}
+					environmentId={envId}
+					name={project.name}
+					type="project"
+					itemState={project.status}
+					{hasBuildDirective}
+					disableRedeploy={!!project.redeployDisabled}
+					archived={!!project.isArchived}
+					sourceEditor={selectedTab === 'compose'}
+					disabled={composeActionsBlocked ||
+						(selectedTab === 'compose' && (!serverComposeContent || isLoading.saving || (hasChanges && !canSave)))}
+					disabledReason={composeActionsBlocked ? m.env_file_unreadable_title() : undefined}
+					bind:startLoading={isLoading.deploying}
+					bind:stopLoading={isLoading.stopping}
+					bind:restartLoading={isLoading.restarting}
+					bind:removeLoading={isLoading.removing}
+					bind:redeployLoading={isLoading.redeploying}
+					onActionComplete={() => {
+						void refreshProjectDetails();
+					}}
+					onRefresh={async () => {
+						await refreshProjectDetails({
+							clearLoadedFileCache: true
+						});
+						await queryClient.invalidateQueries({
+							queryKey: queryKeys.projects.workspace(envId, projectId)
+						});
+					}}
+					extraActions={projectExtraActions}
+					hasUnsavedChanges={hasChanges}
+					onSaveChanges={handleSaveChanges}
+				/>
+			{/if}
 		{/snippet}
 
 		{#snippet tabContent()}

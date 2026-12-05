@@ -122,8 +122,9 @@ export const load = (async ({ parent, url }) => {
 	const composeContent = stagedSecret?.composeContent ?? originalCompose;
 	const overrideContent = stagedSecret?.overrideContent ?? originalOverride;
 	const sourceFiles = stagedSecret?.files ?? originalFiles;
+	const viewOnly = isEditMode && url.searchParams.get('viewOnly') === '1';
 	const draftKey =
-		user?.id && !adoptedStackName
+		user?.id && !adoptedStackName && !viewOnly
 			? JSON.stringify([
 					'hivemind.swarm-compose-draft.v1',
 					user.id,
@@ -167,6 +168,7 @@ export const load = (async ({ parent, url }) => {
 		serviceSource,
 		adoptedStackName,
 		adoptedServiceId,
+		viewOnly,
 		usesObservedCompose: !isEditMode && !!observedStack,
 		onboardConfigs,
 		onboardedConfigCount: stagedConfigs?.imported.length ?? observedConfigFiles.length,

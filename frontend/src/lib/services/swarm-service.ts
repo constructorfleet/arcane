@@ -277,9 +277,29 @@ class SwarmService extends BaseAPIService {
 		);
 	}
 
+	async getManagedStorage(environmentId: string): Promise<{
+		backend: 'filesystem' | 'git';
+		directory: string;
+		stackDirectory: string;
+		serviceDirectory: string;
+		branch?: string;
+		repositoryId?: string;
+		stacks: string[];
+		services: string[];
+	}> {
+		return this.handleResponse(this.api.get(`/agents/${environmentId}/swarm/managed-storage`));
+	}
+
 	async importStackSource(
 		environmentId: string,
-		request: { repositoryId: string; branch: string; composePath: string; stackName: string; serviceSource?: boolean }
+		request: {
+			repositoryId: string;
+			branch: string;
+			composePath: string;
+			stackName: string;
+			serviceSource?: boolean;
+			revision?: string;
+		}
 	): Promise<SwarmStackSource> {
 		return this.handleResponse(this.api.post(`/agents/${environmentId}/gitops/stack-source`, request));
 	}

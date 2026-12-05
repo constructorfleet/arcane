@@ -58,15 +58,9 @@ export default defineConfig({
 			testMatch: '**/setup/auth.setup.ts'
 		},
 		{
-			name: 'gitops-setup',
-			testMatch: '**/setup/gitops.setup.ts',
-			use: { storageState: authStateFile },
-			dependencies: ['auth-setup']
-		},
-		{
 			name: 'chromium',
 			use: { ...devices['Desktop Chrome'], storageState: authStateFile },
-			dependencies: ['auth-setup', 'gitops-setup'],
+			dependencies: ['auth-setup'],
 			testMatch: '**/spec/*.spec.ts',
 			testIgnore: [
 				'**/spec/cli.spec.ts',

@@ -22,6 +22,10 @@ test('Projects imports an editable Git copy without requesting a sync or a deplo
 			'/gitops/repositories': resourcePage([
 				{ id: 'fixture-repo', name: 'Fixture repository', enabled: true }
 			]),
+			'/gitops/repositories/fixture-repo/files': {
+				success: true,
+				data: { files: [{ name: 'compose.yml', path: 'copy/compose.yaml', type: 'file' }] }
+			},
 			'/gitops/repositories/fixture-repo/branches': {
 				success: true,
 				data: { branches: [{ name: 'main', isDefault: true }] }
@@ -44,12 +48,11 @@ test('Projects imports an editable Git copy without requesting a sync or a deplo
 	if (await menuItem.isVisible()) await menuItem.click();
 	else await action.click();
 	const dialog = page.getByRole('dialog', { name: 'Import Compose from Git' });
-	await dialog.getByRole('textbox', { name: 'Project name' }).fill('copy');
 	await dialog.getByRole('combobox', { name: 'Git Repository' }).click();
 	await page.getByRole('option', { name: 'Fixture repository' }).click();
-	await dialog
-		.getByRole('textbox', { name: 'Compose path in repository' })
-		.fill('copy/compose.yaml');
+	await dialog.getByRole('button', { name: 'Find Compose files', exact: true }).click();
+	await dialog.getByRole('button', { name: 'copy/compose.yaml', exact: true }).click();
+	await expect(dialog.getByRole('textbox', { name: 'Project name' })).toHaveValue('copy');
 	await dialog.getByRole('button', { name: 'Import Compose from Git', exact: true }).click();
 	await expect(page).toHaveURL(new RegExp(`/projects/${contractProject.id}.*tab=compose`));
 	expect(submitted).toEqual({

@@ -2,7 +2,6 @@
 	import { untrack } from 'svelte';
 
 	import BackupPolicyDialog from '#lib/components/backup-policy-dialog.svelte';
-	import SelectWithLabel from '#lib/components/form/select-with-label.svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import { systemBackupService } from '#lib/services/system-backup-service.js';
 	import type {
@@ -31,7 +30,6 @@
 		destinations,
 		volumeOptions,
 		volumeOptionsLoading,
-		onLoadVolumeOptions,
 		onSystemSaved,
 		onVolumeSaved
 	}: {
@@ -45,38 +43,19 @@
 		destinations: S3Destination[];
 		volumeOptions: SystemVolumeBackupOption[];
 		volumeOptionsLoading: boolean;
-		onLoadVolumeOptions: () => Promise<void>;
 		onSystemSaved: (policies: SystemBackupPolicy[]) => void;
 		onVolumeSaved: (policies: SystemVolumeBackupPolicy[]) => void;
 	} = $props();
 
-	const editing = untrack(() => Boolean(policyId));
-	let backupType = $state<BackupType>(untrack(() => initialType));
 	const initialVolumePolicy = untrack(() => volumePolicies.find((policy) => policy.id === policyId));
 	let selectionMode = $state<SystemVolumeSelectionMode>(initialVolumePolicy?.selectionMode ?? 'all');
 	let volumeNames = $state<string[]>([...(initialVolumePolicy?.volumeNames ?? [])]);
 	let ignoreAnonymous = $state(initialVolumePolicy?.ignoreAnonymous ?? true);
-	const typeOptions = $derived([
-		...(executionSupported === false && !editing
-			? []
-			: [{ label: m.system(), value: 'system', description: m.system_backups_type_system_description() }]),
-		{ label: m.resource_volume_cap(), value: 'volume', description: m.system_backups_type_volume_description() }
-	]);
-
 	const systemEnabledError = $derived.by(() => {
 		if (executionSupported === false) return m.system_backups_execution_unsupported();
 		if (!recoveryKeyStored) return m.system_backups_recovery_key_schedule_required();
 		return null;
 	});
-
-	function changeType(value: string) {
-		if (editing) return;
-		backupType = value as BackupType;
-		if (backupType === 'volume') void onLoadVolumeOptions();
-		selectionMode = 'all';
-		volumeNames = [];
-		ignoreAnonymous = true;
-	}
 
 	function volumePayload(policy: SystemVolumeBackupPolicy): UpdateSystemVolumeBackupPolicy {
 		return {
@@ -106,18 +85,6 @@
 	}
 </script>
 
-{#snippet TypeField()}
-	<SelectWithLabel
-		id="system-backup-schedule-type"
-		value={backupType}
-		onValueChange={changeType}
-		label={m.backups_backup_type()}
-		description={m.backups_backup_type_description()}
-		options={typeOptions}
-		disabled={editing}
-	/>
-{/snippet}
-
 {#snippet VolumeScope()}
 	<SystemVolumeScopeFields
 		idPrefix="system-volume-backup-schedule"
@@ -134,20 +101,19 @@
 	/>
 {/snippet}
 
-{#if backupType === 'system'}
+{#if initialType === 'system'}
 	<BackupPolicyDialog
 		bind:open
 		idPrefix="system-backup-policy"
 		policies={systemPolicies}
 		{policyId}
 		addTitle={m.system_backups_add_schedule()}
-		description={m.system_backups_schedule_type_description()}
+		description={m.system_backups_schedule_description()}
 		enabledDescription={m.system_backups_enabled_description()}
 		enabledError={systemEnabledError}
 		defaultSchedule="0 3 * * *"
 		defaultEnabled={recoveryKeyStored && executionSupported !== false}
 		{destinations}
-		beforeFields={TypeField}
 		updatePolicies={updateSystemPolicies}
 		messages={{
 			saved: m.system_backups_policy_saved(),
@@ -164,12 +130,11 @@
 		policies={volumePolicies}
 		{policyId}
 		addTitle={m.system_backups_add_schedule()}
-		description={m.system_backups_schedule_type_description()}
+		description={m.system_backups_schedule_description()}
 		enabledDescription={m.system_volume_backups_enabled_description()}
 		defaultSchedule="0 2 * * *"
 		showStopContainers
 		{destinations}
-		beforeFields={TypeField}
 		afterFields={VolumeScope}
 		policyPayload={volumePayload}
 		extendUpdate={extendVolumeUpdate}

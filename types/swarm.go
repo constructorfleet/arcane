@@ -254,6 +254,7 @@ type (
 		Replicas             uint64                   `json:"replicas"`
 		RunningReplicas      uint64                   `json:"runningReplicas"`
 		StatusObserved       bool                     `json:"statusObserved"`
+		SavedOnly            bool                     `json:"savedOnly,omitempty"`
 	}
 
 	SwarmResourceReference struct {

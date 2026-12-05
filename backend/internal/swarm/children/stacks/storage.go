@@ -24,13 +24,14 @@ type (
 	stackSourceLockKey struct{}
 
 	gitSourceStore struct {
-		auth     transport.AuthMethod
-		repo     *git.Repository
-		tree     *git.Worktree
-		root     string
-		branch   plumbing.ReferenceName
-		remote   string
-		upstream plumbing.ReferenceName
+		auth         transport.AuthMethod
+		repo         *git.Repository
+		tree         *git.Worktree
+		root         string
+		branch       plumbing.ReferenceName
+		remote       string
+		upstream     plumbing.ReferenceName
+		repositoryID string
 	}
 )
 
@@ -86,6 +87,7 @@ func (s *Service) sourceStore(ctx context.Context, environmentID string) (*gitSo
 					return nil, recordErr
 				}
 				if record != nil {
+					store.repositoryID = record.ID
 					auth, authErr := s.gitRepositories.GetAuthConfig(ctx, record)
 					if authErr != nil {
 						return nil, authErr

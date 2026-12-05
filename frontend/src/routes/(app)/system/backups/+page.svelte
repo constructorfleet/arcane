@@ -1,14 +1,14 @@
 <script lang="ts">
 	import { goto, afterNavigate } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
-	import { onMount, onDestroy, untrack } from 'svelte';
+	import { onMount, onDestroy, untrack, type Snippet } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
-	import type { ActionButton } from '#lib/components/action-button-group/types.js';
+	import { ActionButtonGroup, type ActionButton } from '#lib/components/action-button-group/index.js';
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import BackupFilePicker from '#lib/components/backup-file-picker.svelte';
-	import BackupPolicyCard from '#lib/components/backup-policy-card.svelte';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import LabeledSwitch from '#lib/components/form/labeled-switch.svelte';
 	import SelectWithLabel from '#lib/components/form/select-with-label.svelte';
@@ -51,6 +51,11 @@
 	import { ResourceListPageState } from '#lib/utils/resource-list-page.svelte.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
+	import BackupBrowser from './components/backup-browser.svelte';
+	import { backupHeaderStats } from './components/backup-header-stats.js';
+	import BackupPolicyTable, { backupPolicySchedules } from './components/backup-policy-table.svelte';
+	import BackupSourceTabs from './components/backup-source-tabs.svelte';
+	import ResourceGitBackups, { type ResourceBackupActions } from './components/resource-git-backups.svelte';
 	import SystemBackupScheduleDialog from './components/system-backup-schedule-dialog.svelte';
 	import SystemBackupTable from './components/system-backup-table.svelte';
 	import SystemVolumeScopeFields from './components/system-volume-scope-fields.svelte';
@@ -59,8 +64,13 @@
 	const queryClient = useQueryClient();
 	const pageState = new ResourceListPageState(untrack(() => data.requestOptions));
 	const backupsQuery = createQuery(() => ({
-		...systemBackupHistoryQuery(pageState.scope, readableEnvironments('volumes:read'), pageState.requestOptions),
-		placeholderData: (previous) => previous
+		...systemBackupHistoryQuery(
+			pageState.scope,
+			readableEnvironments('volumes:read'),
+			pageState.requestOptions,
+			data.source === 'volume' ? 'volume' : 'system'
+		),
+		enabled: data.source !== 'resources'
 	}));
 	const backups = $derived(backupsQuery.data ?? data.backups);
 	let policyCollection = $derived(data.policyCollection);
@@ -78,9 +88,7 @@
 	let actionOpen = $state(false);
 	let action = $state<'create' | 'restore' | 'upload' | 'delete' | 'discover'>('create');
 	let selected = $state<EnvironmentRow<SystemVolumeBackupHistoryEntry> | null>(null);
-	let backupType = $state<'system' | 'volume'>(
-		untrack(() => (data.policyCollection.executionSupported === false ? 'volume' : 'system'))
-	);
+	let backupType = $state<'system' | 'volume'>(untrack(() => (data.source === 'volume' ? 'volume' : 'system')));
 	let backupConfiguration = $state('custom');
 	let destination = $state<SystemBackupDestination>('local');
 	let s3DestinationId = $state('');
@@ -111,12 +119,6 @@
 	const canDiscoverBackups = $derived(isGlobalAdmin());
 	const destinationOptions = $derived(backupDestinationOptions(data.destinations.length > 0));
 	const s3Options = $derived(s3DestinationOptions(data.destinations));
-	const backupTypeOptions = $derived([
-		...(systemExecutionUnsupported
-			? []
-			: [{ label: m.system(), value: 'system', description: m.system_backups_type_system_description() }]),
-		{ label: m.resource_volume_cap(), value: 'volume', description: m.system_backups_type_volume_description() }
-	]);
 	const configurationOptions = $derived([
 		{
 			label: m.system_backups_custom_configuration(),
@@ -163,11 +165,10 @@
 		)
 	);
 
-	function openSchedule(type: 'system' | 'volume' = 'system', id?: string) {
+	function openSchedule(type: 'system' | 'volume' = data.source === 'volume' ? 'volume' : 'system', id?: string) {
 		scheduleSession += 1;
-		const chosenType = !id && type === 'system' && systemExecutionUnsupported ? 'volume' : type;
-		if (chosenType === 'volume') void loadSystemVolumeOptions();
-		scheduleType = chosenType;
+		if (type === 'volume') void loadSystemVolumeOptions();
+		scheduleType = type;
 		editingScheduleId = id;
 		scheduleOpen = true;
 	}
@@ -249,7 +250,7 @@
 	function openAction(next: typeof action, backup: EnvironmentRow<SystemVolumeBackupHistoryEntry> | null = null) {
 		action = next;
 		selected = backup;
-		backupType = next === 'create' && systemExecutionUnsupported ? 'volume' : 'system';
+		backupType = data.source === 'volume' ? 'volume' : 'system';
 		if (next === 'create' && backupType === 'volume') void loadSystemVolumeOptions();
 		backupConfiguration = 'custom';
 		destination = 'local';
@@ -282,6 +283,16 @@
 		resetRestoreFilesPicker();
 		restoreFilesOpen = true;
 		if (policyCollection.recoveryKeyStored || backup.environmentId !== LOCAL_DOCKER_ENVIRONMENT_ID) loadRestoreFiles();
+	}
+
+	const browseId = $derived(page.url.searchParams.get('browse'));
+	const browseEnvironment = $derived(page.url.searchParams.get('backupEnvironment'));
+
+	function browseBackup(backup: Parameters<typeof openRestoreFiles>[0]) {
+		const url = new URL(page.url.href);
+		url.searchParams.set('browse', backup.id);
+		url.searchParams.set('backupEnvironment', backup.environmentId);
+		void goto(url);
 	}
 
 	function closeRestoreFiles() {
@@ -354,7 +365,7 @@
 		if (action === 'upload') return m.system_backups_upload_title();
 		if (action === 'delete') return m.system_backups_delete_title();
 		if (action === 'discover') return m.system_backups_discover_title();
-		return m.volumes_backup_create();
+		return m.backup_create_now();
 	}
 	function dialogDescription() {
 		if (action === 'restore') return m.system_backups_restore_description();
@@ -398,14 +409,6 @@
 		} finally {
 			systemVolumeOptionsLoading = false;
 		}
-	}
-
-	function changeBackupType(value: string) {
-		backupType = value as 'system' | 'volume';
-		backupConfiguration = 'custom';
-		destination = 'local';
-		s3DestinationId = data.destinations[0]?.id ?? '';
-		if (backupType === 'volume') void loadSystemVolumeOptions();
 	}
 
 	async function openVolumeBackups(backup: EnvironmentRow<SystemVolumeBackupHistoryEntry>) {
@@ -547,42 +550,74 @@
 		}
 	}
 
-	const actionButtons: ActionButton[] = $derived.by(() => [
-		...(canCreateBackups || canUpdateBackupPolicies
-			? [
-					{
-						id: 'create',
-						action: 'create',
-						placement: 'primary',
-						label: m.common_create(),
-						disabled: isReadOnly,
-						menuItems: [
-							...(canUpdateBackupPolicies ? [{ id: 'schedule', label: m.jobs_schedule(), onclick: () => openSchedule() }] : []),
-							...(canCreateBackups
-								? [
-										{
-											id: 'workspace-backup',
-											label: m.volumes_workspace_backup(),
-											onclick: () => openAction('create'),
-											disabled: backupActivity.activeIds.length > 0
-										}
-									]
-								: [])
-						]
-					} satisfies ActionButton
-				]
-			: []),
-		...(hasAnyPermission(['s3-destinations:list', 's3-destinations:read'], GLOBAL_SCOPE)
-			? [
-					{
-						id: 's3-destinations',
-						action: 'edit',
-						icon: CloudStorageIcon,
-						label: m.s3_destinations_title(),
-						href: '/system/backups/s3'
-					} satisfies ActionButton
-				]
-			: []),
+	function backupActions(resource?: ResourceBackupActions): ActionButton[] {
+		const canCreate = resource ? resource.canCreate : canCreateBackups;
+		const canSchedule = resource ? resource.canCreate : canUpdateBackupPolicies;
+		const storageTargets = [
+			...(hasAnyPermission(['s3-destinations:list', 's3-destinations:read'], GLOBAL_SCOPE)
+				? [{ id: 's3', label: m.s3_destinations_title(), href: resolve('/(app)/system/backups/s3') }]
+				: []),
+			...(hasAnyPermission(['git-repositories:list', 'git-repositories:read'], GLOBAL_SCOPE)
+				? [{ id: 'git', label: m.git_repositories_title(), href: resolve('/(app)/gitops/repositories') }]
+				: [])
+		];
+		return [
+			...(canCreate || canSchedule
+				? [
+						{
+							id: 'create',
+							action: 'create',
+							placement: 'primary',
+							label: m.common_create(),
+							disabled: isReadOnly || (data.source === 'system' && systemExecutionUnsupported),
+							menuItems: [
+								...(canCreate
+									? [
+											{
+												id: 'backup',
+												label: m.backup_create_now(),
+												onclick: resource ? () => resource.open('backup') : () => openAction('create'),
+												disabled: !resource && backupActivity.activeIds.length > 0
+											}
+										]
+									: []),
+								...(canSchedule
+									? [
+											{
+												id: 'schedule',
+												label: m.system_backups_add_schedule(),
+												onclick: resource ? () => resource.open('schedule') : () => openSchedule()
+											}
+										]
+									: [])
+							]
+						} satisfies ActionButton
+					]
+				: []),
+			...(storageTargets.length
+				? [
+						{
+							id: 'backup-storage-targets',
+							action: 'edit',
+							icon: CloudStorageIcon,
+							label: m.backup_storage_targets(),
+							menuItems: storageTargets
+						} satisfies ActionButton
+					]
+				: []),
+			{
+				id: 'refresh',
+				action: 'refresh',
+				placement: 'secondary',
+				iconOnly: true,
+				label: m.common_refresh(),
+				onclick: resource ? resource.refresh : refresh,
+				loading: resource ? resource.refreshing : backupsQuery.isFetching
+			}
+		];
+	}
+
+	const recoveryActions: ActionButton[] = $derived.by(() => [
 		...(canDiscoverBackups && !policyCollection.recoveryKeyStored
 			? [
 					{
@@ -629,7 +664,9 @@
 		icon={BackupIcon}
 		title={m.system_backups_empty_title()}
 		description={m.system_backups_empty_description()}
-		actionLabel={isReadOnly || !canCreateBackups ? undefined : m.common_create()}
+		actionLabel={isReadOnly || !canCreateBackups || (data.source === 'system' && systemExecutionUnsupported)
+			? undefined
+			: m.common_create()}
 		onAction={() => openAction('create')}
 	/>
 {/snippet}
@@ -722,14 +759,6 @@
 	>
 		<div class="space-y-5 py-2">
 			{#if action === 'create'}
-				<SelectWithLabel
-					id="manual-backup-type"
-					value={backupType}
-					onValueChange={changeBackupType}
-					label={m.backups_backup_type()}
-					description={m.backups_backup_type_description()}
-					options={backupTypeOptions}
-				/>
 				<SelectWithLabel
 					id="manual-backup-configuration"
 					value={backupConfiguration}
@@ -895,70 +924,78 @@
 	</ResponsiveDialog>
 {/snippet}
 
-<SettingsPageLayout
-	title={m.system_backups_title()}
-	description={m.system_backups_description()}
-	pageType="management"
-	showReadOnlyTag={isReadOnly}
-	{actionButtons}
->
-	{#snippet mainContent()}
-		<div class="space-y-8">
-			{@render recoveryKeySummary()}
-			{#if systemExecutionUnsupported}
-				<Alert.Root>
-					<InfoIcon class="size-4" />
-					<Alert.Description>{m.system_backups_execution_unsupported()}</Alert.Description>
-				</Alert.Root>
-			{/if}
+{#snippet sourceTabs()}
+	<BackupSourceTabs
+		source={data.source}
+		showSystem={data.canListSystemBackups}
+		showVolumes={data.canListVolumes}
+		showResources={data.canListResources}
+	/>
+{/snippet}
 
-			<SettingsSection title={m.system_backups_schedules()} variant="plain">
-				{#if policyCollection.policies.length || systemVolumePolicyCollection.policies.length}
-					<div class="grid grid-cols-1 gap-1.5 text-xs text-muted-foreground sm:grid-cols-2 xl:grid-cols-3">
-						{#each policyCollection.policies as policy (policy.id)}
-							<BackupPolicyCard
-								{policy}
-								resourceType="system"
-								onEdit={() => openSchedule('system', policy.id)}
-								editDisabled={isReadOnly || !canUpdateBackupPolicies}
-							/>
-						{/each}
-						{#each systemVolumePolicyCollection.policies as policy (policy.id)}
-							<BackupPolicyCard
-								{policy}
-								resourceType="volume"
-								showStopContainers
-								onEdit={() => openSchedule('volume', policy.id)}
-								editDisabled={isReadOnly || !canUpdateBackupPolicies}
-							/>
-						{/each}
-					</div>
-				{:else}
-					<p class="text-sm text-muted-foreground">{m.system_backups_no_schedules()}</p>
-				{/if}
-				{#if unmanagedBackupRetentionDays !== undefined}
-					<p class="text-sm text-muted-foreground">
-						{Number(unmanagedBackupRetentionDays) > 0
-							? m.unmanaged_backup_retention_summary({ days: Number(unmanagedBackupRetentionDays) })
-							: m.unmanaged_backup_retention_disabled_summary()}
-						<a href={resolve('/(app)/settings/storage')} class="ml-1 text-primary-text hover:underline">{m.common_edit()}</a>
-					</p>
-				{/if}
-			</SettingsSection>
+{#snippet backupPage(resource: ResourceBackupActions | undefined, content: Snippet, dialogs: Snippet)}
+	<SettingsPageLayout
+		title={m.system_backups_title()}
+		description={m.system_backups_description()}
+		pageType="management"
+		fullWidthSummary
+		showReadOnlyTag={isReadOnly}
+		statCards={resource?.statCards ?? backupHeaderStats()}
+		actionButtons={backupActions(resource)}
+	>
+		{#snippet mainContent()}
+			{@render sourceTabs()}
+			<div class="space-y-8">
+				{@render content()}
+			</div>
+		{/snippet}
+		{#snippet additionalContent()}{@render dialogs()}{/snippet}
+	</SettingsPageLayout>
+{/snippet}
 
-			{#each backupActivity.activeIds as activityId (activityId)}
-				<Alert.Root
-					><Alert.Description>
-						{m.backups_running()}
-						<ArcaneButton
-							action="inspect"
-							customLabel={m.activity_view_activity()}
-							onclick={() => activityStore.openCenter(activityId)}
-						/>
-					</Alert.Description></Alert.Root
-				>
-			{/each}
+{#snippet nativeContent()}
+	{#if data.source === 'system'}
+		{@render recoveryKeySummary()}
+		{#if recoveryActions.length}<ActionButtonGroup buttons={recoveryActions} />{/if}
+	{/if}
+	{#if data.source === 'system' && systemExecutionUnsupported}
+		<Alert.Root>
+			<InfoIcon class="size-4" />
+			<Alert.Description>{m.system_backups_execution_unsupported()}</Alert.Description>
+		</Alert.Root>
+	{/if}
 
+	<BackupPolicyTable
+		rows={backupPolicySchedules(data.source === 'volume' ? systemVolumePolicyCollection.policies : policyCollection.policies, {
+			run:
+				!isReadOnly && canCreateBackups && (data.source === 'volume' || !systemExecutionUnsupported)
+					? (id) => {
+							openAction('create');
+							backupConfiguration = id;
+						}
+					: undefined,
+			edit:
+				!isReadOnly && canUpdateBackupPolicies
+					? (id) => openSchedule(data.source === 'volume' ? 'volume' : 'system', id)
+					: undefined
+		})}
+	/>
+
+	{#each backupActivity.activeIds as activityId (activityId)}
+		<Alert.Root
+			><Alert.Description>
+				{m.backups_running()}
+				<ArcaneButton
+					action="inspect"
+					customLabel={m.activity_view_activity()}
+					onclick={() => activityStore.openCenter(activityId)}
+				/>
+			</Alert.Description></Alert.Root
+		>
+	{/each}
+
+	<SettingsSection id="backup-history" title={m.backup_history_section()} variant="plain">
+		{#if backups}
 			<SystemBackupTable
 				emptyState={backupsEmptyState}
 				{backups}
@@ -966,43 +1003,67 @@
 				onRetry={() => backupsQuery.refetch()}
 				onRestore={(item) => openAction('restore', item)}
 				onRestoreFiles={openRestoreFiles}
+				onBrowse={browseBackup}
 				onRestoreVolume={openVolumeRestore}
 				onUpload={(item) => openAction('upload', item)}
 				onDelete={(item) => openAction('delete', item)}
 				onOpenVolume={openVolumeBackups}
 			/>
-		</div>
-	{/snippet}
-	{#snippet additionalContent()}
-		{#if scheduleSession > 0}
-			{#key scheduleSession}
-				<SystemBackupScheduleDialog
-					bind:open={scheduleOpen}
-					initialType={scheduleType}
-					policyId={editingScheduleId}
-					systemPolicies={policyCollection.policies}
-					volumePolicies={systemVolumePolicyCollection.policies}
-					recoveryKeyStored={policyCollection.recoveryKeyStored}
-					executionSupported={policyCollection.executionSupported}
-					destinations={data.destinations}
-					volumeOptions={systemVolumeOptions}
-					volumeOptionsLoading={systemVolumeOptionsLoading}
-					onLoadVolumeOptions={loadSystemVolumeOptions}
-					onSystemSaved={(policies) => {
-						policyCollection = { ...policyCollection, policies };
-						void queryClient.invalidateQueries({ queryKey: queryKeys.systemBackups.policies() });
-					}}
-					onVolumeSaved={(policies) => {
-						systemVolumePolicyCollection = { policies };
-						void queryClient.invalidateQueries({ queryKey: queryKeys.systemBackups.systemVolumeConfig() });
-					}}
-				/>
-			{/key}
 		{/if}
+		{#if unmanagedBackupRetentionDays !== undefined}
+			<p class="text-sm text-muted-foreground">
+				{Number(unmanagedBackupRetentionDays) > 0
+					? m.unmanaged_backup_retention_summary({ days: Number(unmanagedBackupRetentionDays) })
+					: m.unmanaged_backup_retention_disabled_summary()}
+				<a href={resolve('/(app)/settings/storage')} class="ml-1 text-primary-text hover:underline">{m.common_edit()}</a>
+			</p>
+		{/if}
+	</SettingsSection>
+{/snippet}
 
-		{@render recoveryKeyDialog()}
-		{@render importKeyDialog()}
-		{@render actionDialog()}
-		{@render restoreFilesDialog()}
-	{/snippet}
-</SettingsPageLayout>
+{#snippet nativeDialogs()}
+	{#if scheduleSession > 0}
+		{#key scheduleSession}
+			<SystemBackupScheduleDialog
+				bind:open={scheduleOpen}
+				initialType={scheduleType}
+				policyId={editingScheduleId}
+				systemPolicies={policyCollection.policies}
+				volumePolicies={systemVolumePolicyCollection.policies}
+				recoveryKeyStored={policyCollection.recoveryKeyStored}
+				executionSupported={policyCollection.executionSupported}
+				destinations={data.destinations}
+				volumeOptions={systemVolumeOptions}
+				volumeOptionsLoading={systemVolumeOptionsLoading}
+				onSystemSaved={(policies) => {
+					policyCollection = { ...policyCollection, policies };
+					void queryClient.invalidateQueries({ queryKey: queryKeys.systemBackups.policies() });
+				}}
+				onVolumeSaved={(policies) => {
+					systemVolumePolicyCollection = { policies };
+					void queryClient.invalidateQueries({ queryKey: queryKeys.systemBackups.systemVolumeConfig() });
+				}}
+			/>
+		{/key}
+	{/if}
+
+	{@render recoveryKeyDialog()}
+	{@render importKeyDialog()}
+	{@render actionDialog()}
+	{@render restoreFilesDialog()}
+{/snippet}
+
+{#if browseId && browseEnvironment}
+	{#key `${data.source}:${browseEnvironment}:${browseId}`}
+		<BackupBrowser
+			id={browseId}
+			environmentId={browseEnvironment}
+			source={data.source}
+			recoveryKeyStored={policyCollection.recoveryKeyStored}
+		/>
+	{/key}
+{:else if data.source === 'resources'}
+	<ResourceGitBackups layout={backupPage} />
+{:else}
+	{@render backupPage(undefined, nativeContent, nativeDialogs)}
+{/if}

@@ -127,7 +127,11 @@ func TestCanAccessSurfaceEvaluatesScopeModesAndLandingChildren(t *testing.T) {
 	backupsPS := authz.NewPermissionSet()
 	backupsPS.AddGlobal(authz.PermSystemBackupsList)
 	require.True(t, authz.CanAccessSurface(backupsPS, "settings.category.systembackups", "env-a"))
-	require.False(t, authz.CanAccessSurface(nonAdminPS, "settings.category.systembackups", "env-a"))
+	require.False(t, authz.CanAccessSurface(authz.NewPermissionSet(), "settings.category.systembackups", "env-a"))
+	gitBackupsPS := authz.NewPermissionSet()
+	gitBackupsPS.AddEnv("env-a", authz.PermGitOpsList)
+	require.True(t, authz.CanAccessSurface(gitBackupsPS, "settings.category.systembackups", "env-a"))
+	require.False(t, authz.CanAccessSurface(gitBackupsPS, "settings.category.systembackups", "env-b"))
 
 	environmentAdminPS := authz.NewPermissionSet()
 	environmentAdminPS.AddEnv("env-a", authz.AllPermissions()...)

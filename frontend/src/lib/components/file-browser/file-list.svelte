@@ -1,5 +1,7 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
+	import { SvelteMap } from 'svelte/reactivity';
 
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
 	import { UniversalMobileCard, type ColumnSpec, type MobileFieldVisibility } from '#lib/components/arcane-table/index.js';
@@ -9,6 +11,8 @@
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
 	import {
+		ArrowDownIcon,
+		ArrowRightIcon,
 		FolderOpenIcon,
 		FileTextIcon,
 		DownloadIcon,
@@ -33,23 +37,33 @@
 		currentPath,
 		persistKey = 'arcane-file-browser-table',
 		onNavigate,
+		loadFolder,
 		onRefresh,
 		onDelete,
 		onDownload,
 		onPreview,
 		onRestoreFromBackup,
-		minimal = false
+		minimal = false,
+		pageSize,
+		openFilesOnClick = false,
+		remotePage,
+		remoteRequest = $bindable()
 	}: {
 		files: WorkspaceFileEntry[];
 		currentPath: string;
 		persistKey?: string;
 		onNavigate: (path: string) => void;
+		loadFolder?: (path: string) => Promise<WorkspaceFileEntry[]>;
 		onRefresh: () => void;
 		onDelete?: (file: WorkspaceFileEntry) => Promise<unknown>;
-		onDownload: (file: WorkspaceFileEntry) => Promise<void>;
-		onPreview: (file: WorkspaceFileEntry) => void;
+		onDownload?: (file: WorkspaceFileEntry) => Promise<void>;
+		onPreview?: (file: WorkspaceFileEntry) => void;
 		onRestoreFromBackup?: (file: WorkspaceFileEntry) => void;
 		minimal?: boolean;
+		pageSize?: number;
+		openFilesOnClick?: boolean;
+		remotePage?: Paginated<WorkspaceFileEntry>;
+		remoteRequest?: SearchPaginationSortRequest;
 	} = $props();
 
 	// Kept for component API compatibility with callers that pass the current path.
@@ -57,7 +71,7 @@
 	void currentPath;
 
 	let requestOptions = $state<SearchPaginationSortRequest>({
-		pagination: { page: 1, limit: 100 },
+		pagination: { page: 1, limit: untrack(() => pageSize ?? 100) },
 		sort: { column: 'name', direction: 'asc' }
 	});
 
@@ -99,14 +113,50 @@
 		});
 	});
 
-	const itemsPaginated = $derived<Paginated<WorkspaceFileEntry & { id: string }>>({
-		data: sortedFiles.map((f) => ({ ...f, id: f.path })),
-		pagination: {
-			currentPage: 1,
-			totalPages: 1,
-			totalItems: sortedFiles.length,
-			itemsPerPage: sortedFiles.length
+	type FileRow = WorkspaceFileEntry & { id: string; depth: number };
+	type FolderState = { status: 'loading' } | { status: 'ready'; children: WorkspaceFileEntry[] };
+	const expanded = new SvelteMap<string, FolderState>();
+
+	async function toggleFolder(item: WorkspaceFileEntry) {
+		if (expanded.delete(item.path)) return;
+		if (!loadFolder) return;
+
+		const loading: FolderState = { status: 'loading' };
+		expanded.set(item.path, loading);
+		const result = await tryCatch(loadFolder(item.path));
+		if (expanded.get(item.path) !== loading) return;
+		if (result.error) {
+			expanded.delete(item.path);
+			toast.error(m.common_load_failed({ resource: item.name }), { description: result.error.message });
+			return;
 		}
+		const children = result.data
+			.slice()
+			.sort((left, right) => Number(right.isDirectory) - Number(left.isDirectory) || left.name.localeCompare(right.name));
+		expanded.set(item.path, { status: 'ready', children });
+	}
+
+	function flattenRows(entries: WorkspaceFileEntry[], depth = 0): FileRow[] {
+		return entries.flatMap((file): FileRow[] => {
+			const row = { ...file, id: file.path, depth };
+			const folder = file.isDirectory ? expanded.get(file.path) : undefined;
+			return folder?.status === 'ready' ? [row, ...flattenRows(folder.children, depth + 1)] : [row];
+		});
+	}
+
+	const itemsPaginated = $derived.by<Paginated<FileRow>>(() => {
+		if (remotePage) {
+			return { ...remotePage, data: flattenRows(remotePage.data) };
+		}
+		const totalItems = sortedFiles.length;
+		const limit = pageSize ? Math.max(1, requestOptions.pagination?.limit ?? pageSize) : totalItems || 1;
+		const totalPages = Math.max(1, Math.ceil(totalItems / limit));
+		const currentPage = Math.min(totalPages, requestOptions.pagination?.page ?? 1);
+		const start = (currentPage - 1) * limit;
+		return {
+			data: flattenRows(sortedFiles.slice(start, start + limit)),
+			pagination: { currentPage, totalPages, totalItems, itemsPerPage: limit }
+		};
 	});
 
 	function formatBytes(value: number) {
@@ -142,7 +192,7 @@
 	async function handleDownload(file: WorkspaceFileEntry) {
 		const operationResult2 = await tryCatch(
 			(async () => {
-				await onDownload(file);
+				await onDownload?.(file);
 			})()
 		);
 		if (operationResult2.error !== null) {
@@ -152,11 +202,11 @@
 		}
 	}
 
-	const columns = [
-		{ accessorKey: 'name', title: m.common_name(), sortable: true, cell: NameCell },
-		{ accessorKey: 'size', title: m.common_size(), sortable: true, cell: SizeCell },
-		{ accessorKey: 'modTime', title: m.common_created(), sortable: true, cell: CreatedCell }
-	] satisfies ColumnSpec<WorkspaceFileEntry & { id: string }>[];
+	const columns = $derived([
+		{ accessorKey: 'name', title: m.common_name(), sortable: !remoteRequest, cell: NameCell },
+		{ accessorKey: 'size', title: m.common_size(), sortable: !remoteRequest, cell: SizeCell },
+		{ accessorKey: 'modTime', title: m.common_created(), sortable: !remoteRequest, cell: CreatedCell }
+	] satisfies ColumnSpec<FileRow>[]);
 
 	const mobileFields = [
 		{ id: 'size', label: m.common_size(), defaultVisible: true },
@@ -164,42 +214,71 @@
 	];
 </script>
 
-{#snippet NameCell({ item }: { item: WorkspaceFileEntry })}<TableIdentityCell
-		icon={item.isDirectory ? FolderOpenIcon : FileTextIcon}
+{#snippet Disclosure(item: WorkspaceFileEntry)}
+	{@const open = expanded.has(item.path)}
+	<button
+		type="button"
+		class="inline-flex size-7 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+		aria-expanded={open}
+		aria-label={open ? m.collapse_file_folder({ name: item.name }) : m.expand_file_folder({ name: item.name })}
+		onclick={(event) => {
+			event.stopPropagation();
+			void toggleFolder(item);
+		}}
 	>
-		<div class="flex items-center gap-2">
-			{#if item.isDirectory}
-				<ResourceNameLink hitArea="cell" onclick={() => onNavigate(item.path)}>
-					{item.name}
-				</ResourceNameLink>
-			{:else}
-				<span class="font-medium">{item.name}</span>
-			{/if}
-			{#if item.isSymlink}
-				<Tooltip.Provider>
-					<Tooltip.Root>
-						<Tooltip.Trigger>
-							<span class="inline-flex items-center gap-1 text-xs">
-								<ExternalLinkIcon class="size-3 text-primary" />
+		{#if open}<ArrowDownIcon class="size-4" />{:else}<ArrowRightIcon class="size-4" />{/if}
+	</button>
+{/snippet}
+
+{#snippet NameCell({ item }: { item: FileRow })}
+	<div
+		class="ms-(--file-row-indent) flex min-w-0 items-center gap-1"
+		style:--file-row-indent={Math.min(item.depth, 12) * 18 + 'px'}
+	>
+		{#if loadFolder}
+			{#if item.isDirectory}{@render Disclosure(item)}{:else}<span class="w-7 shrink-0"></span>{/if}
+		{/if}
+		<TableIdentityCell icon={item.isDirectory ? FolderOpenIcon : FileTextIcon}>
+			<div class="flex items-center gap-2">
+				{#if item.isDirectory}
+					<ResourceNameLink hitArea="cell" onclick={() => onNavigate(item.path)}>
+						{item.name}
+					</ResourceNameLink>
+				{:else if openFilesOnClick && onPreview}
+					<ResourceNameLink hitArea="cell" onclick={() => onPreview?.(item)}>{item.name}</ResourceNameLink>
+				{:else}
+					<span class="font-medium">{item.name}</span>
+				{/if}
+				{#if item.isSymlink}
+					<Tooltip.Provider>
+						<Tooltip.Root>
+							<Tooltip.Trigger>
+								<span class="inline-flex items-center gap-1 text-xs">
+									<ExternalLinkIcon class="size-3 text-primary" />
+									{#if item.linkTarget === '(external)'}
+										<span class="text-warning">(external)</span>
+									{/if}
+								</span>
+							</Tooltip.Trigger>
+							<Tooltip.Content>
 								{#if item.linkTarget === '(external)'}
-									<span class="text-warning">(external)</span>
+									<p>{m.volumes_symlink_external_tooltip()}</p>
+								{:else if item.linkTarget}
+									<p>{m.volumes_symlink_target_tooltip({ target: item.linkTarget })}</p>
+								{:else}
+									<p>{m.volumes_symlink_tooltip()}</p>
 								{/if}
-							</span>
-						</Tooltip.Trigger>
-						<Tooltip.Content>
-							{#if item.linkTarget === '(external)'}
-								<p>{m.volumes_symlink_external_tooltip()}</p>
-							{:else if item.linkTarget}
-								<p>{m.volumes_symlink_target_tooltip({ target: item.linkTarget })}</p>
-							{:else}
-								<p>{m.volumes_symlink_tooltip()}</p>
-							{/if}
-						</Tooltip.Content>
-					</Tooltip.Root>
-				</Tooltip.Provider>
-			{/if}
-		</div>
-	</TableIdentityCell>{/snippet}
+							</Tooltip.Content>
+						</Tooltip.Root>
+					</Tooltip.Provider>
+				{/if}
+			</div>
+		</TableIdentityCell>
+		{#if expanded.get(item.path)?.status === 'loading'}<span role="status" class="text-xs text-muted-foreground"
+				>{m.common_loading()}</span
+			>{/if}
+	</div>
+{/snippet}
 
 {#snippet SizeCell({ item, value }: { item: WorkspaceFileEntry; value: unknown })}
 	<span class="text-sm text-muted-foreground">
@@ -209,66 +288,72 @@
 
 {#snippet CreatedCell({ value }: { value: unknown })}
 	<span class="text-sm text-muted-foreground">
-		{formatDateTimeShort(String(value))}
+		{value ? formatDateTimeShort(String(value)) : '-'}
 	</span>
 {/snippet}
 
 {#snippet RowActions({ item }: { item: WorkspaceFileEntry })}
-	<RowActionsMenu openMenuLabel={m.actions_for_name({ name: item.name })}>
-		{#if !item.isDirectory}
-			<DropdownMenu.Item onclick={() => onPreview(item)}>
-				<EyeOnIcon class="size-4" />
-				{m.common_view()}
-			</DropdownMenu.Item>
-			<DropdownMenu.Item onclick={() => handleDownload(item)}>
-				<DownloadIcon class="size-4" />
-				{m.templates_download()}
-			</DropdownMenu.Item>
-			{#if onRestoreFromBackup && !item.isSymlink}
-				<DropdownMenu.Item onclick={() => onRestoreFromBackup(item)}>
-					<RestartIcon class="size-4" />
-					{m.restore_from_backup()}
+	{#if onDelete || (!item.isDirectory && (onPreview || onDownload || onRestoreFromBackup))}
+		<RowActionsMenu openMenuLabel={m.actions_for_name({ name: item.name })}>
+			{#if !item.isDirectory}
+				{#if onPreview}<DropdownMenu.Item onclick={() => onPreview?.(item)}>
+						<EyeOnIcon class="size-4" />
+						{m.common_view()}
+					</DropdownMenu.Item>{/if}
+				{#if onDownload}<DropdownMenu.Item onclick={() => handleDownload(item)}>
+						<DownloadIcon class="size-4" />
+						{m.templates_download()}
+					</DropdownMenu.Item>{/if}
+				{#if onRestoreFromBackup && !item.isSymlink}
+					<DropdownMenu.Item onclick={() => onRestoreFromBackup(item)}>
+						<RestartIcon class="size-4" />
+						{m.restore_from_backup()}
+					</DropdownMenu.Item>
+				{/if}
+				<DropdownMenu.Separator />
+			{/if}
+			{#if onDelete}
+				<DropdownMenu.Item variant="destructive" onclick={() => handleDelete(item)}>
+					<TrashIcon class="size-4" />
+					{m.common_delete()}
 				</DropdownMenu.Item>
 			{/if}
-			<DropdownMenu.Separator />
-		{/if}
-		{#if onDelete}
-			<DropdownMenu.Item variant="destructive" onclick={() => handleDelete(item)}>
-				<TrashIcon class="size-4" />
-				{m.common_delete()}
-			</DropdownMenu.Item>
-		{/if}
-	</RowActionsMenu>
+		</RowActionsMenu>
+	{/if}
 {/snippet}
 
-{#snippet FileMobileCardSnippet({
-	item,
-	mobileFieldVisibility
-}: {
-	item: WorkspaceFileEntry;
-	mobileFieldVisibility: MobileFieldVisibility;
-})}
-	<UniversalMobileCard
-		{item}
-		icon={{ component: item.isDirectory ? FolderOpenIcon : FileTextIcon }}
-		title={(item) => item.name}
-		fields={[
-			{
-				label: m.common_size(),
-				getValue: (item) => (item.isDirectory ? '--' : formatBytes(item.size)),
-				icon: EyeOnIcon,
-				iconVariant: 'gray',
-				show: mobileFieldVisibility['size'] ?? true
-			}
-		]}
-		footer={{
-			label: m.common_created(),
-			getValue: (item) => formatDateTimeShort(item.modTime),
-			icon: ClockIcon || 'div'
-		}}
-		rowActions={RowActions}
-		onclick={() => item.isDirectory && onNavigate(item.path)}
-	/>
+{#snippet MobileActions({ item }: { item: FileRow })}
+	{#if loadFolder && item.isDirectory}{@render Disclosure(item)}{/if}
+	{@render RowActions({ item })}
+{/snippet}
+
+{#snippet FileMobileCardSnippet({ item, mobileFieldVisibility }: { item: FileRow; mobileFieldVisibility: MobileFieldVisibility })}
+	<div class="ms-(--file-row-indent)" style:--file-row-indent={Math.min(item.depth, 6) * 12 + 'px'}>
+		<UniversalMobileCard
+			{item}
+			icon={{ component: item.isDirectory ? FolderOpenIcon : FileTextIcon }}
+			title={(item) => item.name}
+			fields={[
+				{
+					label: m.common_size(),
+					getValue: (item) => (item.isDirectory ? '--' : formatBytes(item.size)),
+					icon: EyeOnIcon,
+					iconVariant: 'gray',
+					show: mobileFieldVisibility['size'] ?? true
+				}
+			]}
+			footer={{
+				label: m.common_created(),
+				getValue: (item) => (item.modTime ? formatDateTimeShort(item.modTime) : '-'),
+				icon: ClockIcon || 'div'
+			}}
+			rowActions={MobileActions}
+			onclick={() => {
+				if (item.isDirectory) onNavigate(item.path);
+				else if (openFilesOnClick) onPreview?.(item);
+			}}
+		/>
+	</div>
 {/snippet}
 
 <div
@@ -280,15 +365,21 @@
 		contract="files"
 		{persistKey}
 		items={itemsPaginated}
-		bind:requestOptions
+		bind:requestOptions={
+			() => remoteRequest ?? requestOptions,
+			(next) => {
+				if (remoteRequest) remoteRequest = next;
+				else requestOptions = next;
+			}
+		}
 		bind:mobileFieldVisibility
 		{columns}
 		{mobileFields}
 		rowActions={RowActions}
 		mobileCard={FileMobileCardSnippet}
 		unstyled
-		withoutPagination
-		withoutSearch
+		withoutPagination={!pageSize && !remoteRequest}
+		withoutSearch={!remoteRequest}
 		selectionDisabled
 	/>
 </div>

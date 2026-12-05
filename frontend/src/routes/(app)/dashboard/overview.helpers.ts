@@ -198,7 +198,7 @@ function environmentDetailHref(environmentId: string): string {
 
 function failedJobHref(environmentId: string, jobId: string): string {
 	const [group = '', ...target] = jobId.split(':');
-	if (group === 'gitops-sync') return resolve('/(app)/gitops');
+	if (group === 'gitops-sync') return resolve('/(app)/system/backups?source=resources');
 	if (group === 'volume-backup' && target.length > 0) {
 		return resolve(`/(app)/volumes/[volumeName]?tab=backups&env=${encodeURIComponent(environmentId)}`, {
 			volumeName: target.join(':')

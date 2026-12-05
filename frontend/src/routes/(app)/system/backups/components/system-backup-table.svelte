@@ -40,6 +40,7 @@
 		onRetry,
 		onRestore,
 		onRestoreFiles,
+		onBrowse,
 		onRestoreVolume,
 		onUpload,
 		onDelete,
@@ -51,6 +52,7 @@
 		onRetry: () => Promise<unknown>;
 		onRestore: (backup: BackupRow) => void;
 		onRestoreFiles: (backup: BackupRow) => void;
+		onBrowse: (backup: BackupRow) => void;
 		onRestoreVolume?: (backup: BackupRow) => void;
 		onUpload: (backup: BackupRow) => void;
 		onDelete: (backup: BackupRow) => void;
@@ -98,6 +100,11 @@
 
 {#snippet RowActions({ item }: { item: BackupRow })}
 	<RowActionsMenu name={item.resourceName}>
+		{#if item.status === 'succeeded'}
+			<DropdownMenu.Item onclick={() => onBrowse(item)}
+				><FileTextIcon class="size-4" />{m.browse_backup_files()}</DropdownMenu.Item
+			>
+		{/if}
 		{#if item.resourceType === 'system'}
 			{#if canRestoreBackups}
 				{#if item.environmentId === LOCAL_DOCKER_ENVIRONMENT_ID}

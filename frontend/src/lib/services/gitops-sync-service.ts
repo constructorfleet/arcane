@@ -53,8 +53,8 @@ class GitOpsSyncService extends BaseAPIService {
 		return this.handleResponse(this.api.get(`/agents/${environmentId}/gitops/syncs/${syncId}/status`));
 	}
 
-	async browseFiles(environmentId: string, syncId: string, path?: string): Promise<GitOpsBrowseResponse> {
-		const params = path ? { path } : {};
+	async browseFiles(environmentId: string, syncId: string, path?: string, revision?: string): Promise<GitOpsBrowseResponse> {
+		const params = { path, revision };
 		return this.handleResponse(this.api.get(`/agents/${environmentId}/gitops/syncs/${syncId}/files`, { params }));
 	}
 

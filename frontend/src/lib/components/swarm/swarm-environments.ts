@@ -21,13 +21,16 @@ export type SwarmEnvironments = {
 	scope: string;
 };
 
-function swarmReadableEnvironments(permission: string): EnvironmentRef[] {
-	return readableEnvironments(permission).filter((environment) => hasPermission('swarm:read', environment.id));
+function swarmReadableEnvironments(permission: string, environmentId?: string): EnvironmentRef[] {
+	return readableEnvironments(permission, environmentId).filter((environment) => hasPermission('swarm:read', environment.id));
 }
 
-export async function loadSwarmEnvironments(permission: string, { all = false } = {}): Promise<SwarmEnvironments> {
+export async function loadSwarmEnvironments(
+	permission: string,
+	{ all = false, environmentId }: { all?: boolean; environmentId?: string } = {}
+): Promise<SwarmEnvironments> {
 	await environmentStore.ready;
-	const readable = swarmReadableEnvironments(permission);
+	const readable = swarmReadableEnvironments(permission, environmentId);
 	const readStatus = all ? readEachEnvironment : sumAcrossEnvironments;
 	const status = await readStatus(readable, (scope, config) => swarmService.getSwarmStatus(scope, config), {
 		enabled: false
@@ -50,18 +53,21 @@ export async function loadSwarmEnvironments(permission: string, { all = false } 
 	};
 }
 
-export function swarmEnvironmentsQueryOptions(permission: string, { all = false } = {}) {
+export function swarmEnvironmentsQueryOptions(
+	permission: string,
+	{ all = false, environmentId }: { all?: boolean; environmentId?: string } = {}
+) {
 	return {
 		queryKey: [
 			...queryKeys.swarm.environments(
-				swarmReadableEnvironments(permission)
+				swarmReadableEnvironments(permission, environmentId)
 					.map((environment) => environment.id)
 					.join(','),
 				permission
 			),
 			all
 		],
-		queryFn: () => loadSwarmEnvironments(permission, { all })
+		queryFn: () => loadSwarmEnvironments(permission, { all, environmentId })
 	};
 }
 export function swarmManagerQueryOptions(scope: {

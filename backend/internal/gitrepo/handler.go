@@ -51,9 +51,10 @@ type (
 	}
 
 	BrowseFilesInput struct {
-		ID     string `path:"id" doc:"Repository ID"`
-		Branch string `query:"branch" doc:"Branch to browse"`
-		Path   string `query:"path" doc:"Path within repository (optional)"`
+		ID          string `path:"id" doc:"Repository ID"`
+		Branch      string `query:"branch" doc:"Branch to browse"`
+		Path        string `query:"path" doc:"Path within repository (optional)"`
+		ComposeOnly bool   `query:"composeOnly" doc:"Find Compose stack entry files in the branch"`
 	}
 
 	SyncGitRepositoriesInput struct {
@@ -194,7 +195,7 @@ func (h *GitRepositoryHandler) BrowseFiles(ctx context.Context, input *BrowseFil
 		return nil, huma.Error400BadRequest("branch parameter is required")
 	}
 
-	result, err := h.repoService.BrowseFiles(ctx, input.ID, input.Branch, input.Path)
+	result, err := h.repoService.BrowseFiles(ctx, input.ID, input.Branch, input.Path, input.ComposeOnly)
 	if err != nil {
 		return nil, huma.Error400BadRequest("Failed to test git repository connection: " + err.Error())
 	}

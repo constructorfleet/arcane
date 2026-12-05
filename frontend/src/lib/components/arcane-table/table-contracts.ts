@@ -73,15 +73,15 @@ export const tableContracts = {
 		kind: 'record',
 		identity: { column: 'title', resource: 'event', icon: 'EventsIcon', navigation: 'none' }
 	},
-	'gitops-syncs': {
-		owner: 'routes/(app)/gitops/components/sync-table.svelte',
-		kind: 'resource',
-		identity: { column: 'name', resource: 'sync', icon: 'GitBranchIcon', navigation: 'available-target' }
+	'repository-stack-candidates': {
+		owner: 'routes/(app)/gitops/repositories/[id]/stacks/+page.svelte',
+		kind: 'record',
+		identity: { column: 'path', resource: 'stack candidate', icon: 'StacksIcon', navigation: 'none' }
 	},
 	'gitops-repositories': {
 		owner: 'routes/(app)/gitops/repositories/components/repository-table.svelte',
 		kind: 'resource',
-		identity: { column: 'name', resource: 'repository', icon: 'GitBranchIcon', navigation: 'none' }
+		identity: { column: 'name', resource: 'repository', icon: 'GitBranchIcon', navigation: 'available-target' }
 	},
 	'image-builds': {
 		owner: 'routes/(app)/images/builds/components/image-build-history-panel.svelte',
@@ -210,6 +210,21 @@ export const tableContracts = {
 		owner: 'routes/(app)/system/authentication/components/oidc-mapping-table.svelte',
 		kind: 'record',
 		identity: { column: 'claimValue', resource: 'mapping', icon: 'SecurityIcon', navigation: 'action' }
+	},
+	'managed-storage': {
+		owner: 'routes/(app)/system/managed-storage/+page.svelte',
+		kind: 'record',
+		identity: { column: 'kind', resource: 'storage location', icon: 'LocalFolderComputerIcon', navigation: 'action' }
+	},
+	'backup-configurations': {
+		owner: 'routes/(app)/system/backups/components/backup-policy-table.svelte',
+		kind: 'record',
+		identity: { column: 'scope', resource: 'backup configuration', icon: 'BackupIcon', navigation: 'none' }
+	},
+	'resource-backup-history': {
+		owner: 'routes/(app)/system/backups/components/resource-backup-schedules.svelte',
+		kind: 'record',
+		identity: { column: 'resource', resource: 'backup', icon: 'BackupIcon', navigation: 'none' }
 	},
 	'system-backups': {
 		owner: 'routes/(app)/system/backups/components/system-backup-table.svelte',

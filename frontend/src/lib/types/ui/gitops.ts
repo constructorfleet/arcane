@@ -5,6 +5,7 @@ export type GitRepositoryWritable =
 	| 'name'
 	| 'url'
 	| 'provider'
+	| 'uses'
 	| 'authType'
 	| 'username'
 	| 'sshHostKeyVerification'
@@ -50,6 +51,8 @@ export type GitOpsSyncWritable =
 	| 'preDeployTimeoutSec'
 	| 'preDeployNetworkMode';
 
-export type GitOpsSyncCreate = CreateRequest<GitOpsSync, GitOpsSyncWritable, 'name' | 'repositoryId' | 'branch'>;
+export type GitOpsSyncCreate = CreateRequest<GitOpsSync, GitOpsSyncWritable, 'name' | 'repositoryId' | 'branch'> & {
+	runOnCreate?: boolean;
+};
 
 export type GitOpsSyncUpdate = UpdateRequest<GitOpsSync, GitOpsSyncWritable>;

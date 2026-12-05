@@ -1,4 +1,7 @@
+export type GitRepositoryUse = 'import' | 'storage' | 'backup';
+
 export interface GitRepository {
+	uses?: GitRepositoryUse[];
 	id: string;
 	name: string;
 	url: string;
@@ -111,6 +114,7 @@ export interface FileTreeNode {
 }
 
 export interface GitOpsBrowseResponse {
+	revision?: string;
 	path: string;
 	files: FileTreeNode[];
 }

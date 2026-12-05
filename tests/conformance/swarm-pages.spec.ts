@@ -967,6 +967,12 @@ test('Create stack imports from Git and opens the saved bundle', async ({ page }
 			'/gitops/repositories': resourcePage([
 				{ id: 'fixture-repo', name: 'Fixture repository', enabled: true }
 			]),
+			'/gitops/repositories/fixture-repo/files': {
+				success: true,
+				data: {
+					files: [{ name: 'compose.yml', path: 'observability/compose/compose.yml', type: 'file' }]
+				}
+			},
 			'/gitops/repositories/fixture-repo/branches': {
 				success: true,
 				data: { branches: [{ name: 'main', isDefault: true }] }
@@ -1008,13 +1014,13 @@ test('Create stack imports from Git and opens the saved bundle', async ({ page }
 	await expect(page).toHaveURL(/\/swarm\/stacks\/new/);
 	await page.getByRole('button', { name: 'Import Compose from Git', exact: true }).click();
 	const dialog = page.getByRole('dialog', { name: 'Import Compose from Git' });
-	await expect(dialog.getByRole('textbox', { name: 'Stack name' })).toHaveValue('');
-	await dialog.getByRole('textbox', { name: 'Stack name' }).fill('observability');
 	await dialog.getByRole('combobox', { name: 'Git Repository' }).click();
 	await page.getByRole('option', { name: 'Fixture repository' }).click();
+	await dialog.getByRole('button', { name: 'Find Compose files', exact: true }).click();
 	await dialog
-		.getByRole('textbox', { name: 'Compose path in repository' })
-		.fill('observability/compose/compose.yml');
+		.getByRole('button', { name: 'observability/compose/compose.yml', exact: true })
+		.click();
+	await expect(dialog.getByRole('textbox', { name: 'Stack name' })).toHaveValue('observability');
 	await dialog.getByRole('button', { name: 'Import Compose from Git', exact: true }).click();
 	await expect(page).toHaveURL(/\/swarm\/stacks\/observability\?.*tab=compose/);
 	await expect(page.getByRole('tab', { name: 'Source', exact: true })).toHaveCount(0);

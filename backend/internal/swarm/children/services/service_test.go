@@ -302,7 +302,7 @@ func TestListServicesFiltersResourceReferencesBeforePagination(t *testing.T) {
 			SortParams: pagination.SortParams{Sort: "name", Order: pagination.SortAsc},
 		}
 
-		items, page, err := service.ListServicesPaginated(t.Context(), params)
+		items, page, err := service.ListServicesPaginated(t.Context(), params, nil)
 		require.NoError(t, err)
 		require.Len(t, items, 1)
 		require.Equal(t, "vip", items[0].ID)
@@ -314,6 +314,29 @@ func TestListServicesFiltersResourceReferencesBeforePagination(t *testing.T) {
 		require.EqualValues(t, 2, page.TotalItems)
 		require.Equal(t, filter, params.Filters)
 	}
+
+	saved := []types.SwarmServiceSummary{
+		{ID: "saved:planned", Name: "planned", SavedOnly: true},
+		{ID: "saved:vip", Name: "vip", SavedOnly: true},
+	}
+	params := pagination.QueryParams{
+		Params:     pagination.Params{Limit: -1},
+		SortParams: pagination.SortParams{Sort: "name", Order: pagination.SortAsc},
+	}
+	items, page, err := service.ListServicesPaginated(t.Context(), params, saved)
+	require.NoError(t, err)
+	require.EqualValues(t, 4, page.TotalItems)
+	require.Len(t, items, 4)
+	require.Equal(t, "saved:planned", items[2].ID)
+	require.True(t, items[2].SavedOnly)
+	require.Equal(t, "vip", items[3].ID)
+	require.False(t, items[3].SavedOnly)
+	params.Start, params.Limit = 2, 1
+	items, page, err = service.ListServicesPaginated(t.Context(), params, saved)
+	require.NoError(t, err)
+	require.EqualValues(t, 4, page.TotalItems)
+	require.Len(t, items, 1)
+	require.Equal(t, "planned", items[0].Name)
 }
 
 func TestAggregateMergesEnvironments(t *testing.T) {

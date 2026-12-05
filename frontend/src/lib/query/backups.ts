@@ -10,18 +10,20 @@ import { fetchAcrossEnvironments } from '#lib/utils/environments.js';
 export function systemBackupHistoryQuery(
 	scope: string,
 	environments: EnvironmentRef[],
-	requestOptions: SearchPaginationSortRequest
+	requestOptions: SearchPaginationSortRequest,
+	resourceType?: 'system' | 'volume'
 ) {
+	const request = resourceType ? { ...requestOptions, filters: { ...requestOptions.filters, resourceType } } : requestOptions;
 	return queryOptions({
-		queryKey: queryKeys.systemBackups.history(scope, requestOptions),
+		queryKey: queryKeys.systemBackups.history(scope, request),
 		queryFn: () =>
 			environments.length > 0
-				? fetchAcrossEnvironments(environments, requestOptions, (id, request, config) =>
+				? fetchAcrossEnvironments(environments, request, (id, request, config) =>
 						systemBackupService.listHistory(id, request, config)
 					)
 				: fetchAcrossEnvironments(
 						environmentStore.available.filter((env) => env.id === LOCAL_DOCKER_ENVIRONMENT_ID),
-						requestOptions,
+						request,
 						(_id, request, config) => systemBackupService.listManagerHistory(request, config)
 					)
 	});

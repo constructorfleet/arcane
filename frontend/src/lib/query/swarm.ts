@@ -25,12 +25,19 @@ export function swarmNodeListQuery(swarm: SwarmEnvironments, requestOptions: Sea
 	});
 }
 
-export function swarmServiceListQuery(swarm: SwarmEnvironments, requestOptions: SearchPaginationSortRequest) {
+export function swarmServiceListQuery(
+	swarm: SwarmEnvironments,
+	requestOptions: SearchPaginationSortRequest,
+	{ includeSaved = false }: { includeSaved?: boolean } = {}
+) {
+	const request = includeSaved
+		? { ...requestOptions, filters: { ...requestOptions.filters, includeSaved: true } }
+		: requestOptions;
 	return queryOptions({
-		queryKey: queryKeys.swarm.services(swarm.scope, requestOptions),
+		queryKey: queryKeys.swarm.services(swarm.scope, request),
 		queryFn: async () =>
 			withFailedEnvironments(
-				await fetchAcrossEnvironments(swarm.environments, requestOptions, (id, request, config) =>
+				await fetchAcrossEnvironments(swarm.environments, request, (id, request, config) =>
 					swarmService.getServices(request, id, config)
 				),
 				swarm.failedEnvironments

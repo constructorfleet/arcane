@@ -135,6 +135,7 @@
 	}
 
 	const initialName = $derived(getInitialName());
+	const viewOnly = $derived(data.viewOnly);
 	const reviewingAdoption = $derived(data.usesObservedCompose && !data.replacementSecretFile);
 	const backHref = $derived(
 		previousResourcePath(
@@ -529,7 +530,7 @@
 					queryClient.invalidateQueries({ queryKey: queryKeys.swarm.kvSourceActions(destinationId) }),
 					queryClient.invalidateQueries({ queryKey: queryKeys.swarm.stack(destinationId, name) })
 				]);
-				if (data.adoptedStackName) {
+				if (data.adoptedStackName || backHref.startsWith('/system/managed-storage')) {
 					await goto(backHref, { refreshAll: true });
 					return;
 				}
@@ -562,9 +563,10 @@
 			(stackWorkspace.files.some((file) => file.relativePath === data.replacementSecretFile) &&
 				!!stackWorkspace.contents[data.replacementSecretFile])
 	);
-	const canSaveSource = $derived(replacementReady && canSubmit && !ui.deploying && (!isEditMode || sourceChanged));
+	const canSaveSource = $derived(!viewOnly && replacementReady && canSubmit && !ui.deploying && (!isEditMode || sourceChanged));
 	const showDeploySource = $derived(
-		isEditMode &&
+		!viewOnly &&
+			isEditMode &&
 			hasPermission('swarm-stacks:update', destinationId) &&
 			(!data.serviceSource ||
 				(hasPermission('swarm-services:create', destinationId) && hasPermission('swarm-services:update', destinationId)))
@@ -594,63 +596,78 @@
 			{/if}
 		{/snippet}
 		{#snippet actions(size)}
-			{#if data.serviceSource && isEditMode && hasPermission('swarm-services:delete', destinationId) && hasPermission('swarm-stacks:delete', destinationId)}
+			{#if viewOnly}
+				{#if hasPermission('swarm-stacks:update', destinationId)}
+					<ArcaneButton
+						action="edit"
+						{size}
+						customLabel={m.storage_edit_workspace()}
+						onclick={() => {
+							const url = new URL(page.url.href);
+							url.searchParams.delete('viewOnly');
+							void goto(url);
+						}}
+					/>
+				{/if}
+			{:else}
+				{#if data.serviceSource && isEditMode && hasPermission('swarm-services:delete', destinationId) && hasPermission('swarm-stacks:delete', destinationId)}
+					<ArcaneButton
+						action="remove"
+						{size}
+						title={m.common_remove()}
+						disabled={ui.saving || ui.deploying}
+						onclick={removeServiceSource}
+					/>
+				{/if}
+				{#if !isEditMode && !data.adoptedStackName && hasPermission('swarm-stacks:create', destinationId) && hasPermission('git-repositories:read', '')}
+					<ArcaneButton action="pull" {size} customLabel={m.swarm_stack_import_git()} onclick={() => (importOpen = true)} />
+				{/if}
 				<ArcaneButton
-					action="remove"
+					action="cancel"
 					{size}
-					title={m.common_remove()}
-					disabled={ui.saving || ui.deploying}
-					onclick={removeServiceSource}
-				/>
-			{/if}
-			{#if !isEditMode && !data.adoptedStackName && hasPermission('swarm-stacks:create', destinationId) && hasPermission('git-repositories:read', '')}
-				<ArcaneButton action="pull" {size} customLabel={m.swarm_stack_import_git()} onclick={() => (importOpen = true)} />
-			{/if}
-			<ArcaneButton
-				action="cancel"
-				{size}
-				title={m.common_cancel()}
-				tone="ghost"
-				disabled={ui.saving || ui.deploying}
-				onclick={cancelEdit}
-			/>
-			{#if !isEditMode && !data.adoptedStackName && !data.selectedTemplate && data.canUseTemplates}
-				<ArcaneButton
-					action="template"
-					{size}
-					title={m.common_use_template()}
+					title={m.common_cancel()}
 					tone="ghost"
-					customLabel={m.common_use_template()}
-					href={resourceDetailHref(resolve('/(app)/projects/templates'))}
+					disabled={ui.saving || ui.deploying}
+					onclick={cancelEdit}
 				/>
-			{/if}
-			{#if !data.usesObservedCompose && !data.editorTitleKind && !data.composeResource && !data.onboardConfigs && (activeStackTab === 'compose' || activeStackTab === 'override')}<SaveAsTemplate
-					{size}
-					sourceName={data.composeService || inputs.name.value}
-					kind={data.serviceSource || data.composeService || data.selectedTemplate?.kind === 'service' ? 'service' : 'stack'}
-					disabled={!inputs.composeContent.value.trim() || ui.saving || ui.deploying}
-					getSource={getTemplateSource}
-				/>{/if}
-			<ArcaneButton
-				action="save"
-				{size}
-				title={submitLabel}
-				customLabel={submitLabel}
-				disabled={!canSaveSource}
-				loading={ui.saving}
-				loadingLabel={m.common_saving()}
-				onclick={() => handleSaveStackSource()}
-			/>
-			{#if showDeploySource && !data.replacementSecretFile}
+				{#if !isEditMode && !data.adoptedStackName && !data.selectedTemplate && data.canUseTemplates}
+					<ArcaneButton
+						action="template"
+						{size}
+						title={m.common_use_template()}
+						tone="ghost"
+						customLabel={m.common_use_template()}
+						href={resourceDetailHref(resolve('/(app)/projects/templates'))}
+					/>
+				{/if}
+				{#if !data.usesObservedCompose && !data.editorTitleKind && !data.composeResource && !data.onboardConfigs && (activeStackTab === 'compose' || activeStackTab === 'override')}<SaveAsTemplate
+						{size}
+						sourceName={data.composeService || inputs.name.value}
+						kind={data.serviceSource || data.composeService || data.selectedTemplate?.kind === 'service' ? 'service' : 'stack'}
+						disabled={!inputs.composeContent.value.trim() || ui.saving || ui.deploying}
+						getSource={getTemplateSource}
+					/>{/if}
 				<ArcaneButton
-					action="deploy"
+					action="save"
 					{size}
-					title={sourceChanged ? m.projects_save_and_deploy() : m.deploy_saved_source()}
-					customLabel={sourceChanged ? m.projects_save_and_deploy() : m.deploy_saved_source()}
-					disabled={!canDeploySource}
-					loading={ui.deploying}
-					onclick={handleDeployFromEditor}
+					title={submitLabel}
+					customLabel={submitLabel}
+					disabled={!canSaveSource}
+					loading={ui.saving}
+					loadingLabel={m.common_saving()}
+					onclick={() => handleSaveStackSource()}
 				/>
+				{#if showDeploySource && !data.replacementSecretFile}
+					<ArcaneButton
+						action="deploy"
+						{size}
+						title={sourceChanged ? m.projects_save_and_deploy() : m.deploy_saved_source()}
+						customLabel={sourceChanged ? m.projects_save_and_deploy() : m.deploy_saved_source()}
+						disabled={!canDeploySource}
+						loading={ui.deploying}
+						onclick={handleDeployFromEditor}
+					/>
+				{/if}
 			{/if}
 		{/snippet}
 	</ComposeSourceHeader>
@@ -678,7 +695,28 @@
 							</Alert.Description>
 						</Alert.Root>
 					{/if}
-					{#if reviewingAdoption}
+					{#if viewOnly}
+						{@const path = data.workspaceFile}
+						{#if path && (isProtectedStackFile(path) || path.endsWith('.env'))}
+							<p role="status">{m.storage_read_only()}</p>
+						{:else if path && stackWorkspace.binaryFiles[path]}
+							<p role="status">{m.workspace_binary_readonly()}</p>
+						{:else}
+							<CodePanel
+								variant="plain"
+								open={true}
+								title={path ?? (data.composeFile === 'override' ? m.compose_override_file() : data.composePath)}
+								language={path ? detectWorkspaceFileLanguage(path, stackWorkspace.contents[path] ?? '') : 'yaml'}
+								value={path
+									? (stackWorkspace.contents[path] ?? '')
+									: data.composeFile === 'override'
+										? data.overrideTemplate
+										: data.defaultTemplate}
+								readOnly
+								fileId="managed-storage:bundle"
+							/>
+						{/if}
+					{:else if reviewingAdoption}
 						<div class="flex min-h-0 flex-1 flex-col">
 							<CodePanel
 								variant="plain"

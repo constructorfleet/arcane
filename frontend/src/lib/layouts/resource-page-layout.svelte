@@ -24,6 +24,7 @@
 
 	interface Props {
 		title: string;
+		leading?: Snippet;
 		subtitle?: string;
 		actionButtons?: ActionButton[];
 		statCards?: StatCardConfig[];
@@ -34,6 +35,7 @@
 
 	let {
 		title,
+		leading,
 		subtitle,
 		actionButtons = [],
 		statCards = [],
@@ -45,7 +47,14 @@
 
 <div class={cn('space-y-5 page-top-inset md:space-y-7', className)}>
 	<header class="flex flex-col items-stretch justify-between gap-x-4 gap-y-2 sm:flex-row sm:flex-wrap sm:items-start sm:gap-y-0">
-		<h1 class="text-2xl font-bold sm:text-3xl">{title}</h1>
+		{#if leading}
+			<div class="flex min-w-0 items-center gap-2">
+				{@render leading()}
+				<h1 class="text-2xl font-bold sm:text-3xl">{title}</h1>
+			</div>
+		{:else}
+			<h1 class="text-2xl font-bold sm:text-3xl">{title}</h1>
+		{/if}
 		<div class="w-full min-w-0 sm:w-auto sm:flex-1" data-slot="resource-list-actions">
 			<ActionButtonGroup buttons={actionButtons} />
 		</div>

@@ -1,3 +1,4 @@
+import { redirect } from '@sveltejs/kit';
 import type { QueryClient } from '@tanstack/svelte-query';
 
 import { projectWorkspaceFolderQuery } from '#lib/query/projects.js';
@@ -23,6 +24,7 @@ async function loadGlobalVariables(queryClient: QueryClient) {
 }
 
 export const load: PageLoad = async ({ params, parent, url }) => {
+	if (url.searchParams.get('from') === 'gitops') redirect(307, '/system/backups?source=resources');
 	const { queryClient, user } = await parent();
 	const envId = await resolveDetailEnvironmentId(url);
 

@@ -277,6 +277,11 @@ and broader cache/provider behavior remain open.
 - [ ] GIT-06 — Make emergency live edits explicit and provide a way to carry the change back to deployment source.
 - [ ] GIT-07 — Export or reference secrets safely; keep SOPS-compatible encrypted files for the existing homelab GitOps path.
 
+QA verified declared repository uses, one-time imports, and read-only managed
+storage browsing. Resource backups to Git preserve the saved bundle and SOPS
+ciphertext, and history can browse a specific revision. See
+[the QA checklist](RESOURCE_QA.md) for open deployment and restore checks.
+
 Proposed approach: direct and repository-managed stacks share a deployment
 pipeline and bundle format. Whether UI Git changes push directly, open PRs,
 or support both remains an explicit design decision.

@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"filippo.io/age"
 	"github.com/go-git/go-billy/v5/osfs"
 	gogit "github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing/transport/client"
@@ -38,16 +39,19 @@ import (
 	"getarcane.dev/arcane/v3/internal/gitrepo"
 	"getarcane.dev/arcane/v3/internal/imageupdate"
 	projectpkg "getarcane.dev/arcane/v3/internal/project"
+	"getarcane.dev/arcane/v3/internal/registry"
 	"getarcane.dev/arcane/v3/internal/scheduler/entityjobs"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow/flowtest"
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
 	"getarcane.dev/arcane/v3/internal/settings"
+	"getarcane.dev/arcane/v3/internal/swarm"
 	activitylib "getarcane.dev/arcane/v3/pkg/activity"
 	francistest "getarcane.dev/arcane/v3/pkg/francis/testing"
 	"getarcane.dev/arcane/v3/pkg/gitutil"
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/arcane/v3/pkg/pagination"
 	"getarcane.dev/arcane/v3/pkg/projects"
+	libswarm "getarcane.dev/arcane/v3/pkg/swarm"
 	"getarcane.dev/types/v3"
 )
 
@@ -873,9 +877,13 @@ func setupGitOpsBackupTestService(t *testing.T) *backupTestEnv {
 		ProjectService:  projectService,
 		EventService:    eventService,
 		SettingsService: settingsService,
-		Ctx:             ctx,
-		Scheduler:       scheduler,
-		Admission:       newGitOpsAdmissionGateForTest(t),
+		SwarmService: swarm.NewSwarmService(swarm.SwarmServiceParams{
+			SettingsService: settingsService,
+			RegistryService: &registry.ContainerRegistryService{},
+		}),
+		Ctx:       ctx,
+		Scheduler: scheduler,
+		Admission: newGitOpsAdmissionGateForTest(t),
 	})
 	// The test scheduler runs submitted jobs inline, which runs the sync workflow.
 	harness := flowtest.New(t, activity.NewActivityService(db, nil))
@@ -1537,4 +1545,109 @@ func (s *gitOpsSyncTestScheduler) RemoveJob(_ context.Context, name string) {
 
 func (s *gitOpsSyncTestScheduler) HasJob(_ string) bool {
 	return false
+}
+
+func TestGitOpsBackup_CreatingScheduleDoesNotPublish(t *testing.T) {
+	env := setupGitOpsBackupTestService(t)
+	pushRemoteCommit(t, env.remote, env.repoURL, "Seed backup destination", map[string]string{"README": "Backups"})
+	previous := env.remoteHead(t)
+	schedule, err := env.service.CreateSync(t.Context(), "0", SyncUpdate{
+		Request: types.GitOpsSync{
+			Name:            "scheduled-backup",
+			Mode:            types.GitOpsSyncModeBackup,
+			ProjectID:       &env.project.ID,
+			RepositoryID:    "repo-backup",
+			Branch:          "main",
+			BackupDirectory: "backups/demo",
+			AutoSync:        true,
+			SyncInterval:    60,
+		},
+		Submitted: map[string]bool{"autoSync": true, "syncInterval": true, "runOnCreate": true, "backupOnSave": true},
+		Actor:     types.SystemUser,
+	})
+	require.NoError(t, err)
+	assert.True(t, schedule.AutoSync)
+	assert.False(t, schedule.BackupOnSave)
+	assert.Nil(t, schedule.LastBackupAt)
+	assert.Equal(t, previous, env.remoteHead(t))
+
+	_, err = env.service.PerformSync(t.Context(), SyncRequest{SyncID: schedule.ID, EnvironmentID: "0", Actor: types.SystemUser})
+	require.NoError(t, err)
+	assert.NotEqual(t, previous, env.remoteHead(t))
+}
+
+func TestGitOpsBackup_PublishesManagedSwarmBundlesWithCiphertext(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("ARCANE_SWARM_STACK_SOURCES_DIRECTORY", root)
+	env := setupGitOpsBackupTestService(t)
+	for _, backup := range []struct{ target, folder string }{
+		{"swarm_stack", "stacks"},
+		{"swarm_service", "services"},
+	} {
+		t.Run(backup.target, func(t *testing.T) {
+			const name = "qa-example"
+			bundle := filepath.Join(root, backup.folder, name)
+			const compose = "services:\n  app:\n    image: busybox:1.37\n"
+			writeBackupProjectFile(t, bundle, types.SwarmCDComposePath, compose)
+			writeBackupProjectFile(t, bundle, "files/example.conf", "config")
+			// An unreadable SOPS file can still be preserved byte for byte.
+			identity, err := age.GenerateX25519Identity()
+			require.NoError(t, err)
+			ciphertext, err := libswarm.EncryptSourceSecret([]byte("token: fixture\n"), "secrets/token.yaml", identity.Recipient().String())
+			require.NoError(t, err)
+			writeBackupProjectFile(t, bundle, "secrets/token.yaml", string(ciphertext))
+
+			destination := filepath.ToSlash(filepath.Join(backup.folder, name))
+			schedule, err := env.service.CreateSync(t.Context(), "0", SyncUpdate{
+				Request: types.GitOpsSync{
+					Name:            backup.target,
+					ProjectName:     name,
+					Mode:            types.GitOpsSyncModeBackup,
+					TargetType:      backup.target,
+					RepositoryID:    "repo-backup",
+					Branch:          "main",
+					BackupDirectory: destination,
+				},
+				Submitted: map[string]bool{"autoSync": true, "backupOnSave": true},
+				Actor:     types.SystemUser,
+			})
+			require.NoError(t, err)
+			require.NotNil(t, schedule.LastBackupAt, "%v", kit.FromPtr(schedule.LastSyncError))
+			checkout := env.checkoutRemote(t)
+			for file, content := range map[string]string{
+				types.SwarmCDComposePath: compose,
+				"files/example.conf":     "config",
+				"secrets/token.yaml":     string(ciphertext),
+			} {
+				got, readErr := os.ReadFile(filepath.Join(checkout, destination, file))
+				require.NoError(t, readErr)
+				assert.Equal(t, content, string(got))
+			}
+		})
+	}
+}
+
+func TestGitOpsBackup_BrowsesFilesAtSelectedRevision(t *testing.T) {
+	env := setupGitOpsBackupTestService(t)
+	writeBackupProjectFile(t, env.projectPath, "config/original.txt", "first revision")
+	syncRecord := env.createBackup(t, types.GitOpsSync{BackupPaths: []string{"config"}})
+	revision := env.remoteHead(t)
+	require.NoError(t, os.Remove(filepath.Join(env.projectPath, "config", "original.txt")))
+	writeBackupProjectFile(t, env.projectPath, "config/replacement.txt", "second revision")
+
+	_, err := env.service.PerformSync(t.Context(), SyncRequest{SyncID: syncRecord.ID, EnvironmentID: "0", Actor: types.SystemUser})
+	require.NoError(t, err)
+
+	oldFiles, err := env.service.BrowseFiles(t.Context(), "0", syncRecord.ID, "backups/demo/config", revision)
+	require.NoError(t, err)
+	require.Len(t, oldFiles.Files, 1)
+	assert.Equal(t, "original.txt", oldFiles.Files[0].Name)
+
+	newFiles, err := env.service.BrowseFiles(t.Context(), "0", syncRecord.ID, "backups/demo/config", "")
+	require.NoError(t, err)
+	require.Len(t, newFiles.Files, 1)
+	assert.Equal(t, "replacement.txt", newFiles.Files[0].Name)
+
+	_, err = env.service.BrowseFiles(t.Context(), "0", syncRecord.ID, "..", revision)
+	require.ErrorContains(t, err, "within the backup directory")
 }

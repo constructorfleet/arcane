@@ -78,7 +78,7 @@ func NewService(
 	return &Service{docker: dockerService, ensureManager: ensureManager, listTasks: listTasks}
 }
 
-func (s *Service) ListServicesPaginated(ctx context.Context, params pagination.QueryParams) ([]types.SwarmServiceSummary, pagination.Response, error) {
+func (s *Service) ListServicesPaginated(ctx context.Context, params pagination.QueryParams, saved []types.SwarmServiceSummary) ([]types.SwarmServiceSummary, pagination.Response, error) {
 	if err := s.ensureManager(ctx); err != nil {
 		return nil, pagination.Response{}, err
 	}
@@ -106,7 +106,20 @@ func (s *Service) ListServicesPaginated(ctx context.Context, params pagination.Q
 			return !serviceUsesNetwork(service, networkID)
 		})
 	}
-	return s.PaginateSummaries(ctx, items, params)
+	summaries, err := s.summarizeServices(ctx, items)
+	if err != nil {
+		return nil, pagination.Response{}, err
+	}
+	deployed := make(map[string]struct{}, len(items))
+	for _, item := range items {
+		deployed[item.Spec.Name] = struct{}{}
+	}
+	for _, source := range saved {
+		if _, exists := deployed[source.Name]; !exists {
+			summaries = append(summaries, source)
+		}
+	}
+	return paginateServiceSummaries(summaries, params)
 }
 
 func serviceMatchesResources(service swarm.Service, filters map[string]string) bool {
@@ -156,6 +169,10 @@ func (s *Service) PaginateSummaries(
 		return nil, pagination.Response{}, err
 	}
 
+	return paginateServiceSummaries(summaries, params)
+}
+
+func paginateServiceSummaries(summaries []types.SwarmServiceSummary, params pagination.QueryParams) ([]types.SwarmServiceSummary, pagination.Response, error) {
 	result := servicePagination.SearchOrderAndPaginate(summaries, params)
 	return result.Items, pagination.BuildResponse(result.TotalCount, result.TotalAvailable, params), nil
 }

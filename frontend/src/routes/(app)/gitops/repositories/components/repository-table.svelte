@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
 	import { useQueryClient } from '@tanstack/svelte-query';
 	import { toast } from 'svelte-sonner';
 
@@ -6,8 +8,10 @@
 	import CreatedAtCell from '#lib/components/arcane-table/cells/created-at-cell.svelte';
 	import EnabledStatusCell from '#lib/components/arcane-table/cells/enabled-status-cell.svelte';
 	import RemoveMenuItem from '#lib/components/arcane-table/cells/remove-menu-item.svelte';
+	import DetailLinksMenu from '#lib/components/arcane-table/detail-links-menu.svelte';
 	import type { ColumnSpec, BulkAction } from '#lib/components/arcane-table/index.js';
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
+	import ResourceNameLink from '#lib/components/arcane-table/resource-name-link.svelte';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
 	import TableIdentityCell from '#lib/components/arcane-table/table-identity-cell.svelte';
 	import IfPermitted from '#lib/components/if-permitted.svelte';
@@ -29,8 +33,10 @@
 	import type { GitRepository } from '#lib/types/gitops.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
+	import { hasPermission } from '#lib/utils/auth.js';
 	import { bulkConfirmAndRun, confirmAndRun } from '#lib/utils/bulk-actions.js';
-	import { hasShownPermission } from '#lib/utils/environments.js';
+	import { hasShownPermission, readableEnvironments } from '#lib/utils/environments.js';
+	import { resourceDetailHref } from '#lib/utils/resource-navigation.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	type FieldVisibility = Record<string, boolean>;
@@ -39,12 +45,18 @@
 		repositories,
 		selectedIds = $bindable(),
 		requestOptions = $bindable(),
-		onEditRepository
+		onEditRepository,
+		storageRepositoryIds,
+		backupRepositoryIds,
+		checkingRepositoryUses
 	}: {
 		repositories: Paginated<GitRepository>;
 		selectedIds: string[];
 		requestOptions: SearchPaginationSortRequest;
 		onEditRepository: (repository: GitRepository) => void;
+		storageRepositoryIds: ReadonlySet<string>;
+		backupRepositoryIds: ReadonlySet<string>;
+		checkingRepositoryUses: boolean;
 	} = $props();
 
 	const queryClient = useQueryClient();
@@ -130,6 +142,23 @@
 		isLoading.testing = false;
 	}
 
+	function roles(item: GitRepository) {
+		return [
+			...(item.uses?.includes('import') ? [m.git_import_source()] : []),
+			...(item.uses?.includes('storage') || storageRepositoryIds.has(item.id) ? [m.managed_storage()] : []),
+			...(item.uses?.includes('backup') || backupRepositoryIds.has(item.id) ? [m.git_backup_destination()] : [])
+		];
+	}
+	const canBrowse = $derived(
+		readableEnvironments('swarm-stacks:create').length > 0 && hasShownPermission('git-repositories:read')
+	);
+
+	const canViewRepository = $derived(hasPermission('git-repositories:read', ''));
+
+	function repositoryHref(item: GitRepository) {
+		return resourceDetailHref(resolve('/(app)/gitops/repositories/[id]', { id: item.id }));
+	}
+
 	const columns = [
 		{ accessorKey: 'id', title: m.common_id(), hidden: true },
 		{
@@ -150,6 +179,7 @@
 			sortable: true,
 			cell: AuthTypeCell
 		},
+		{ id: 'use', title: m.repository_use(), cell: UseCell },
 		{
 			accessorKey: 'enabled',
 			title: m.common_status(),
@@ -174,11 +204,23 @@
 	];
 </script>
 
-{#snippet NameCell({ value }: { value: unknown })}
+{#snippet UseCell({ item }: { item: GitRepository })}
+	<div class="flex flex-wrap gap-1">
+		{#each roles(item) as role (role)}
+			<Badge variant="blue">{role}</Badge>
+		{:else}
+			<span class="text-muted-foreground">–</span>
+		{/each}
+	</div>
+{/snippet}
+
+{#snippet NameCell({ item }: { item: GitRepository })}
 	<TableIdentityCell icon={GitBranchIcon}>
-		<div class="flex items-center gap-2">
-			<span class="font-medium">{value}</span>
-		</div>
+		{#if canViewRepository}
+			<ResourceNameLink href={repositoryHref(item)} title={item.name}>{item.name}</ResourceNameLink>
+		{:else}
+			<span class="font-medium">{item.name}</span>
+		{/if}
 	</TableIdentityCell>
 {/snippet}
 
@@ -208,8 +250,9 @@
 		{item}
 		icon={{ component: GitBranchIcon }}
 		title={(item) => item.name}
+		href={(item) => (canViewRepository ? repositoryHref(item) : undefined)}
 		subtitle={(item) => ((mobileFieldVisibility['id'] ?? false) ? item.id : item.url)}
-		badges={[{ variant: 'blue' as const, text: m.resource_repository_cap() }]}
+		badges={roles(item).map((text) => ({ variant: 'blue' as const, text }))}
 		fields={[
 			{
 				label: m.git_repository_url(),
@@ -232,6 +275,33 @@
 
 {#snippet RowActions({ item }: { item: GitRepository })}
 	<RowActionsMenu name={item.name}>
+		<DetailLinksMenu
+			href={repositoryHref(item)}
+			tabs={[
+				{ value: 'overview', label: m.common_overview(), href: repositoryHref(item), visible: canViewRepository },
+				{
+					value: 'storage',
+					label: m.managed_storage(),
+					href: resourceDetailHref(`${resolve('/(app)/system/managed-storage')}?repository=${encodeURIComponent(item.id)}`),
+					visible: storageRepositoryIds.has(item.id),
+					related: true
+				},
+				{
+					value: 'backups',
+					label: m.system_backups_title(),
+					href: resourceDetailHref(
+						`${resolve('/(app)/system/backups')}?source=resources&repository=${encodeURIComponent(item.id)}`
+					),
+					visible: backupRepositoryIds.has(item.id),
+					related: true
+				}
+			]}
+		/>
+		{#if item.enabled && canBrowse && !checkingRepositoryUses && (item.uses?.includes('import') ?? (!storageRepositoryIds.has(item.id) && !backupRepositoryIds.has(item.id)))}
+			<DropdownMenu.Item onclick={() => goto(resolve('/(app)/gitops/repositories/[id]/stacks', { id: item.id }))}>
+				<GitBranchIcon class="size-4" />{m.browse_stacks()}
+			</DropdownMenu.Item>
+		{/if}
 		<IfPermitted perm="git-repositories:test">
 			<DropdownMenu.Item onclick={() => handleTest(item.id, item.name)} disabled={isLoading.testing}>
 				<TestTubeIcon class="size-4" />

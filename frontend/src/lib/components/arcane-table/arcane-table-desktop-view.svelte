@@ -44,6 +44,7 @@
 		onToggleRowExpanded,
 		scrollElement,
 		loading = false,
+		compactEmpty = false,
 		empty,
 		wrapText = false
 	}: {
@@ -67,6 +68,7 @@
 		onToggleRowExpanded?: (rowId: string) => void;
 		scrollElement?: HTMLElement;
 		loading?: boolean;
+		compactEmpty?: boolean;
 		empty: Snippet;
 		wrapText?: boolean;
 	} = $props();
@@ -363,7 +365,7 @@
 
 {#snippet emptyState()}
 	<Table.Row variant="static">
-		<Table.Cell colspan={columnsCount} class="h-48">
+		<Table.Cell colspan={columnsCount} class={compactEmpty ? 'h-14' : 'h-48'}>
 			{@render empty()}
 		</Table.Cell>
 	</Table.Row>

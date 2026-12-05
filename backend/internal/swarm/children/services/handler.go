@@ -6,6 +6,8 @@ import (
 	"github.com/containerd/errdefs"
 	"github.com/danielgtaylor/huma/v2"
 
+	"getarcane.dev/arcane/v3/internal/middleware"
+	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/types/v3"
@@ -13,9 +15,10 @@ import (
 
 type (
 	Handler struct {
-		service  *Service
-		audit    func(ctx context.Context, environmentID, action, resourceType, resourceID, resourceName string, metadata map[string]any)
-		mapError func(err error, fallback string) error
+		service      *Service
+		savedSources func(context.Context, string) ([]types.SwarmServiceSummary, error)
+		audit        func(ctx context.Context, environmentID, action, resourceType, resourceID, resourceName string, metadata map[string]any)
+		mapError     func(err error, fallback string) error
 	}
 
 	ListSwarmServicesInput struct {
@@ -31,6 +34,7 @@ type (
 		ServiceIDs         string `query:"serviceIds" doc:"Exact service IDs, comma-separated"`
 		Start              int    `query:"start" default:"0" doc:"Start index for pagination"`
 		Limit              int    `query:"limit" default:"20" doc:"Number of items per page"`
+		IncludeSaved       bool   `query:"includeSaved" doc:"Include saved standalone services that have no deployed Docker service"`
 	}
 
 	GetSwarmServiceInput struct {
@@ -82,10 +86,11 @@ type (
 
 func NewHandler(
 	service *Service,
+	savedSources func(context.Context, string) ([]types.SwarmServiceSummary, error),
 	audit func(ctx context.Context, environmentID, action, resourceType, resourceID, resourceName string, metadata map[string]any),
 	mapError func(err error, fallback string) error,
 ) *Handler {
-	return &Handler{service: service, audit: audit, mapError: mapError}
+	return &Handler{service: service, savedSources: savedSources, audit: audit, mapError: mapError}
 }
 
 func (h *Handler) ListServices(ctx context.Context, input *ListSwarmServicesInput) (*handlerutil.Page[types.SwarmServiceSummary], error) {
@@ -116,7 +121,18 @@ func (h *Handler) ListServices(ctx context.Context, input *ListSwarmServicesInpu
 		}
 		return &handlerutil.Page[types.SwarmServiceSummary]{Body: body}, nil
 	}
-	items, paginationResp, err := h.service.ListServicesPaginated(ctx, params)
+	var saved []types.SwarmServiceSummary
+	permissions, _ := middleware.PermissionsFromContext(ctx)
+	if input.IncludeSaved && len(params.Filters) == 0 &&
+		permissions.Allows(authz.PermSwarmStacksRead, input.EnvironmentID) &&
+		permissions.Allows(authz.PermSwarmServicesRead, input.EnvironmentID) {
+		var err error
+		saved, err = h.savedSources(ctx, input.EnvironmentID)
+		if err != nil {
+			return nil, h.mapError(err, "Failed to list saved service sources")
+		}
+	}
+	items, paginationResp, err := h.service.ListServicesPaginated(ctx, params, saved)
 	if err != nil {
 		return nil, h.mapError(err, "Failed to list swarm services: "+err.Error())
 	}

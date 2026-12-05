@@ -2,7 +2,6 @@ import { toast } from 'svelte-sonner';
 
 import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 import { m } from '#lib/paraglide/messages.js';
-import { gitOpsSyncService } from '#lib/services/gitops-sync-service.js';
 import { projectService } from '#lib/services/project-service.js';
 import { deployOptionsStore } from '#lib/stores/deploy-options.store.svelte.js';
 import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
@@ -47,7 +46,6 @@ type DestroyConfirmResult = {
 type ProjectActions = {
 	performProjectAction: (action: ProjectActionKind, id: string, environmentId: string) => Promise<void>;
 	handleDestroyProject: (id: string, environmentId: string) => Promise<void>;
-	handleSyncFromGit: (projectId: string, gitOpsSyncId: string, environmentId: string) => Promise<void>;
 	handleBulkUp: (ids: string[]) => Promise<void>;
 	handleBulkDown: (ids: string[]) => Promise<void>;
 	handleBulkRedeploy: (ids: string[]) => Promise<void>;
@@ -188,24 +186,6 @@ export function createProjectActions({
 		});
 	}
 
-	async function handleSyncFromGit(projectId: string, gitOpsSyncId: string, environmentId: string): Promise<void> {
-		const key = rowKey({ id: projectId, environmentId, environmentTagged: true });
-		actionStatus[key] = 'syncing';
-		const result = await tryCatch(gitOpsSyncService.performSync(environmentId, gitOpsSyncId));
-
-		await handleApiResultWithCallbacks({
-			result,
-			message: m.git_sync_failed(),
-			setLoadingState: (value) => {
-				actionStatus[key] = value ? 'syncing' : '';
-			},
-			onSuccess: async () => {
-				toast.success(m.git_sync_success());
-				await refreshProjects();
-			}
-		});
-	}
-
 	async function runBulkAction(ids: string[], config: BulkActionConfig): Promise<void> {
 		if (!ids || ids.length === 0) return;
 
@@ -292,7 +272,6 @@ export function createProjectActions({
 	return {
 		performProjectAction,
 		handleDestroyProject,
-		handleSyncFromGit,
 		handleBulkUp,
 		handleBulkDown,
 		handleBulkRedeploy,

@@ -21,6 +21,7 @@
 		showReadOnlyTag?: boolean;
 		actionButtons?: ActionButton[];
 		statCards?: SettingsStatCard[];
+		fullWidthSummary?: boolean;
 		mainContent: Snippet;
 		additionalContent?: Snippet;
 		class?: string;
@@ -33,6 +34,7 @@
 		showReadOnlyTag = false,
 		actionButtons = [],
 		statCards = [],
+		fullWidthSummary = false,
 		mainContent,
 		additionalContent,
 		class: className = ''
@@ -43,9 +45,29 @@
 	const isMobile = new IsMobile();
 </script>
 
+{#snippet summary()}
+	{#if pageType === 'management' && statCards.length > 0}
+		<div class="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1" data-slot="settings-header-summary">
+			{#each statCards as card, i (i)}
+				{#if i > 0}
+					<div class="h-4 w-px bg-border/50"></div>
+				{/if}
+				<StatCard
+					variant="mini"
+					title={card.title}
+					value={card.value}
+					icon={card.icon}
+					iconColor={card.iconColor}
+					class={card.class}
+				/>
+			{/each}
+		</div>
+	{/if}
+{/snippet}
+
 <div class={cn('page-top-inset pb-5 sm:pb-10', className)}>
 	<div>
-		<div class="flex flex-wrap items-start justify-between gap-4">
+		<div class={cn('flex flex-wrap items-start justify-between gap-4', fullWidthSummary && 'min-h-10')}>
 			<div class="min-w-0 flex-1">
 				<h1 class="text-2xl font-bold sm:text-3xl">{title}</h1>
 				{#if description}
@@ -53,22 +75,8 @@
 						{#if typeof description === 'function'}{@render description()}{:else}{description}{/if}
 					</p>
 				{/if}
-				{#if pageType === 'management' && statCards.length > 0}
-					<div class="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1">
-						{#each statCards as card, i (i)}
-							{#if i > 0}
-								<div class="h-4 w-px bg-border/50"></div>
-							{/if}
-							<StatCard
-								variant="mini"
-								title={card.title}
-								value={card.value}
-								icon={card.icon}
-								iconColor={card.iconColor}
-								class={card.class}
-							/>
-						{/each}
-					</div>
+				{#if !fullWidthSummary}
+					{@render summary()}
 				{/if}
 			</div>
 
@@ -112,6 +120,7 @@
 				{/if}
 			</div>
 		</div>
+		{#if fullWidthSummary}{@render summary()}{/if}
 	</div>
 
 	<div class="mt-5 md:mt-7">

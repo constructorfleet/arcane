@@ -57,7 +57,7 @@
 	let isManualRefreshing = $state(false);
 	let importOpen = $state(false);
 	const queryClient = useQueryClient();
-	const scope = $derived(environmentStore.shownKey);
+	const scope = $derived(data.environmentId ?? environmentStore.shownKey);
 	const showArchived = $derived(page.url.searchParams.get('archived') === 'true');
 	const projectRequestOptions = $derived(withArchivedFilter(baseProjectRequestOptions, showArchived));
 	const countsFallback: ProjectStatusCounts = {
@@ -72,7 +72,7 @@
 	const projectsQuery = createQuery(() => {
 		const queryScope = scope;
 		return {
-			...projectListQuery(queryScope, readableEnvironments('projects:list'), projectRequestOptions),
+			...projectListQuery(queryScope, readableEnvironments('projects:list', data.environmentId), projectRequestOptions),
 			placeholderData: (previous, query) => {
 				if (query?.queryKey[1] === queryScope) return previous;
 				return undefined;
@@ -86,7 +86,7 @@
 	const statusCountsQuery = createQuery(() => {
 		const queryScope = scope;
 		return {
-			...projectStatusCountsQuery(queryScope, readableEnvironments('projects:list')),
+			...projectStatusCountsQuery(queryScope, readableEnvironments('projects:list', data.environmentId)),
 			initialData: data.scope === queryScope ? data.projectStatusCounts : undefined,
 			select: (value) => ({ envId: queryScope, value }),
 			refetchOnMount: false
@@ -94,7 +94,7 @@
 	});
 	const projectTagsQuery = createQuery(() => {
 		const queryScope = scope;
-		const environments = readableEnvironments('projects:list');
+		const environments = readableEnvironments('projects:list', data.environmentId);
 		return {
 			queryKey: queryKeys.projects.tags(queryScope),
 			queryFn: () => fetchProjectTags(environments),

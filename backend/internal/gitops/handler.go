@@ -9,6 +9,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"getarcane.dev/arcane/v3/internal/common"
+	"getarcane.dev/arcane/v3/internal/gitops/children/backup"
 	"getarcane.dev/arcane/v3/internal/middleware"
 	"getarcane.dev/arcane/v3/internal/project"
 	"getarcane.dev/arcane/v3/pkg/authz"
@@ -75,6 +76,7 @@ type (
 		EnvironmentID string `path:"id" doc:"Environment ID"`
 		SyncID        string `path:"syncId" doc:"Sync ID"`
 		Path          string `query:"path" doc:"Path to browse (optional)"`
+		Revision      string `query:"revision" doc:"Full commit hash of a backup revision (optional)"`
 	}
 
 	ImportGitComposeSourceInput struct {
@@ -173,6 +175,16 @@ func (h *GitOpsSyncHandler) CreateSync(ctx context.Context, input *CreateGitOpsS
 	}
 	if backupErr := requireConditionPermissions(ctx, input.EnvironmentID, authz.GitOpsModeConditions, "mode", input.Body.Mode); backupErr != nil {
 		return nil, backupErr
+	}
+
+	if input.Body.Mode == types.GitOpsSyncModeBackup && backup.IsSwarmTarget(input.Body.TargetType) {
+		permissions, _ := middleware.PermissionsFromContext(ctx)
+		if !permissions.Allows(authz.PermSwarmStacksRead, input.EnvironmentID) {
+			return nil, huma.Error403Forbidden("permission denied: " + authz.PermSwarmStacksRead)
+		}
+		if input.Body.TargetType == backup.SwarmServiceTarget && !permissions.Allows(authz.PermSwarmServicesRead, input.EnvironmentID) {
+			return nil, huma.Error403Forbidden("permission denied: " + authz.PermSwarmServicesRead)
+		}
 	}
 
 	sync, err := h.syncService.CreateSync(ctx, input.EnvironmentID, SyncUpdate{
@@ -341,7 +353,12 @@ func (h *GitOpsSyncHandler) GetStatus(ctx context.Context, input *GetSyncStatusI
 }
 
 func (h *GitOpsSyncHandler) BrowseFiles(ctx context.Context, input *BrowseSyncFilesInput) (*handlerutil.Out[types.GitOpsBrowseResponse], error) {
-	response, err := h.syncService.BrowseFiles(ctx, input.EnvironmentID, input.SyncID, input.Path)
+	if input.Revision != "" {
+		if err := h.requireBackupSyncPermission(ctx, input.EnvironmentID, input.SyncID, authz.GitOpsSyncModeConditions); err != nil {
+			return nil, err
+		}
+	}
+	response, err := h.syncService.BrowseFiles(ctx, input.EnvironmentID, input.SyncID, input.Path, input.Revision)
 	if err != nil {
 		apiErr := common.ToAPIError(err)
 		return nil, huma.NewError(apiErr.HTTPStatus(), "Failed to browse GitOps sync files")

@@ -263,6 +263,7 @@ func NewGitOpsSyncService(p GitOpsSyncServiceParams) *GitOpsSyncService {
 		Limits:         s.getEffectiveSyncLimits,
 		LogError:       logError,
 		BranchLock:     s.backups.branchLock,
+		SwarmService:   p.SwarmService,
 	})
 	return s
 }
@@ -535,7 +536,7 @@ func (s *GitOpsSyncService) CreateSync(ctx context.Context, environmentID string
 	case mode != types.GitOpsSyncModeDeploy && !slices.Contains(projectpkg.GitOpsPushModes, mode):
 		return nil, common.Classify(common.ErrValidation, &types.FieldError{Field: "mode", Err: fmt.Errorf("unsupported sync mode %q", change.Request.Mode)})
 	case mode == types.GitOpsSyncModeBackup &&
-		(change.Request.TargetType != "" && change.Request.TargetType != "project" ||
+		(change.Request.TargetType != "" && change.Request.TargetType != "project" && !backup.IsSwarmTarget(change.Request.TargetType) ||
 			change.Request.SyncDirectory || change.Request.PullImageAfterSync || change.Request.RedeployAfterSync ||
 			change.Submitted["composeOverridePath"] || change.Submitted["envContent"] ||
 			hasPreDeployConfig(change.Submitted)):
@@ -629,15 +630,16 @@ func (s *GitOpsSyncService) CreateSync(ctx context.Context, environmentID string
 		EnvironmentID: new(syncRecord.EnvironmentID),
 	})
 
-	// The sync exists even when its first run fails, so that failure can be retried rather than failing creation.
-	if _, syncErr := s.PerformSync(ctx, SyncRequest{
-		EnvironmentID: syncRecord.EnvironmentID,
-		SyncID:        syncRecord.ID,
-		Actor:         change.Actor,
-	}); syncErr != nil {
-		slog.ErrorContext(ctx, "Failed to perform initial sync after creation", "syncId", syncRecord.ID, "error", syncErr)
+	// Keep the backup configuration if an immediate run fails so it can be retried.
+	if !change.Submitted["runOnCreate"] || change.Request.RunOnCreate {
+		if _, syncErr := s.PerformSync(ctx, SyncRequest{
+			EnvironmentID: syncRecord.EnvironmentID,
+			SyncID:        syncRecord.ID,
+			Actor:         change.Actor,
+		}); syncErr != nil {
+			slog.ErrorContext(ctx, "Failed to perform initial sync after creation", "syncId", syncRecord.ID, "error", syncErr)
+		}
 	}
-	// The initial sync above already ran, so the job needs no kick.
 	if syncRecord.AutoSync {
 		s.registerSyncJob(ctx, syncRecord.ID, syncRecord.EnvironmentID, syncRecord.SyncInterval)
 	}
@@ -718,7 +720,7 @@ func (s *GitOpsSyncService) UpdateSync(ctx context.Context, environmentID, id st
 		return nil, common.Classify(common.ErrBadRequest, errDeploymentSyncRetired)
 	}
 
-	if change.Request.TargetType != "" && change.Request.TargetType != "project" ||
+	if change.Submitted["targetType"] ||
 		change.Submitted["composePath"] ||
 		change.Submitted["composeOverridePath"] ||
 		change.Submitted["envContent"] ||
@@ -932,7 +934,7 @@ func (s *GitOpsSyncService) ImportComposeSource(ctx context.Context, environment
 		ProjectName: strings.TrimSpace(req.ProjectName), Branch: strings.TrimSpace(req.Branch),
 		ComposePath: strings.TrimSpace(req.ComposePath), SyncDirectory: true,
 		MaxSyncFiles: maxFiles, MaxSyncTotalSize: maxSize, MaxSyncBinarySize: maxBinary,
-	}, actor)
+	}, actor, req.Revision)
 }
 
 func (s *GitOpsSyncService) ImportStackSource(ctx context.Context, environmentID string, req types.GitStackSourceImportRequest) (*types.SwarmStackSource, error) {
@@ -951,7 +953,7 @@ func (s *GitOpsSyncService) ImportStackSource(ctx context.Context, environmentID
 		ProjectName: strings.TrimSpace(req.StackName), Branch: strings.TrimSpace(req.Branch),
 		ComposePath: strings.TrimSpace(req.ComposePath), TargetType: "swarm_stack", SyncDirectory: true,
 		MaxSyncFiles: maxFiles, MaxSyncTotalSize: maxSize, MaxSyncBinarySize: maxBinary,
-	}, req.ServiceSource)
+	}, req.ServiceSource, req.Revision)
 }
 
 func (s *GitOpsSyncService) PerformSync(ctx context.Context, req SyncRequest) (syncResult *types.GitOpsSyncResult, syncErr error) {
@@ -1111,13 +1113,24 @@ func (s *GitOpsSyncService) CleanupOrphanedSyncsOnStartup(ctx context.Context) e
 	return nil
 }
 
-func (s *GitOpsSyncService) BrowseFiles(ctx context.Context, environmentID, id, localPath string) (*types.GitOpsBrowseResponse, error) {
+func (s *GitOpsSyncService) BrowseFiles(ctx context.Context, environmentID, id, localPath, revision string) (*types.GitOpsBrowseResponse, error) {
 	browseCtx, cancel := context.WithTimeout(ctx, defaultGitSyncTimeout)
 	defer cancel()
 
 	syncRecord, err := s.GetSyncByID(browseCtx, environmentID, id)
 	if err != nil {
 		return nil, err
+	}
+
+	if syncRecord.Mode == types.GitOpsSyncModeBackup {
+		root := path.Clean(syncRecord.BackupDirectory)
+		localPath = path.Clean(localPath)
+		if localPath == "." {
+			localPath = root
+		}
+		if root == "." || (localPath != root && !strings.HasPrefix(localPath, root+"/")) {
+			return nil, common.Classify(common.ErrValidation, &types.FieldError{Field: "path", Err: errors.New("browse path must be within the backup directory")})
+		}
 	}
 
 	repository := syncRecord.Repository
@@ -1130,20 +1143,33 @@ func (s *GitOpsSyncService) BrowseFiles(ctx context.Context, environmentID, id, 
 		return nil, err
 	}
 
-	repoPath, err := s.repoService.Clone(browseCtx, repository.URL, syncRecord.Branch, authConfig, 1)
+	if revision != "" && syncRecord.Mode != types.GitOpsSyncModeBackup {
+		return nil, common.Classify(common.ErrValidation, errors.New("revision browsing requires a backup configuration"))
+	}
+	depth := kit.Ternary(revision == "", 1, 0)
+	repoPath, err := s.repoService.Clone(browseCtx, repository.URL, syncRecord.Branch, authConfig, depth)
 	if err != nil {
 		return nil, fmt.Errorf("failed to clone repository: %w", err)
 	}
 	defer s.repoService.Discard(browseCtx, repoPath)
 
-	files, err := s.repoService.BrowseTree(browseCtx, repoPath, localPath)
+	var files []types.FileTreeNode
+	if revision == "" {
+		files, err = s.repoService.BrowseTree(browseCtx, repoPath, localPath)
+	} else {
+		files, err = s.repoService.BrowseTreeAtRevision(browseCtx, repoPath, localPath, revision)
+		if errors.Is(err, git.ErrInvalidCommit) {
+			return nil, common.Classify(common.ErrValidation, err)
+		}
+	}
 	if err != nil {
 		return nil, err
 	}
 
 	return &types.GitOpsBrowseResponse{
-		Path:  localPath,
-		Files: files,
+		Path:     localPath,
+		Revision: revision,
+		Files:    files,
 	}, nil
 }
 

@@ -38,9 +38,9 @@ class GitRepositoryService extends BaseAPIService {
 		return this.handleResponse(this.api.get(`/gitops/repositories/${id}/branches`));
 	}
 
-	async browseFiles(id: string, branch: string, path?: string): Promise<GitOpsBrowseResponse> {
-		const params = { branch, ...(path && { path }) };
-		return this.handleResponse(this.api.get(`/gitops/repositories/${id}/files`, { params }));
+	async browseFiles(id: string, branch: string, path?: string, composeOnly?: boolean): Promise<GitOpsBrowseResponse> {
+		const params = { branch, path, composeOnly };
+		return this.handleResponse(this.api.get(`/gitops/repositories/${id}/files`, { params, cache: 'no-store' }));
 	}
 }
 

@@ -1,0 +1,496 @@
+import { expect, test } from '@playwright/test';
+
+import { installResourcePageAPI, resourcePage } from './fixtures/api.js';
+import { contractProject } from './fixtures/node-projects.js';
+import { stackSource, stackSummary } from './fixtures/swarm.js';
+
+test.use({ baseURL: process.env.HIVEMIND_ACCEPTANCE_URL || 'http://127.0.0.1:4176' });
+
+const source = {
+	id: 'source',
+	name: 'Import repo',
+	url: 'https://git.example.test/source.git',
+	enabled: true,
+	authType: 'none',
+	uses: ['import']
+};
+const target = { ...source, id: 'destination', name: 'Backup repo', uses: ['backup'] };
+const store = { ...source, id: 'storage', name: 'Managed storage repo', uses: ['storage'] };
+const policy = {
+	id: 'nightly',
+	enabled: true,
+	schedule: '0 3 * * *',
+	retentionCount: 7,
+	localEnabled: true,
+	s3Enabled: false
+};
+const job = {
+	id: 'backup-1',
+	name: 'Fixture resource backup',
+	mode: 'backup',
+	enabled: true,
+	repositoryId: target.id,
+	repository: target,
+	branch: 'main',
+	backupDirectory: 'fixture-backups'
+};
+
+test('a declared repository use is saved and displayed before it is referenced', async ({
+	page
+}) => {
+	await installResourcePageAPI(page, { responses: {} });
+	let repositories = [source, target, store];
+	await page.route('**/api/gitops/repositories?**', (route) =>
+		route.fulfill({ json: resourcePage(repositories) })
+	);
+	await page.route('**/api/gitops/repositories', async (route) => {
+		const fields = route.request().postDataJSON();
+		expect(fields.uses).toEqual(['import']);
+		const added = { ...source, ...fields, id: 'new-source' };
+		repositories = [...repositories, added];
+		await route.fulfill({ json: { success: true, data: added } });
+	});
+	await page.goto('/gitops/repositories');
+	await page.getByRole('button', { name: 'Add Repository', exact: true }).click();
+	const dialog = page.getByRole('dialog', { name: 'Add Git Repository' });
+	await dialog.getByRole('textbox', { name: 'Repository Name' }).fill('New source');
+	await dialog
+		.getByRole('textbox', { name: 'Repository URL' })
+		.fill('https://git.example.test/new.git');
+	await dialog.getByRole('checkbox', { name: 'Import source', exact: true }).check();
+	await dialog.getByRole('button', { name: 'Add Repository', exact: true }).click();
+	await page.reload();
+	await expect(
+		page.getByRole('button', { name: 'Actions for New source', exact: true })
+	).toBeVisible();
+	await expect(page.getByText('Import source', { exact: true })).toHaveCount(2);
+	await expect(page.getByText('Backup destination', { exact: true })).toBeVisible();
+});
+
+for (const kind of ['stack', 'service', 'compose'] as const) {
+	test(`${kind} import discovers files from declared import repositories before naming the destination`, async ({
+		page
+	}) => {
+		const api = await installResourcePageAPI(page, {
+			responses: {
+				'/gitops/repositories': resourcePage([source, target, store]),
+				'/gitops/repositories/source/branches': {
+					success: true,
+					data: { branches: [{ name: 'main', isDefault: true }] }
+				},
+				'/gitops/repositories/source/files': {
+					success: true,
+					data: {
+						revision: 'a'.repeat(40),
+						files: [{ name: 'compose.yml', path: 'demo/compose.yml', type: 'file' }]
+					}
+				},
+				'/projects': resourcePage([contractProject]),
+				'/projects/tags': { success: true, data: [] },
+				'/projects/counts': {
+					success: true,
+					data: { runningProjects: 0, stoppedProjects: 0, totalProjects: 1, archivedProjects: 0 }
+				},
+				[`/projects/${contractProject.id}`]: { success: true, data: contractProject },
+				'/swarm/stacks/demo': {
+					success: true,
+					data: { ...stackSummary, name: 'demo', savedOnly: true }
+				},
+				'/swarm/stacks/demo/source': { success: true, data: { ...stackSource, name: 'demo' } }
+			}
+		});
+		const saves: unknown[] = [];
+		await page.route('**/api/agents/*/gitops/*-source', async (route) => {
+			expect(route.request().method()).toBe('POST');
+			saves.push(route.request().postDataJSON());
+			await route.fulfill({
+				json: { success: true, data: { ...stackSource, id: contractProject.id, name: 'demo' } }
+			});
+		});
+		await page.goto(
+			kind === 'compose'
+				? '/projects'
+				: kind === 'service'
+					? '/swarm/services/source?env=manager-a'
+					: '/swarm/stacks/new?env=manager-a'
+		);
+		const action = page.getByRole('button', { name: 'Import Compose from Git', exact: true });
+		const more = page.getByRole('button', { name: 'More actions', exact: true });
+		await expect(action.or(more).first()).toBeVisible();
+		if (await action.isVisible()) await action.click();
+		else {
+			await page.getByRole('button', { name: 'More actions', exact: true }).click();
+			await page.getByRole('menuitem', { name: 'Import Compose from Git', exact: true }).click();
+		}
+		const dialog = page.getByRole('dialog', { name: 'Import Compose from Git' });
+		await dialog.getByRole('combobox', { name: 'Git Repository' }).click();
+		await expect(page.getByRole('option', { name: 'Backup repo' })).toHaveCount(0);
+		await expect(page.getByRole('option', { name: 'Managed storage repo' })).toHaveCount(0);
+		await page.getByRole('option', { name: 'Import repo' }).click();
+		await dialog.getByRole('button', { name: 'Find Compose files' }).click();
+		await dialog.getByRole('button', { name: 'demo/compose.yml', exact: true }).click();
+		await expect(
+			dialog.getByRole('textbox', { name: /(?:stack|service|project|destination) name/i })
+		).toHaveValue('demo');
+		await dialog.getByRole('button', { name: 'Import Compose from Git', exact: true }).click();
+		await expect(page).toHaveURL(
+			kind === 'compose'
+				? /\/projects\/project-contract/
+				: kind === 'service'
+					? /\/swarm\/services\/source.*fromStack=demo/
+					: /\/swarm\/stacks\/demo/
+		);
+		expect(saves).toEqual([
+			expect.objectContaining({
+				repositoryId: 'source',
+				branch: 'main',
+				composePath: 'demo/compose.yml',
+				revision: 'a'.repeat(40)
+			})
+		]);
+		expect(api.mutations).toEqual([]);
+	});
+}
+
+test('managed storage opens a bundle directory and an individual file without navigating to its workload', async ({
+	page
+}) => {
+	await installResourcePageAPI(page, {
+		responses: {
+			'/swarm/managed-storage': {
+				success: true,
+				data: {
+					backend: 'filesystem',
+					directory: '/data',
+					stackDirectory: '/data/stacks',
+					serviceDirectory: '/data/services',
+					stacks: ['demo'],
+					services: []
+				}
+			},
+			'/swarm/stacks/demo/source': {
+				success: true,
+				data: {
+					...stackSource,
+					name: 'demo',
+					files: [{ relativePath: 'files/settings.txt', content: 'c2V0dGluZ3M=' }]
+				}
+			},
+			'/projects': resourcePage([]),
+			'/projects/directories': { success: true, data: [] }
+		}
+	});
+	await page.goto('/system/managed-storage?env=manager-a');
+	await page.getByRole('button', { name: 'Actions for Stacks', exact: true }).click();
+	await page.getByRole('menuitem', { name: 'Browse', exact: true }).click();
+	await page.getByText('demo', { exact: true }).click();
+	await expect(page).toHaveURL(/\/system\/managed-storage/);
+	await page.getByRole('button', { name: 'Expand files', exact: true }).click();
+	await expect(page.getByText('settings.txt', { exact: true })).toBeVisible();
+	await expect(page.getByText('compose.yaml', { exact: true })).toBeVisible();
+	await page.getByText('settings.txt', { exact: true }).click();
+	await expect(page).toHaveURL(/viewOnly=1/);
+	await expect(page.locator('.cm-content:visible')).toContainText('settings');
+});
+
+for (const populated of [false, true]) {
+	test(`all three backup tabs share the ${populated ? 'populated' : 'empty'} schedule layout`, async ({
+		page,
+		isMobile
+	}) => {
+		await installResourcePageAPI(page, {
+			responses: {
+				'/backups/history': resourcePage([]),
+				'/backups/s3/options': { success: true, data: [] },
+				'/backups/policies': {
+					success: true,
+					data: { policies: populated ? [policy] : [], recoveryKeyStored: true }
+				},
+				'/backups/volumes/config': {
+					success: true,
+					data: {
+						policies: populated ? [{ ...policy, selectionMode: 'all', volumeNames: [] }] : []
+					}
+				},
+				'/gitops/syncs': resourcePage(populated ? [job] : [])
+			}
+		});
+		for (const source of ['system', 'volume', 'resources']) {
+			await page.goto('/system/backups?source=' + source);
+			const section = page.getByRole('region', { name: 'Backup schedules', exact: true });
+			await expect(section).toBeVisible();
+			if (!isMobile) {
+				for (const column of ['Scope', 'Backup destination', 'Schedule', 'Last run', 'Status']) {
+					await expect(
+						section.getByRole('columnheader', { name: column, exact: true })
+					).toBeVisible();
+				}
+			}
+			if (populated) {
+				const scopeName = {
+					system: 'System',
+					volume: 'Volumes',
+					resources: 'Fixture resource backup'
+				}[source]!;
+				const schedule = source === 'resources' ? 'Manual' : policy.schedule;
+				await expect(section.getByText(scopeName, { exact: true })).toBeVisible();
+				await expect(section.getByText(schedule, { exact: true })).toBeVisible();
+				await section
+					.getByRole('button', { name: /^Actions for / })
+					.first()
+					.click();
+				for (const action of ['Configure schedule', 'Run now']) {
+					await expect(page.getByRole('menuitem', { name: action, exact: true })).toBeEnabled();
+				}
+				await page.keyboard.press('Escape');
+			} else {
+				await expect(section.getByText('No backup schedules configured yet.')).toBeVisible();
+				await expect(section.getByRole('button', { name: /^Actions for / })).toHaveCount(0);
+			}
+			await expect(
+				page.getByRole('heading', { name: 'Backup history', exact: true })
+			).toBeVisible();
+		}
+	});
+}
+
+test('resource backup destination browses read-only files scoped to the selected backup', async ({
+	page
+}) => {
+	const api = await installResourcePageAPI(page, {
+		responses: {
+			'/gitops/syncs': resourcePage([job]),
+			'/gitops/syncs/backup-1': { success: true, data: job },
+			'/gitops/syncs/backup-1/files': {
+				success: true,
+				data: {
+					path: 'fixture-backups',
+					files: [
+						{ name: 'compose.yml', path: 'fixture-backups/compose.yml', type: 'file' },
+						{ name: 'configs', path: 'fixture-backups/configs', type: 'directory' }
+					]
+				}
+			}
+		}
+	});
+	await page.route('**/api/agents/*/gitops/syncs/backup-1/files?**', (route) => {
+		const target = new URL(route.request().url()).searchParams.get('path');
+		if (target !== 'fixture-backups/configs') return route.fallback();
+		return route.fulfill({
+			json: {
+				success: true,
+				data: {
+					path: target,
+					files: [{ name: 'settings.conf', path: target + '/settings.conf', type: 'file' }]
+				}
+			}
+		});
+	});
+	await page.goto('/system/backups?source=resources&env=manager-a');
+	await page.getByRole('button', { name: 'Browse backup files', exact: true }).click();
+	await expect(page).toHaveURL(/browse=backup-1/);
+	await expect(
+		page.getByRole('heading', { name: 'Browse backup files', exact: true })
+	).toBeVisible();
+	await expect(page.getByRole('dialog')).toHaveCount(0);
+	await expect(page.getByText('compose.yml', { exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: /restore/i })).toHaveCount(0);
+	const disclosure = page.getByRole('button', { name: 'Expand configs', exact: true });
+	await disclosure.click();
+	await expect(page.getByText('settings.conf', { exact: true })).toBeVisible();
+	await expect(page.getByText('compose.yml', { exact: true })).toBeVisible();
+	await expect(page).not.toHaveURL(/backupFolder=/);
+	await page.getByRole('button', { name: 'Collapse configs', exact: true }).click();
+	await expect(page.getByText('settings.conf', { exact: true })).toHaveCount(0);
+	await page.getByText('configs', { exact: true }).click();
+	await expect(page).toHaveURL(/backupFolder=configs/);
+	await expect(page.getByText('settings.conf', { exact: true })).toBeVisible();
+	await page.reload();
+	await expect(page.getByText('settings.conf', { exact: true })).toBeVisible();
+	await page.getByRole('link', { name: 'Back to Backups', exact: true }).click();
+	await expect(page.getByRole('region', { name: 'Backup schedules' })).toBeVisible();
+	expect(api.requests).toContainEqual(
+		expect.objectContaining({
+			path: '/gitops/syncs/backup-1/files',
+			scope: 'manager-a',
+			search: expect.objectContaining({ path: 'fixture-backups' })
+		})
+	);
+	expect(api.mutations).toEqual([]);
+});
+
+for (const source of ['system', 'volume'] as const) {
+	test(`${source} backup history opens the read-only browser page`, async ({ page }) => {
+		const resourceName = source === 'system' ? 'HiveMind' : 'Fixture volume';
+		const files = resourcePage([
+			{ name: 'fixture.conf', path: 'fixture.conf', isDirectory: false }
+		]);
+		await installResourcePageAPI(page, {
+			responses: {
+				'/backups/s3/options': { success: true, data: [] },
+				'/backups/history': resourcePage([
+					{
+						id: 'fixture-backup',
+						resourceName,
+						resourceType: source,
+						status: 'succeeded',
+						destination: 'local',
+						createdAt: '2026-12-01T00:00:00Z',
+						size: 1200
+					}
+				]),
+				'/backups/policies': { success: true, data: { policies: [], recoveryKeyStored: true } },
+				'/backups/volumes/config': { success: true, data: { policies: [] } },
+				'/volumes/backups/fixture-backup/files/browse': files
+			}
+		});
+		await page.route('**/api/agents/*/backups/fixture-backup/files/browse?**', (route) =>
+			route.fulfill({ json: files })
+		);
+		await page.goto('/system/backups?source=' + source);
+		await page.getByRole('button', { name: new RegExp('^Actions for ' + resourceName) }).click();
+		await page.getByRole('menuitem', { name: 'Browse backup files', exact: true }).click();
+		await expect(page).toHaveURL(/browse=fixture-backup/);
+		await expect(
+			page.getByRole('heading', { name: 'Browse backup files', exact: true })
+		).toBeVisible();
+		await expect(page.getByRole('dialog')).toHaveCount(0);
+		await expect(page.getByText('fixture.conf', { exact: true })).toBeVisible();
+		await page.goBack();
+		await expect(page.getByRole('heading', { name: 'Backup history', exact: true })).toBeVisible();
+	});
+}
+
+for (const source of ['system', 'volume', 'resources']) {
+	test(`${source} uses the shared backup actions and searchable history`, async ({ page }) => {
+		await installResourcePageAPI(page, {
+			responses: {
+				'/backups/history': resourcePage([]),
+				'/backups/s3/options': { success: true, data: [] },
+				'/backups/policies': { success: true, data: { policies: [], recoveryKeyStored: true } },
+				'/backups/volumes/config': { success: true, data: { policies: [] } },
+				'/gitops/syncs': resourcePage([{ ...job, lastBackupAt: '2026-12-01T00:00:00Z' }]),
+				'/gitops/syncs/backup-1/backup/history': {
+					success: true,
+					data: {
+						entries: [
+							{ commit: 'abc', date: '2026-12-01T00:00:00Z', message: 'Nightly export' },
+							{ commit: 'def', date: '2026-12-02T00:00:00Z', message: 'Manual export' }
+						]
+					}
+				}
+			}
+		});
+		await page.goto('/system/backups?source=' + source);
+		const history = page
+			.locator('section')
+			.filter({ has: page.getByRole('heading', { name: 'Backup history', exact: true }) })
+			.last();
+		const search = history.getByPlaceholder('Search…');
+		await expect(search).toBeVisible();
+		if (source === 'resources') {
+			await expect(history.getByText('Nightly export')).toBeVisible();
+			await search.fill('Nightly');
+			await expect(history.getByText('Manual export')).toHaveCount(0);
+			await expect(history.getByText('Nightly export')).toBeVisible();
+		}
+		await expect(page.getByRole('button', { name: 'Back up to Git', exact: true })).toHaveCount(0);
+		await expect(page.getByRole('button', { name: 'Git Repositories', exact: true })).toHaveCount(
+			0
+		);
+		await page.getByRole('button', { name: 'Create', exact: true }).first().click();
+		await page.getByRole('menuitem', { name: 'Create backup', exact: true }).click();
+		await expect(page.getByRole('dialog', { name: /^create backup$/i })).toBeVisible();
+		await page.keyboard.press('Escape');
+		await page.getByRole('button', { name: 'Create', exact: true }).first().click();
+		await page.getByRole('menuitem', { name: 'Create schedule', exact: true }).click();
+		await expect(page.getByRole('dialog', { name: 'Create schedule', exact: true })).toBeVisible();
+	});
+}
+
+for (const workload of [
+	{ label: 'Stack', target: 'swarm_stack', name: 'saved-stack', directory: 'stacks/saved-stack' },
+	{
+		label: 'Standalone service',
+		target: 'swarm_service',
+		name: 'saved-service',
+		directory: 'services/saved-service'
+	}
+]) {
+	test(`creates a scheduled Git backup for a saved ${workload.label}`, async ({ page }) => {
+		await installResourcePageAPI(page, {
+			responses: {
+				'/gitops/repositories': resourcePage([source, target, store]),
+				'/gitops/repositories/destination/branches': {
+					success: true,
+					data: { branches: [{ name: 'main', isDefault: true }] }
+				},
+				'/gitops/syncs': resourcePage([]),
+				'/swarm/managed-storage': {
+					success: true,
+					data: { stacks: ['saved-stack'], services: ['saved-service'] }
+				}
+			}
+		});
+		let submitted: unknown;
+		await page.route('**/api/agents/*/gitops/syncs', async (route) => {
+			if (route.request().method() !== 'POST') return route.fallback();
+			submitted = route.request().postDataJSON();
+			await route.fulfill({ json: { success: true, data: job } });
+		});
+		await page.goto('/system/backups?source=resources');
+		await page.getByRole('button', { name: 'Create', exact: true }).click();
+		await page.getByRole('menuitem', { name: 'Create schedule', exact: true }).click();
+		const dialog = page.getByRole('dialog', { name: 'Create schedule', exact: true });
+		await dialog.getByRole('combobox', { name: 'Workload type' }).click();
+		await page.getByRole('option', { name: workload.label, exact: true }).click();
+		await dialog.getByRole('combobox', { name: 'Backup source' }).click();
+		await page.getByRole('option', { name: workload.name, exact: true }).click();
+		await dialog.getByRole('combobox', { name: 'Git Repository', exact: true }).click();
+		await expect(page.getByRole('option', { name: 'Import repo', exact: true })).toHaveCount(0);
+		await page.getByRole('option', { name: 'Backup repo', exact: true }).click();
+		await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+		await expect
+			.poll(() => submitted)
+			.toMatchObject({
+				mode: 'backup',
+				projectName: workload.name,
+				targetType: workload.target,
+				repositoryId: target.id,
+				backupDirectory: workload.directory,
+				runOnCreate: false,
+				autoSync: true
+			});
+		await expect(dialog).not.toBeVisible();
+	});
+}
+
+test('resource backup history actions browse the selected revision', async ({ page }) => {
+	const commit = 'a'.repeat(40);
+	const api = await installResourcePageAPI(page, {
+		responses: {
+			'/gitops/syncs': resourcePage([{ ...job, lastBackupAt: '2026-12-01T00:00:00Z' }]),
+			'/gitops/syncs/backup-1': { success: true, data: job },
+			'/gitops/syncs/backup-1/backup/history': {
+				success: true,
+				data: { entries: [{ commit, date: '2026-12-01T00:00:00Z', message: 'Nightly export' }] }
+			},
+			'/gitops/syncs/backup-1/files': {
+				success: true,
+				data: { path: 'fixture-backups', files: [{ name: 'older.yml', type: 'file' }] }
+			}
+		}
+	});
+	await page.goto('/system/backups?source=resources');
+	const history = page.getByRole('region', { name: 'Backup history', exact: true });
+	await history.getByRole('button', { name: /Actions for Fixture resource backup/ }).click();
+	await page.getByRole('menuitem', { name: 'Browse backup files', exact: true }).click();
+	await expect(page).toHaveURL(new RegExp('revision=' + commit));
+	await expect(page.getByText('older.yml', { exact: true })).toBeVisible();
+	expect(api.requests).toContainEqual(
+		expect.objectContaining({
+			path: '/gitops/syncs/backup-1/files',
+			search: expect.objectContaining({ revision: commit, path: 'fixture-backups' })
+		})
+	);
+});

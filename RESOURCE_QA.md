@@ -220,3 +220,237 @@ container menus for an unsaved stack, and Save as template in the config editor.
   owning service. Config and secret file editors require a saved owner.
 - Save as template belongs on the workload definition and is absent from
   config, secret, and other individual workspace file views.
+
+## Backup sources and managed storage after PR #311
+
+- **System → Backups** is the entry point. System, Volumes and Resources identify
+  the data being protected. A backup configuration records scope, destination,
+  schedule, last run and status. Offer destinations based on the source.
+  Consolidate Git backups here and preserve links to existing configurations.
+- Resource backups cover persisted stacks, standalone Swarm services and Compose
+  workloads. Preserve relative Compose, config and env paths and keep SOPS
+  secrets encrypted. Volume contents use volume backups. Managed storage is the
+  primary copy. A Git backup publishes a separate copy to its configured destination.
+- Managed Storage lists content type, storage type, effective management path
+  and bundle count. Swarm storage follows cluster scope. Compose workspaces
+  retain host identity. Use the shared table and menu, with repository details
+  when available, scoped related resources and read-only Browse through the
+  existing editors. A configured Git datastore appears in both Managed Storage
+  and Git Repositories. A backup destination role requires an actual job.
+- Audit Storage & Limits against the backend. Explain primary Compose writes
+  versus discovery, the Swarm bundle root, and SOPS recipients and key
+  availability. Move backup-only defaults and retention to the backup workflow.
+  Remove a setting only once all consumers are accounted for.
+
+| QA scope                   | Acceptance                                                                                                                                                                                                                                                                                                                                               |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Git-backed managed storage | Use a fresh checkout with a separate writable upstream and an import-only repository. Exercise UI creation, Docker CLI deployment followed by discovery/adoption, and registered repository import where supported. Verify the upstream tree, backing file contents, SOPS ciphertext, repository role, read-only browsing and deploy from saved sources. |
+| Backup destinations        | Use independent destinations for system state and bundles. Run backups, check the resulting destination contents, then check history and the available restore paths. Run destructive restore tests against disposable targets.                                                                                                                          |
+| Storage settings           | Verify each retained setting through save, reload and its observable effect. Cover filesystem and Git, locks, inaccessible paths, cluster and host scope, and repository permissions.                                                                                                                                                                    |
+
+### Verified in a fresh QA workspace
+
+- Created a stack, standalone Swarm service and standalone Compose workload in
+  the UI. Created equivalent workloads with Docker CLI commands in the isolated
+  QA engine, then onboarded each through the UI.
+- Imported a stack, service and Compose workload from a registered Git repository
+  containing a minimal Compose directory, relative config and SOPS ciphertext.
+  The Swarm bundles published to the writable upstream under
+  `stacks/<name>` and `services/<name>`. Compose workloads saved to their
+  configured project workspace. Checked upstream contents and ciphertext.
+- Changed the backing config in a second Git checkout and pushed upstream. The
+  one-minute schedule fetched the new commit and rotated the running service's
+  Docker config. Verified the new config bytes by inspecting Docker.
+- Ran a Compose project Git backup to a separate repository with its backing
+  files selected. Verified Compose, config, ciphertext and Git backup history.
+- Ran an encrypted local system backup and restored a changed project file from
+  it. Ran a local volume backup and restored a changed volume file. Both restores
+  recovered the original bytes. Full-instance recovery was outside this run.
+
+### Open after this slice
+
+- Store standalone Compose primary bundles in the configured Git datastore.
+- Add backup configurations for Swarm bundles and a Git destination for encrypted
+  system backups. The QA system Git repository was created for that test and has
+  only its seed commit. Expand filesystem/shared storage destination choices.
+- Move backup-specific settings into Backups and complete the save/reload and
+  effect checks for every retained Storage & Limits setting. Keep the binary
+  copy limit until its remaining repository-copy caller is retired.
+
+### Follow-up UI checks for backups and repository onboarding
+
+- Keep one backup header and summary layout on all three source tabs.
+- Repository badges describe confirmed storage and backup roles. Backup and
+  datastore rows link to their own scoped views. Offer stack browsing from
+  eligible, unassigned repositories. Direct stack-browser links to storage or
+  backup repositories show their role-specific destinations.
+- Browse candidates in the shared table. Put branch selection and scan in the
+  page header, allow individual row selection, keep per-row Onboard, and confirm
+  the number of eligible bundles before Onboard all. Saved sources can be
+  reviewed before deployment.
+- Bundle names open managed workload details. Browse remains available from the
+  bundle action menu. Saved standalone services without a Docker service open
+  their saved source.
+- Replace the saved services popup with a searchable, paginated table under
+  Services. Verify source links and preserve the originating environment scope.
+- Show saved standalone services in the main Services table. Verify combined
+  pagination, a distinct Not deployed state, source links, and replacement by a
+  single Docker service row after deployment. Keep deployed services at zero
+  replicas distinct from saved-only rows.
+
+### Legacy Git and backup navigation audit
+
+- Verify View Details opens the repository overview, with storage and backup
+  links for the repository's configured uses.
+- Verify desktop and mobile backup names have no Compose project navigation.
+  Configure and run backups from the schedule list. Old backup-to-project URLs
+  return to Resource backups.
+- Remove Sync from Git and remote editor actions from Compose workload menus
+  and editors. Old deployment and bidirectional sync creation URLs open the
+  backup list without a form. Repository import still opens the import workflow.
+
+### Repository workflow coverage
+
+- [x] **QA-REPO-01 — Exercise repository workflows from the populated UI.**
+      The existing browser suite covers stack import requests, repository
+      details, and opening the backup schedule dialog. It stops short of
+      following some visible links or saving and reloading a schedule.
+      Before changing repository behavior, add Playwright acceptance cases for
+      the affected paths and run them against the current build. Cover
+      unassigned, managed-storage, backup, and dual-use repositories, including
+      disabled repositories and restricted access. From the populated list,
+      exercise Add, Edit, Test Connection, Remove, and Browse Stacks. Follow
+      View Details, Back, Managed Storage, and Backups and verify the intended
+      resource and scope at each destination. Verify that importing saves the
+      expected bundle without deploying, and that changing a resource backup
+      schedule persists after reload. Keep fixture results and QA preview
+      results separate. Leave this item open until coverage and any confirmed
+      fixes are verified.
+
+  - Baseline on cf.123: nine checks passed. The direct stack browser still
+    offered Find Compose files to a repository reader with no authorized
+    Swarm destination. It now requires an eligible manager before showing
+    scan and onboarding controls.
+  - Browser fixtures: all 40 runs passed across desktop and mobile in light
+    and dark mode, including repository actions, scoped destinations,
+    save-only import, and backup schedule persistence.
+  - QA preview: verified the direct link with a temporary repository-reader
+    account. Verified repository add, test, edit and removal, opened scoped
+    storage and backups, and saved and reloaded a backup schedule before
+    restoring it. A disposable import wrote Compose, config, and SOPS secret
+    files to the QA Git datastore and reported zero deployed services after
+    reload. Removed the disposable bundle, repository, account, and role.
+
+### Backup schedule consistency
+
+- [x] **QA-BACKUP-01 — Use the same schedule section, table, and primary row actions on System, Volumes, and Resources.** Verify schedule edits persist on all three tabs. Check that Resources retains its Git destination and interval or on-save triggers.
+
+  - Desktop baseline: System and Volume edits passed. Resources lacked the
+    shared Scope column. The three tabs now use one schedule section, table,
+    mobile card, and Configure schedule / Run now row actions.
+  - Browser coverage: 56 workflow and table checks passed across desktop and
+    mobile. System and Volume cron edits and the Resource interval persisted
+    after reload. Resources still showed its Git destination and on-save trigger.
+  - QA runtime: Resource and Volume backups completed on scheduler ticks in
+    the main preview. The main preview's Docker daemon could not mount its
+    System backup data path. System recovery backup completed on a scheduler
+    tick in the backup QA environment with that path mounted.
+
+### Repository, storage, and backup preview follow-up
+
+- [x] **QA-REPO-02 — Declare repository use on Add/Edit and enforce it in pickers.**
+      QA shows Managed Storage on the datastore and Backup destination on the
+      bundle-backup repo. The import and system-backup repos have blank Use cells.
+      Today tags come from storage references and Resource backup jobs. There is no
+      import role. The system-backup repo is a seed fixture for Git support tracked
+      above. Decide how declared uses and configured references appear, then verify
+      the repository list and every picker offer the appropriate roles.
+- [x] **QA-STORAGE-01 — Open saved bundle directories from Managed Storage.**
+      The location table's Browse action reveals a plain, unpaginated bundle list.
+      Clicking a bundle name opens a workload, while an additional Browse action
+      opens its files. Use the shared, bounded file browser for directory navigation
+      and reuse existing file views for individual files.
+- [x] **QA-BACKUP-02 — Show an actual Backup schedules table on Resources.**
+      System and Volumes had a dedicated schedule table. The reported
+      Resources workflow lacked the equivalent table. Check for the shared
+      columns, real schedule rows and row actions on all three tabs, and
+      a clear schedule-table empty state when there are no policies.
+- [x] **QA-BACKUP-03 — Add a file-browser entry point for backup directories.**
+      Resource backup rows show the Git destination and may link out to the forge.
+      System and Volumes expose restore-oriented file actions where available.
+      Verify Browse opens the scoped, read-only backup contents for each supported
+      destination without starting a restore.
+- [x] **QA-IMPORT-01 — Use one discovery-first import flow for all workload types.**
+      Stacks, Services, and Compose workloads call the same dialog with different
+      kinds. It shows all enabled repositories and asks for a destination name and
+      Compose path before discovery. Only Stacks can switch to the repository
+      browser. Verify all entry points browse eligible import sources, discover
+      Compose files for the selected branch, suggest an editable destination name,
+      and open the saved workload of the selected kind without deploying it.
+
+Verification in the QA preview:
+
+- Added and edited declared repository uses and verified that they persisted
+  after reload. Checked the actual import and Resource backup pickers against
+  the declared roles. Assigned roles to the existing QA repositories.
+- Opened a saved bundle directory from Managed Storage, navigated its folders,
+  and opened a file in the existing read-only editor.
+- Opened System, Volumes, and Resources with empty schedules and verified the
+  schedule tables and their empty states. Populated all three and verified
+  the scope, destination, schedule, last run, status, and row actions in
+  each table. The history section is present on all three tabs.
+- Browsed actual Git and Volume backup directories read-only. Browsed files
+  from an encrypted System snapshot in the backup QA environment.
+- Discovered the same Compose file through Stack, Service, and Compose
+  workload import, confirmed the suggested name, and opened each saved source
+  without deploying. A deployed check caught the Compose endpoint rejecting
+  the discovery revision. It now accepts and validates it like the other
+  imports, and the live check passed after the fix. Removed the temporary
+  repositories, schedules, and imported resources.
+- The expanded desktop conformance run passed 83 checks. The final repository
+  and backup acceptance suite passed 60 checks across desktop and both mobile
+  themes. The initial mobile pass caught overlapping role checkbox touch
+  targets, which the final build corrected.
+
+- [x] **QA-BACKUP-04 — Share backup entry points and history search.**
+      [Issue #312](https://gitea.home.prettybaked.com/constructorfleet/arcane/issues/312).
+      All three tabs share Create backup, Create schedule, Backup storage targets,
+      Refresh, and searchable history. Recovery controls appear on System.
+      Compose detail links open the same Resources workflows with the source selected.
+      Resource backups support saved Compose workloads, stacks, and standalone Swarm
+      services. The scheduled workflow waits for a scheduled or manual run.
+      The Swarm backup includes the entire saved bundle and keeps SOPS ciphertext.
+      Verified the former UI and backend failures before implementation, then passed
+      50 desktop and mobile browser checks and the related backend suites. At port
+      3008, System and Volumes saved schedules and completed new backups. A stack and
+      standalone service each saved a schedule, ran it from the row, and recorded a
+      Git revision. Checked Compose, backing config, and encrypted secret bytes in
+      the Git destination.
+
+- [ ] **QA-BACKUP-05 — System backup fails on the primary QA preview.**
+      Port 3006 records a failed run because its Docker daemon cannot see that
+      instance's data directory. Port 3008 uses the mount-capable QA engine and
+      completed a new encrypted System snapshot through Create backup. The original
+      preview still needs compatible mounts. Production execution was not verified.
+
+- [x] **QA-BACKUP-06 — Replace read-only backup browser popups with a page.**
+      Open the shared file browser from the Resources destination and System and
+      Volume history. Keep folder navigation, a return link, and read-only actions.
+      The old preview failed the navigation checks as expected. The shared page
+      passed both desktop and mobile route checks with all three backup sources.
+
+- [ ] **QA-BROWSER-01 — Adopt the Managed Storage browser across HiveMind.**
+      Use the shared page-level FileBrowser for the remaining repository file
+      selection, volume files, and workspace file navigation entry points. System
+      and volume selective restore need a shared selection mode. Resource backup
+      history needs to open the browser at the selected Git revision.
+
+- [x] **QA-BROWSER-02 — Add Finder-style folder disclosure.**
+      Expand and collapse folders inside the shared file list while keeping sibling
+      rows visible. Retain folder navigation and breadcrumbs. Verified inline
+      expansion and collapse against QA backup data.
+- [x] **QA-BACKUP-07 — Add Resources backup history row actions.**
+      Browse the selected Git revision in the shared file browser and verify it
+      stays scoped to the configured backup directory. Backend tests verify that an
+      older revision lists its original files and rejects paths outside the backup.
+      Verified the row menu and the selected revision in the QA preview.

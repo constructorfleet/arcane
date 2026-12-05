@@ -172,6 +172,25 @@ func (s *SwarmService) DeployStack(ctx context.Context, environmentID string, re
 	return s.stacks.DeployStack(ctx, environmentID, req)
 }
 
+func (s *SwarmService) GetStackSource(ctx context.Context, environmentID, name string, serviceSource bool) (*types.SwarmStackSource, error) {
+	if environmentID == "" || environmentID == environment.LocalEnvironmentID {
+		return s.stacks.GetStackSource(stacks.IndependentServiceSource(ctx, serviceSource), environmentID, name)
+	}
+	target, err := s.environmentService.GetEnvironmentByID(ctx, environmentID)
+	if err != nil {
+		return nil, err
+	}
+	endpoint := "/api/agents/0/swarm/stacks/" + url.PathEscape(name) + "/source"
+	if serviceSource {
+		endpoint += "?serviceSource=true"
+	}
+	var response types.ApiResponse[types.SwarmStackSource]
+	if proxyErr := s.environmentService.ProxyJSONRequestForEnvironment(ctx, *target, http.MethodGet, endpoint, nil, &response); proxyErr != nil {
+		return nil, proxyErr
+	}
+	return &response.Data, nil
+}
+
 func (s *SwarmService) CreateStackSource(ctx context.Context, environmentID, name string, source types.SwarmStackSource) (*types.SwarmStackSource, error) {
 	if environmentID == "" || environmentID == environment.LocalEnvironmentID {
 		return s.stacks.CreateStackSource(stacks.IndependentServiceSource(ctx, source.ServiceSource), environmentID, name, source)

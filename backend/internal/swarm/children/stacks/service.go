@@ -707,6 +707,25 @@ func (s *Service) ListIndependentSources(ctx context.Context, environmentID stri
 	return slices.Sorted(maps.Keys(states)), nil
 }
 
+func (s *Service) ListIndependentSourceSummaries(ctx context.Context, environmentID string) ([]types.SwarmServiceSummary, error) {
+	states, err := s.listPersistedStackSources(IndependentServiceSource(ctx, true), environmentID)
+	if err != nil {
+		return nil, err
+	}
+	items := make([]types.SwarmServiceSummary, 0, len(states))
+	for _, name := range slices.Sorted(maps.Keys(states)) {
+		state := states[name]
+		items = append(items, types.SwarmServiceSummary{
+			ID:        "saved:" + name,
+			Name:      name,
+			CreatedAt: state.CreatedAt,
+			UpdatedAt: state.UpdatedAt,
+			SavedOnly: true,
+		})
+	}
+	return items, nil
+}
+
 func (s *Service) listPersistedStackSources(ctx context.Context, environmentID string) (map[string]types.SwarmStackSummary, error) {
 	ctx, unlock := s.lockSource(ctx)
 	defer unlock()

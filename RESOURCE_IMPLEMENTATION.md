@@ -177,3 +177,16 @@ Static symbols use the centrally exported Nerd Fonts v3.5.1 SVG collection, with
 The all-table contract is enforced by the mandatory schema prop on ArcaneTable and Table.Root, the exhaustive table registry, and the required-icon TableIdentityCell. The source gate resolves the registered primary column into its cell renderer instead of accepting an unrelated icon elsewhere in the owner. It rejects missing registrations, native table bypasses, bespoke primary identity rendering and unexpected glyph aliases. Shared link cells also cover administration actions and external destinations while preserving their existing behavior. See [the application-wide contract](RESOURCE_DESIGN.md#application-wide-table-contract).
 
 QA [#279](https://gitea.home.prettybaked.com/constructorfleet/arcane/issues/279) records the earlier gap: shell reuse and tests over existing icons did not enforce identity coverage. The expanded local suite passes: 53 registered schemas across 51 owning components, 514 Playwright checks passed and six desktop-only mobile skips. This includes 204 compiled-route checks and 244 shared schema/icon cases; the latter do not render every owning page. Full formatting/lint, the production build, 47 frontend unit tests and the release contract with seven tests pass. Gitea required checks still gate the merge.
+
+## Git repositories and managed storage
+
+Git Repositories shows import availability and the configured uses for backup
+destinations and the managed Swarm checkout. Git Backups shows backup jobs.
+Managed Storage shows the configured storage directories for saved Swarm and
+Compose workloads. Saved files open in the corresponding workspace read-only.
+
+Browse stacks from a registered repository or from the stack import dialog.
+Discovery shows recognized Compose entry files on a selected branch. Imports
+use the reviewed revision and report a result for each selected stack. Use the
+manual Compose path when a repository uses a different filename. Saving bundles
+leaves deployment as a separate action.

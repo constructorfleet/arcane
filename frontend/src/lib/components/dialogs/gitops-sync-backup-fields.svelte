@@ -10,17 +10,24 @@
 	import WorkspaceFileTreePanel from '#lib/components/workspace-file-tree-panel.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { WorkspaceFileEntry } from '#lib/types/workspace.js';
+	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import type { WorkspaceDisplayEntry } from '#lib/utils/workspace-files.js';
 
-	import type { GitOpsSyncFormState } from './gitops-sync-form.svelte';
+	import type { GitOpsSyncFormState, GitOpsSyncTargetType } from './gitops-sync-form.svelte';
 	import GitOpsSyncScheduleFields from './gitops-sync-schedule-fields.svelte';
 
 	type Props = {
 		form: GitOpsSyncFormState;
 		bidirectional: boolean;
 		isEditMode: boolean;
+		showTriggers: boolean;
 		selectedProjectId: string;
-		backupProjectOptions: { value: string; label: string }[];
+		backupSourceOptions: { value: string; label: string }[];
+		isSwarmBundle: boolean;
+		selectedTargetType: GitOpsSyncTargetType;
+		workloadTypeOptions: { value: string; label: string }[];
+		onWorkloadTypeChange: (type: GitOpsSyncTargetType) => void;
+		bundleLoadError: unknown;
 		backupNamePlaceholder: string;
 		suggestedBackupDirectory: string;
 		workspaceFiles: WorkspaceFileEntry[];
@@ -42,8 +49,14 @@
 		form,
 		bidirectional,
 		isEditMode,
+		showTriggers,
 		selectedProjectId,
-		backupProjectOptions,
+		backupSourceOptions,
+		isSwarmBundle,
+		selectedTargetType,
+		workloadTypeOptions,
+		onWorkloadTypeChange,
+		bundleLoadError,
 		backupNamePlaceholder,
 		suggestedBackupDirectory,
 		workspaceFiles,
@@ -74,12 +87,20 @@
 
 <div class="grid gap-3 sm:grid-cols-2">
 	<SelectWithLabel
-		id="backupProject"
-		label={m.project()}
-		value={selectedProjectId}
-		options={backupProjectOptions}
+		id="backupWorkloadType"
+		label={m.workload_type()}
+		value={selectedTargetType}
+		options={workloadTypeOptions}
 		disabled={isEditMode}
-		error={inputs.projectId.error}
+		onValueChange={(value) => onWorkloadTypeChange(value as GitOpsSyncTargetType)}
+	/>
+	<SelectWithLabel
+		id="backupProject"
+		label={m.backup_source()}
+		value={selectedProjectId}
+		options={backupSourceOptions}
+		disabled={isEditMode}
+		error={bundleLoadError ? extractApiErrorMessage(bundleLoadError) : inputs.projectId.error}
 		onValueChange={(value) => {
 			if (!value) return;
 			if (value !== selectedProjectId) inputs.includeEnvFile.value = false;
@@ -112,56 +133,63 @@
 	{/if}
 </div>
 
-<div class="space-y-2">
-	<div class="flex h-56 flex-col overflow-hidden rounded-md border border-border/50">
-		{#if !selectedProjectId}
-			<p class="px-3 py-2 text-xs text-muted-foreground">{m.project_required()}</p>
-		{:else if loadingWorkspace}
-			<div class="flex items-center gap-2 px-3 py-2">
-				<Spinner class="size-4" />
-				<span class="text-sm text-muted-foreground">{m.common_loading()}</span>
-			</div>
-		{:else}
-			<WorkspaceFileTreePanel
-				title={m.included_files()}
-				entries={workspaceFiles}
-				{loadedFolders}
-				{onOpenFolder}
-				selectable
-				isChecked={isNodeChecked}
-				isSelectionLocked={isNodeLocked}
-				onCheckedChange={onToggleNode}
-				rowBadge={envFileBadge}
-				emptyMessage={m.no_project_files()}
-			/>
+{#if isSwarmBundle}
+	<p class="text-xs text-muted-foreground">{m.backup_includes_saved_bundle()}</p>
+{:else}
+	<div class="space-y-2">
+		<div class="flex h-56 flex-col overflow-hidden rounded-md border border-border/50">
+			{#if !selectedProjectId}
+				<p class="px-3 py-2 text-xs text-muted-foreground">{m.project_required()}</p>
+			{:else if loadingWorkspace}
+				<div class="flex items-center gap-2 px-3 py-2">
+					<Spinner class="size-4" />
+					<span class="text-sm text-muted-foreground">{m.common_loading()}</span>
+				</div>
+			{:else}
+				<WorkspaceFileTreePanel
+					title={m.included_files()}
+					entries={workspaceFiles}
+					{loadedFolders}
+					{onOpenFolder}
+					selectable
+					isChecked={isNodeChecked}
+					isSelectionLocked={isNodeLocked}
+					onCheckedChange={onToggleNode}
+					rowBadge={envFileBadge}
+					emptyMessage={m.no_project_files()}
+				/>
+			{/if}
+		</div>
+		<p class="text-xs text-muted-foreground">
+			{bidirectional ? m.included_files_bidirectional_description() : m.included_files_description()}
+		</p>
+		{#if hasSelectedEnvFile}
+			<p class="text-xs text-warning">{m.environment_file_warning()}</p>
 		{/if}
 	</div>
-	<p class="text-xs text-muted-foreground">
-		{bidirectional ? m.included_files_bidirectional_description() : m.included_files_description()}
-	</p>
-	{#if hasSelectedEnvFile}
-		<p class="text-xs text-warning">{m.environment_file_warning()}</p>
-	{/if}
-</div>
+{/if}
 
 <div class="divide-y divide-border/50 border-y border-border/50">
-	<GitOpsSyncScheduleFields
-		{form}
-		switchId="backupAutoSyncSwitch"
-		intervalId="backupSyncInterval"
-		label={bidirectional ? m.git_sync_auto_sync() : m.automatic_backup()}
-		description={bidirectional ? m.common_auto_sync_description() : m.automatic_backup_description()}
-	/>
+	{#if showTriggers}
+		<GitOpsSyncScheduleFields
+			{form}
+			switchId="backupAutoSyncSwitch"
+			intervalId="backupSyncInterval"
+			label={bidirectional ? m.git_sync_auto_sync() : m.automatic_backup()}
+			description={bidirectional ? m.common_auto_sync_description() : m.automatic_backup_description()}
+		/>
 
-	<div class="flex items-center justify-between gap-4 py-3">
-		<div class="min-w-0">
-			<Label for="backupOnSaveSwitch" class="mb-0">{bidirectional ? m.commit_on_save() : m.back_up_on_save()}</Label>
-			<p class="text-xs text-muted-foreground">{m.back_up_on_save_description()}</p>
-		</div>
-		<Switch id="backupOnSaveSwitch" bind:checked={inputs.backupOnSave.value} />
-	</div>
-
-	{#if !bidirectional}
+		{#if !isSwarmBundle}
+			<div class="flex items-center justify-between gap-4 py-3">
+				<div class="min-w-0">
+					<Label for="backupOnSaveSwitch" class="mb-0">{bidirectional ? m.commit_on_save() : m.back_up_on_save()}</Label>
+					<p class="text-xs text-muted-foreground">{m.back_up_on_save_description()}</p>
+				</div>
+				<Switch id="backupOnSaveSwitch" bind:checked={inputs.backupOnSave.value} />
+			</div>
+		{/if}
+	{/if}
+	{#if !isSwarmBundle && !bidirectional}
 		<div class="py-3">
 			<div class="flex items-center justify-between gap-4">
 				<div class="min-w-0">

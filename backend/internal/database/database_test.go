@@ -1366,3 +1366,28 @@ INSERT INTO webhooks (id, name, token_hash, token_prefix, target_type, target_id
 	require.NoError(t, rawDB.QueryRowContext(ctx, "SELECT enabled FROM webhooks WHERE id = 'hook-one'").Scan(&webhookEnabled))
 	assert.True(t, webhookEnabled)
 }
+
+func TestMigration119_PreservesExistingGitRepositories(t *testing.T) {
+	ctx := t.Context()
+	rawDB, _ := newSQLiteSQLDB(t, t.TempDir(), "repository-uses.db")
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 118))
+	_, err := rawDB.ExecContext(ctx, `
+INSERT INTO git_repositories (id, name, url, auth_type)
+VALUES ('repo', 'Fixture', 'https://example.invalid/repo', 'none');
+`)
+	require.NoError(t, err)
+
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{}, 119))
+	var uses string
+	require.NoError(t, rawDB.QueryRowContext(ctx, "SELECT uses FROM git_repositories WHERE id = 'repo'").Scan(&uses))
+	assert.Equal(t, "[]", uses)
+	_, err = rawDB.ExecContext(ctx, `UPDATE git_repositories SET uses = '["import","backup"]' WHERE id = 'repo'`)
+	require.NoError(t, err)
+
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{AllowDowngrade: true}, 118))
+	var name string
+	require.NoError(t, rawDB.QueryRowContext(ctx, "SELECT name FROM git_repositories WHERE id = 'repo'").Scan(&name))
+	assert.Equal(t, "Fixture", name)
+	require.NoError(t, rawDB.QueryRowContext(ctx, "SELECT COUNT(*) FROM pragma_table_info('git_repositories') WHERE name = 'uses'").Scan(&name))
+	assert.Equal(t, "0", name)
+}

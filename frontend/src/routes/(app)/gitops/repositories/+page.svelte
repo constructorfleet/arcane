@@ -8,6 +8,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { gitRepositoryListQuery } from '#lib/query/git-repositories.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
+	import { useRepositoryUses } from '#lib/query/repository-uses.svelte.js';
 	import { gitRepositoryService } from '#lib/services/git-repository-service.js';
 	import type { GitRepository } from '#lib/types/gitops.js';
 	import type { GitRepositoryCreate, GitRepositoryUpdate } from '#lib/types/ui/gitops.js';
@@ -34,6 +35,8 @@
 		placeholderData: (previous) => previous
 	}));
 	const repositories = $derived(repositoriesQuery.data ?? data.repositories);
+
+	const repositoryUses = useRepositoryUses();
 
 	const saveRepositoryMutation = createMutation(() => ({
 		mutationFn: ({
@@ -137,6 +140,9 @@
 			bind:selectedIds={pageState.selectedIds}
 			bind:requestOptions={pageState.requestOptions}
 			onEditRepository={openEditRepositoryDialog}
+			storageRepositoryIds={repositoryUses.storageRepositoryIds}
+			backupRepositoryIds={repositoryUses.backupRepositoryIds}
+			checkingRepositoryUses={repositoryUses.pending}
 		/>
 	{/snippet}
 

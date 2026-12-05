@@ -13,22 +13,34 @@ HiveMind is a Docker management platform.
 - **Git:** follow [RELEASING.md](RELEASING.md). Work on a named branch, keep commits coherent, open a Gitea PR, and squash-merge only after required checks pass.
   - Never push directly or force-push to `main`, bypass protections, or mix unrelated changes.
   - Every PR advances `RELEASE` and updates `RELEASE_NOTES.md`; the workflow creates the release and image links.
-  - Record QA findings as Gitea issues; link fixing PRs, checklist IDs, and release verification.
   - GitHub is a mirror; Gitea owns review, merges, and releases.
 - **Dev stack:** maintainers do not start, restart, or rebuild it unless the user asks.
 - **Search first:** check the owning domain and existing helpers before adding functions, services, API clients, components, or utils.
   - Update existing logic and its callers directly.
 - **No clutter:** no stubs, compatibility shims, pass-through wrappers, or duplicates. Call existing helpers directly.
 - **Tests:**
-  - New functionality gets tests.
-  - Bug fixes and refactors: update existing tests if needed, then run relevant coverage.
-  - No regression tests.
+  - Write and run acceptance checks before implementation. Follow [test-first acceptance](#test-first-acceptance) for features, fixes, and refactors.
   - Never add handler tests. Test business behavior at the service layer or its owning logic package.
   - Keep existing handler tests.
 - **Checks:** after every change, including docs, run `just format all`, then `just lint all`.
   - Fix every issue. Keep the formatter's output.
 - **Reporting:** state what you verified and any blockers.
   - Never claim manual verification that did not happen.
+
+## Integrate inherited Arcane workflows
+
+Whenever HiveMind work overlaps an inherited Arcane workflow, resolve the overlap as part of that feature.
+
+1. Before editing, inventory every affected entry point, component, action, route, permission, setting, and storage or API flow. Trace both the new and inherited paths, including navigation, detail pages, dialogs, and deep links.
+2. Use shared HiveMind components and entry points for the same user intent. Build workflows on pages with links that preserve context and return navigation. Do not reuse inherited Arcane popups or plug inherited Arcane feature workflows into HiveMind features. Replace overlapping inherited workflows and retire their superseded entry points. Keep type-specific fields and runtime behavior inside the shared HiveMind workflow. Use the shared FileBrowser component from Managed Storage for every file-browsing workflow.
+3. Write acceptance checks for new and inherited entry points before changing them. Verify supported resource types, permissions, empty and populated states, and the result of each action. Record any unresolved overlap in the current checklist and keep the integration open until it is resolved.
+
+## QA findings and follow-up
+
+1. Capture each QA finding and related discussion in the current work's cleanup checklist, such as [RESOURCE_QA.md](RESOURCE_QA.md). Update a matching entry when one exists. Start with a checkbox and one line describing what happened and what was expected. Add reproduction steps and related screens as the item is triaged. Refer to the checklist in the same discussion.
+2. Keep the current task moving. Mark findings outside its scope as deferred in the checklist. Confirm the intended behavior, scope, and timing before implementing a fix. An explicit request to make a defined fix counts as confirmation. When the user reprioritizes active work, record its checkpoint and remaining steps so it can resume.
+3. Reuse a relevant Gitea issue if one already exists. Create a new one only when the user requests it or agrees that a finding needs tracking beyond the current work. Link it from the checklist and update the same record.
+4. Record the fix, verification, and any applicable PR or release evidence. Check off the entry or close the linked issue only after verifying the expected behavior. Keep pending items visible and follow up in the discussion where they were raised.
 
 ## Keep changes focused
 
@@ -295,6 +307,12 @@ Don't stop at `console.error`. Pick the matching path:
 
 ## Validation
 
+### Test-first acceptance
+
+1. Translate the agreed behavior into executable acceptance checks before editing implementation. Extend an existing check when it covers the same workflow. Use the actual user entry point, including populated Playwright routes for UI changes.
+2. Run the checks against the current build. For a new feature or fix, confirm that the check fails for the expected reason. If the behavior already passes, reconcile the finding before changing code. For a behavior-preserving refactor, establish a passing baseline.
+3. Implement the agreed change, then rerun the same checks and the affected existing coverage. Report the baseline and final results and any pending QA.
+
 ### Tests
 
 - Adding tests and running tests are separate. Verify every change anyway.
@@ -310,6 +328,12 @@ just test cli
 - `just test all`: includes E2E and needs its prerequisites.
 - Never start a dev stack just to satisfy a test target.
 - Docs-only changes need no new tests.
+
+### New page browser coverage
+
+- Add Playwright coverage through the actual route for every new page. Populate every section, tab, list, and editor with fixtures or isolated test data covering each supported content type and materially different state. Cover empty and populated views, and include read-only, loading, or error states where the page exposes them. For backups and managed storage, include the supported backup and storage types, repository roles, imported resources, browsable bundles and files, and editor contents.
+- Check that displayed data belongs to the selected resource and scope. Exercise every link and action across the applicable page states, including row menus, cards, dialogs, and editor controls. Follow links and assert that the destination shows the intended resource and serves the active workflow. Confirm action labels and availability match the workflow, then verify the actual result. For example, open Configure schedule, save a change, and verify the schedule after reloading.
+- Run the page's browser coverage before presenting it for QA. Record fixture results and live preview results separately, and identify any checks still pending.
 
 ### Required checks
 

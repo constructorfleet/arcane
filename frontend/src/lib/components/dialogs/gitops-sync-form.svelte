@@ -38,7 +38,7 @@
 				const value = ctx.value;
 				if (syncMode() !== 'deploy') {
 					if (!value.projectId.trim()) {
-						ctx.issues.push({ code: 'custom', message: m.project_required(), path: ['projectId'], input: value });
+						ctx.issues.push({ code: 'custom', message: m.common_required(), path: ['projectId'], input: value });
 					}
 					if (!value.backupDirectory.trim()) {
 						ctx.issues.push({
@@ -62,13 +62,12 @@
 
 	export type GitOpsSyncFormSchema = ReturnType<typeof gitOpsSyncFormSchema>;
 	export type GitOpsSyncFormState = ReturnType<typeof createForm<GitOpsSyncFormSchema>>;
-	export type GitOpsSyncTargetType = 'project' | 'swarm_stack';
+	export type GitOpsSyncTargetType = 'project' | 'swarm_stack' | 'swarm_service';
 	export type GitOpsSyncBrowseTarget = 'compose' | 'override' | 'preDeployScript';
 </script>
 
 <script lang="ts">
 	import { createQuery } from '@tanstack/svelte-query';
-	import { RadioGroup as RadioGroupPrimitive } from 'bits-ui';
 	import { untrack } from 'svelte';
 	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 
@@ -83,12 +82,14 @@
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { gitOpsSyncService } from '#lib/services/gitops-sync-service.js';
 	import { projectService } from '#lib/services/project-service.js';
+	import { swarmService } from '#lib/services/swarm-service.js';
 	import type { FileTreeNode, GitBranchInfo, GitOpsSync, GitRepository } from '#lib/types/gitops.js';
 	import type { Project } from '#lib/types/project.js';
 	import type { Settings } from '#lib/types/settings.js';
 	import type { GitOpsSyncCreate, GitOpsSyncUpdate, GitOpsSyncWritable } from '#lib/types/ui/gitops.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { hasPermission } from '#lib/utils/auth.js';
+	import { readableEnvironments } from '#lib/utils/environments.js';
 	import { changedFields } from '#lib/utils/payload.js';
 	import type { WorkspaceDisplayEntry } from '#lib/utils/workspace-files.js';
 
@@ -99,6 +100,7 @@
 	type GitOpsSyncFormProps = {
 		open: boolean;
 		syncToEdit: GitOpsSync | null;
+		intent: 'backup' | 'schedule';
 		environmentId: string;
 		mode: GitOpsSyncMode;
 		targetType?: string;
@@ -110,6 +112,7 @@
 	let {
 		open,
 		syncToEdit,
+		intent,
 		environmentId = $bindable(),
 		mode = $bindable(),
 		targetType,
@@ -144,7 +147,7 @@
 		file.type === 'file' && (file.name.endsWith('.yml') || file.name.endsWith('.yaml'));
 
 	function normalizeTargetType(value?: string | null): GitOpsSyncTargetType {
-		return value === 'swarm_stack' ? 'swarm_stack' : 'project';
+		return value === 'swarm_stack' || value === 'swarm_service' ? value : 'project';
 	}
 
 	function composePathFor(type: GitOpsSyncTargetType): string {
@@ -152,6 +155,7 @@
 	}
 
 	let selectedTargetType = $state<GitOpsSyncTargetType>(untrack(() => normalizeTargetType(syncToEdit?.targetType ?? targetType)));
+	const isSwarmBundle = $derived(selectedTargetType !== 'project');
 
 	const envFileName = '.env';
 	const bytesPerMegabyte = 1024 * 1024;
@@ -170,7 +174,7 @@
 	function formValues(): z.infer<GitOpsSyncFormSchema> {
 		return {
 			name: syncToEdit?.name ?? '',
-			projectId: syncToEdit?.projectId ?? projectId ?? '',
+			projectId: syncToEdit?.projectId ?? (isSwarmBundle ? syncToEdit?.projectName : projectId) ?? '',
 			repositoryId: syncToEdit?.repositoryId ?? '',
 			branch: syncToEdit?.branch ?? 'main',
 			composePath: syncToEdit?.composePath ?? composePathFor(selectedTargetType),
@@ -179,7 +183,7 @@
 			backupDirectory: syncToEdit?.backupDirectory ?? '',
 			backupPaths: syncToEdit?.backupPaths ?? [],
 			includeEnvFile: syncToEdit?.backupPaths?.includes(envFileName) ?? false,
-			backupOnSave: syncToEdit?.backupOnSave ?? true,
+			backupOnSave: syncToEdit?.backupOnSave ?? false,
 			syncDirectory: syncToEdit?.syncDirectory ?? false,
 			pullImageAfterSync: syncToEdit?.pullImageAfterSync ?? false,
 			redeployAfterSync: syncToEdit?.redeployAfterSync ?? false,
@@ -190,7 +194,7 @@
 			maxSyncBinarySizeMb: syncToEdit
 				? bytesToMegabytesInternal(syncToEdit.maxSyncBinarySize, 0)
 				: (settings.gitSyncMaxBinarySizeMb ?? 0),
-			autoSync: syncToEdit?.autoSync ?? true,
+			autoSync: syncToEdit?.autoSync ?? intent === 'schedule',
 			syncInterval: syncToEdit?.syncInterval ?? 5,
 			preDeployScriptPath: syncToEdit?.preDeployScriptPath ?? '',
 			preDeployRunnerImage: syncToEdit
@@ -213,7 +217,11 @@
 		...gitRepositoryListQuery({ pagination: { page: 1, limit: 100 } }),
 		enabled: open
 	}));
-	const repositories = $derived<GitRepository[]>(repositoriesQuery.data?.data ?? []);
+	const repositories = $derived<GitRepository[]>(
+		(repositoriesQuery.data?.data ?? []).filter(
+			(repo) => repo.id === syncToEdit?.repositoryId || (repo.enabled && (repo.uses?.includes('backup') ?? true))
+		)
+	);
 	const loadingRepositories = $derived(repositoriesQuery.isPending || repositoriesQuery.isFetching);
 
 	const selectedRepository = $derived.by(() => {
@@ -284,14 +292,6 @@
 	const isBidirectionalMode = $derived(mode === 'bidirectional');
 	const pushesToGit = $derived(mode !== 'deploy');
 
-	const allDirectionOptions = [{ value: 'backup', label: m.push(), description: m.back_up_to_git_description() }] satisfies {
-		value: GitOpsSyncMode;
-		label: string;
-		description: string;
-	}[];
-	const directionOptions = $derived(allDirectionOptions.filter((option) => isEditMode || modeAllowed[option.value]));
-	const selectedDirection = $derived(allDirectionOptions.find((option) => option.value === mode));
-
 	const projectListOptions: SearchPaginationSortRequest = {
 		pagination: { page: 1, limit: 200 },
 		sort: { column: 'name', direction: 'asc' }
@@ -317,6 +317,26 @@
 		new Set((pushSyncsQuery.data?.data ?? []).map((sync) => sync.projectId).filter((id): id is string => !!id))
 	);
 
+	const canReadStacks = $derived(hasPermission('swarm-stacks:read', environmentId));
+	const canReadServices = $derived(canReadStacks && hasPermission('swarm-services:read', environmentId));
+	const workloadTypeOptions = $derived([
+		{ value: 'project', label: m.compose_workload() },
+		...(canReadStacks ? [{ value: 'swarm_stack', label: m.swarm_stack() }] : []),
+		...(canReadServices ? [{ value: 'swarm_service', label: m.standalone_service() }] : [])
+	]);
+	const bundles = createQuery(() => ({
+		queryKey: ['managed-storage', environmentId],
+		queryFn: () => swarmService.getManagedStorage(environmentId),
+		enabled: open && isBackupMode && isSwarmBundle && canReadStacks
+	}));
+	const bundleSourceOptions = $derived.by(() => {
+		if (isEditMode) return [{ value: syncToEdit?.projectName ?? '', label: syncToEdit?.projectName ?? '' }];
+		const usedSources = new Set(
+			(pushSyncsQuery.data?.data ?? []).filter((sync) => sync.targetType === selectedTargetType).map((sync) => sync.projectName)
+		);
+		const names = selectedTargetType === 'swarm_stack' ? bundles.data?.stacks : bundles.data?.services;
+		return (names ?? []).filter((name) => !usedSources.has(name)).map((name) => ({ value: name, label: name }));
+	});
 	const projects = $derived<Project[]>(projectsQuery.data?.data ?? []);
 	const projectOptions = $derived(projects.map((project) => ({ value: project.id, label: project.name })));
 	const backupProjectOptions = $derived(
@@ -326,14 +346,20 @@
 					.filter((project) => !pushedProjectIds.has(project.id) && !(isBidirectionalMode && project.gitOpsManagedBy))
 					.map((project) => ({ value: project.id, label: project.name }))
 	);
+	const backupSourceOptions = $derived(isSwarmBundle ? bundleSourceOptions : backupProjectOptions);
 	const selectedProjectId = $derived.by(() => {
 		const value = inputs.projectId.value;
-		if (!pushesToGit || isEditMode || backupProjectOptions.some((option) => option.value === value)) return value;
+		if (!pushesToGit || isEditMode || backupSourceOptions.some((option) => option.value === value)) return value;
 		if (value) return '';
-		return backupProjectOptions.length === 1 ? (backupProjectOptions[0]?.value ?? '') : '';
+		return backupSourceOptions.length === 1 ? (backupSourceOptions[0]?.value ?? '') : '';
 	});
 	const selectedProject = $derived(projects.find((project) => project.id === selectedProjectId));
-	const suggestedBackupDirectory = $derived(selectedProject?.name ?? '');
+	const suggestedBackupDirectory = $derived.by(() => {
+		if (!isSwarmBundle) return selectedProject?.name ?? '';
+		if (!selectedProjectId) return '';
+		const directory = selectedTargetType === 'swarm_stack' ? 'stacks' : 'services';
+		return directory + '/' + selectedProjectId;
+	});
 	const effectiveBackupDirectory = $derived(inputs.backupDirectory.value.trim() || suggestedBackupDirectory);
 	const hookBrowseRoot = $derived.by(() => {
 		if (isBidirectionalMode) return effectiveBackupDirectory;
@@ -343,7 +369,7 @@
 
 	const workspaceFolders = useWorkspaceFolders({
 		folderQuery: (path) => projectWorkspaceFolderQuery(environmentId, selectedProjectId, path),
-		enabled: () => open && pushesToGit && !!selectedProjectId
+		enabled: () => open && pushesToGit && !isSwarmBundle && !!selectedProjectId
 	});
 	const loadingWorkspace = $derived(
 		!!selectedProjectId && (!!workspaceFolders.root?.isPending || !!workspaceFolders.root?.isFetching)
@@ -426,7 +452,7 @@
 	const backupNamePlaceholder = $derived(
 		isBidirectionalMode
 			? m.project_git_sync_name({ name: selectedProject?.name ?? '' })
-			: m.project_backup_name({ name: selectedProject?.name ?? '' })
+			: m.project_backup_name({ name: isSwarmBundle ? selectedProjectId : (selectedProject?.name ?? '') })
 	);
 	const backupSummaryDestination = $derived(
 		`${selectedRepository?.label ?? ''} · ${selectedBranch} / ${effectiveBackupDirectory}`
@@ -442,13 +468,6 @@
 		}
 	}
 
-	function handleModeChange(value: GitOpsSyncMode) {
-		mode = value;
-		if (value !== 'bidirectional') return;
-		if (selectedTargetType !== 'project') handleTargetTypeChange('project');
-		inputs.maxSyncBinarySizeMb.value = untrack(formValues).maxSyncBinarySizeMb;
-	}
-
 	function buildBackupPayloadInternal(data: z.infer<GitOpsSyncFormSchema>): GitOpsSyncCreate | GitOpsSyncUpdate {
 		const name = data.name.trim() || backupNamePlaceholder;
 		const repositoryId = selectedRepository?.value || data.repositoryId;
@@ -457,29 +476,33 @@
 			return {
 				name,
 				mode: 'backup',
-				projectId: data.projectId,
+				...(isSwarmBundle
+					? { targetType: selectedTargetType, projectName: data.projectId }
+					: { projectId: data.projectId, backupPaths, backupOnSave: data.backupOnSave }),
 				repositoryId,
 				branch: data.branch,
 				backupDirectory: data.backupDirectory.trim(),
-				backupPaths,
-				backupOnSave: data.backupOnSave,
+				runOnCreate: intent === 'backup',
 				autoSync: data.autoSync,
 				syncInterval: data.syncInterval
 			};
 		}
 
-		return changedFields(
-			{ ...syncToEdit, backupPaths: [...(syncToEdit.backupPaths ?? [])].sort((a, b) => a.localeCompare(b)) },
-			{
-				name,
-				repositoryId,
-				branch: data.branch,
-				autoSync: data.autoSync,
-				syncInterval: data.syncInterval,
-				backupOnSave: data.backupOnSave,
-				backupPaths
-			}
-		);
+		const settings = changedFields(syncToEdit, {
+			name,
+			repositoryId,
+			branch: data.branch,
+			autoSync: data.autoSync,
+			syncInterval: data.syncInterval
+		});
+		if (isSwarmBundle) return settings;
+		return {
+			...settings,
+			...changedFields(
+				{ ...syncToEdit, backupPaths: [...(syncToEdit.backupPaths ?? [])].sort((a, b) => a.localeCompare(b)) },
+				{ backupOnSave: data.backupOnSave, backupPaths }
+			)
+		};
 	}
 
 	function applyLifecycleFieldsInternal(data: z.infer<GitOpsSyncFormSchema>, payload: GitOpsSyncCreate | GitOpsSyncUpdate) {
@@ -496,6 +519,7 @@
 	}
 
 	function handleSubmit() {
+		if (!isEditMode && !modeAllowed[mode]) return;
 		if (isBidirectionalMode) return;
 		if (selectedRepository) inputs.repositoryId.value = selectedRepository.value;
 		inputs.branch.value = selectedBranch;
@@ -596,42 +620,30 @@
 {:else}
 	<form id="sync-form" onsubmit={preventDefault(handleSubmit)} class="grid gap-5 py-2">
 		{#if !isEditMode}
-			<EnvironmentDestinationSelect bind:value={environmentId} permission="gitops:create" variant="field" />
+			<EnvironmentDestinationSelect
+				bind:value={environmentId}
+				environments={readableEnvironments('gitops:backup')}
+				permission="gitops:create"
+				variant="field"
+			/>
 		{/if}
-		{#if isEditMode}
-			<p class="text-xs text-muted-foreground">
-				<span class="font-medium text-foreground">{selectedDirection?.label}</span>
-				· {selectedDirection?.description}
-			</p>
-		{:else}
-			<div class="space-y-2">
-				<RadioGroupPrimitive.Root
-					class="inline-flex max-w-full flex-wrap items-center justify-start gap-1 rounded-lg border border-border/60 bg-muted/40 p-1 text-muted-foreground"
-					value={mode}
-					onValueChange={(value) => handleModeChange(value as GitOpsSyncMode)}
-					aria-label={m.direction()}
-				>
-					{#each directionOptions as option (option.value)}
-						<RadioGroupPrimitive.Item
-							id={`sync-mode-${option.value}`}
-							value={option.value}
-							class="inline-flex items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium whitespace-nowrap text-muted-foreground ring-offset-background transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none data-[state=checked]:bg-primary/15 data-[state=checked]:text-primary-text data-[state=checked]:ring-1 data-[state=checked]:ring-primary/30"
-						>
-							{option.label}
-						</RadioGroupPrimitive.Item>
-					{/each}
-				</RadioGroupPrimitive.Root>
-				<p class="text-xs text-muted-foreground">{selectedDirection?.description}</p>
-			</div>
-		{/if}
-
 		{#if pushesToGit}
 			<GitOpsSyncBackupFields
+				{isSwarmBundle}
+				{selectedTargetType}
+				{workloadTypeOptions}
+				onWorkloadTypeChange={(value) => {
+					selectedTargetType = value;
+					inputs.projectId.value = '';
+					inputs.includeEnvFile.value = false;
+				}}
+				bundleLoadError={isSwarmBundle ? bundles.error : null}
 				{form}
 				bidirectional={isBidirectionalMode}
 				{isEditMode}
+				showTriggers={isEditMode || intent === 'schedule'}
 				{selectedProjectId}
-				{backupProjectOptions}
+				{backupSourceOptions}
 				{backupNamePlaceholder}
 				{suggestedBackupDirectory}
 				{workspaceFiles}
