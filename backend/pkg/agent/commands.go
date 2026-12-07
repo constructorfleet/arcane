@@ -124,6 +124,7 @@ var (
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/gitops/syncs/{syncId}/backup/history/{commit}", CommandName: "gitops_sync.backup.history.inspect"},
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/gitops/syncs/{syncId}/backup/preview", CommandName: "gitops_sync.backup.preview"},
 		{Method: http.MethodPost, PathPattern: "/api/agents/{id}/gitops/syncs/{syncId}/backup/resolve", CommandName: "gitops_sync.backup.resolve"},
+		{Method: http.MethodPost, PathPattern: "/api/agents/{id}/gitops/syncs/{syncId}/backup/restore", CommandName: "gitops_sync.backup.restore"},
 
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/volume-drivers", CommandName: "volume.drivers"},
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/volumes/counts", CommandName: "volume.counts"},
@@ -233,6 +234,7 @@ var (
 		{Method: http.MethodPost, PathPattern: "/api/agents/{id}/swarm/stacks/{name}/up", CommandName: "swarm.stack.up"},
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/swarm/service-sources", CommandName: "swarm.service.source.list"},
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/swarm/stacks/{name}/observed-compose", CommandName: "swarm.stack.source.observed"},
+		{Method: http.MethodPost, PathPattern: "/api/agents/{id}/swarm/stacks/{name}/source/reconcile", CommandName: "swarm.stack.source.reconcile"},
 		{Method: http.MethodPost, PathPattern: "/api/agents/{id}/swarm/stacks/{name}/source", CommandName: "swarm.stack.source.create"},
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/swarm/stacks/{name}/source/secret", CommandName: "swarm.stack.source.reveal"},
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/swarm/stacks/{name}/source", CommandName: "swarm.stack.source.get"},

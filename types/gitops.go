@@ -6,12 +6,33 @@ import (
 
 type (
 	GitStackSourceImportRequest struct {
-		RepositoryID  string `json:"repositoryId" minLength:"1" maxLength:"128"`
-		Branch        string `json:"branch" minLength:"1" maxLength:"255"`
-		ComposePath   string `json:"composePath" minLength:"1" maxLength:"512"`
-		StackName     string `json:"stackName" minLength:"1" maxLength:"128"`
-		Revision      string `json:"revision,omitempty" pattern:"^[a-f0-9]{40}$"`
-		ServiceSource bool   `json:"serviceSource,omitempty"`
+		RepositoryID    string `json:"repositoryId" minLength:"1" maxLength:"128"`
+		Branch          string `json:"branch" minLength:"1" maxLength:"255"`
+		ComposePath     string `json:"composePath" minLength:"1" maxLength:"512"`
+		StackName       string `json:"stackName" minLength:"1" maxLength:"128"`
+		Revision        string `json:"revision,omitempty" pattern:"^[a-f0-9]{40}$"`
+		ReviewRevision  string `json:"reviewRevision,omitempty" pattern:"^[a-f0-9]{64}$"`
+		SOPSAgeIdentity string `json:"sopsAgeIdentity,omitempty" writeOnly:"true"`
+		ServiceSource   bool   `json:"serviceSource,omitempty"`
+	}
+
+	StackImportReview struct {
+		Revision    string   `json:"revision"`
+		Match       string   `json:"match" enum:"new,observed,saved"`
+		Differences []string `json:"differences"`
+		Outstanding []string `json:"outstanding"`
+		Observed    bool     `json:"observed"`
+	}
+
+	StackImportReconciliation struct {
+		ReviewRevision  string           `json:"reviewRevision,omitempty" pattern:"^[a-f0-9]{64}$"`
+		SOPSAgeIdentity string           `json:"sopsAgeIdentity,omitempty" writeOnly:"true"`
+		Candidate       SwarmStackSource `json:"candidate"`
+	}
+
+	StackImportResult struct {
+		Source *SwarmStackSource `json:"source,omitempty"`
+		Review StackImportReview `json:"review"`
 	}
 
 	GitComposeSourceImportRequest struct {
@@ -258,6 +279,17 @@ type (
 		Message string    `json:"message"`
 		Date    time.Time `json:"date"`
 		Files   []string  `json:"files"`
+	}
+
+	GitOpsBackupRestoreRequest struct {
+		Name     string `json:"name" minLength:"1" maxLength:"128" doc:"Name of the new saved workload"`
+		Revision string `json:"revision" minLength:"40" maxLength:"40" doc:"Full hash of the backup revision"`
+	}
+
+	GitOpsBackupRestoreResponse struct {
+		ID   string `json:"id,omitempty" doc:"Saved Compose project ID"`
+		Name string `json:"name" doc:"Name of the restored saved workload"`
+		Kind string `json:"kind" enum:"compose,stack,service"`
 	}
 
 	GitOpsBackupHistoryResponse struct {

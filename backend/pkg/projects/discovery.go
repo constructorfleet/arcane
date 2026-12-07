@@ -260,7 +260,7 @@ func IsInternalScratchDirName(name string) bool {
 	if strings.HasPrefix(name, ".project-update-preview-") || strings.HasPrefix(name, ".project-update-backup-") {
 		return true
 	}
-	if strings.HasPrefix(name, ArcaneTrashPrefix) {
+	if name == ProjectRuntimeDirectory || strings.HasPrefix(name, ArcaneTrashPrefix) {
 		return true
 	}
 	return IsGitOpsScratchDirName(name)

@@ -37,6 +37,7 @@
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { swarmStackQuery, swarmStackServiceListQuery, swarmStackTaskListQuery } from '#lib/query/swarm.js';
 	import { swarmService } from '#lib/services/swarm-service.js';
+	import settingsStore from '#lib/stores/config-store.svelte.js';
 	import type { SwarmStackSource } from '#lib/types/swarm.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
@@ -388,7 +389,7 @@
 				{:else}<p role="status">{servicesQuery.error?.message ?? m.common_loading()}</p>{/if}
 			</Tabs.Content>
 			<Tabs.Content value="overview">
-				{#if sourceState === 'available' && hasPermission('swarm-stacks:update', envId)}
+				{#if sourceState === 'available' && !settingsStore.current?.manualStackRelease && hasPermission('swarm-stacks:update', envId)}
 					<StackContinuousDeployment name={stackName} environmentId={envId} />
 				{/if}
 				<Card.Root

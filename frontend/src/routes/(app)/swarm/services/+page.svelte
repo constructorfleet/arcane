@@ -1,12 +1,13 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
 	import { createQuery } from '@tanstack/svelte-query';
 	import { untrack } from 'svelte';
 
 	import { swarmEnvironmentsQueryOptions } from '#lib/components/swarm/swarm-environments.js';
 	import { ServicesIcon } from '#lib/icons/index.js';
-	import { ResourcePageLayout, type StatCardConfig } from '#lib/layouts/index.js';
+	import { ResourcePageLayout, type ActionButton, type StatCardConfig } from '#lib/layouts/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { swarmServiceListQuery } from '#lib/query/swarm.js';
@@ -15,7 +16,7 @@
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { createRefreshActionButtons } from '#lib/utils/resource-actions.js';
 	import { ResourceListPageState } from '#lib/utils/resource-list-page.svelte.js';
-	import { resourceDetailHref } from '#lib/utils/resource-navigation.js';
+	import { repositoryImportHref, resourceDetailHref } from '#lib/utils/resource-navigation.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	import SwarmServicesTable from './components/services-table.svelte';
@@ -52,8 +53,8 @@
 	const canCreateService = $derived(
 		swarm.managers.some((env) => hasPermission('swarm-stacks:create', env.id) && hasPermission('swarm-services:create', env.id))
 	);
-	const actionButtons = $derived(
-		createRefreshActionButtons({
+	const actionButtons = $derived<ActionButton[]>([
+		...createRefreshActionButtons({
 			create: {
 				allowed: canCreateService,
 				label: m.common_create_button({ resource: m.swarm_service() }),
@@ -62,8 +63,18 @@
 			refreshLabel: m.common_refresh(),
 			onRefresh: refresh,
 			refreshing: isRefreshing
-		})
-	);
+		}),
+		...(canCreateService && hasPermission('git-repositories:read', '')
+			? [
+					{
+						id: 'import',
+						action: 'pull' as const,
+						label: m.swarm_stack_import_git(),
+						onclick: () => goto(repositoryImportHref('service', page.url.searchParams.get('env') ?? undefined))
+					}
+				]
+			: [])
+	]);
 
 	const statCards: StatCardConfig[] = $derived([
 		{

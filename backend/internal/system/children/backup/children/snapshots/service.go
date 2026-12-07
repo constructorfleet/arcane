@@ -38,6 +38,7 @@ import (
 	"getarcane.dev/arcane/v3/pkg/francis"
 	git "getarcane.dev/arcane/v3/pkg/gitutil"
 	"getarcane.dev/arcane/v3/pkg/pagination"
+	"getarcane.dev/arcane/v3/pkg/projects"
 	"getarcane.dev/arcane/v3/pkg/selfcontainer"
 	"getarcane.dev/types/v3"
 )
@@ -707,7 +708,7 @@ func (s *Service) backupSourceLayout(ctx context.Context, dockerClient *client.C
 		return backupSourceLayout{}, err
 	}
 	dataDirectory, projectsDirectory, databaseName := filepath.Dir(databaseFile), s.projectsDirectory(ctx), filepath.Base(databaseFile)
-	excludes := []string{".arcane-snapshot-*", RecoveryRequestName}
+	excludes := []string{".arcane-snapshot-*", RecoveryRequestName, projects.ProjectRuntimeDirectory}
 	for _, name := range []string{databaseName, francis.StorePath(databaseName)} {
 		for _, sidecar := range sqliteSidecars {
 			excludes = append(excludes, name+sidecar)

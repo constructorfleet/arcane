@@ -454,3 +454,378 @@ Verification in the QA preview:
       stays scoped to the configured backup directory. Backend tests verify that an
       older revision lists its original files and rejects paths outside the backup.
       Verified the row menu and the selected revision in the QA preview.
+
+## Merged epic QA for 3.0.1-cf.122
+
+- [x] The preview at http://localhost:3011 started from merged revision
+      `1dbcf11aa`. It uses a dedicated Docker engine, database, and Git fixtures.
+      Ports 3004–3010 and their supporting QA processes were stopped.
+- [x] Desktop and mobile UI conformance passed 422 checks with four skips on the
+      merged build. The preview runs below used the browser for application
+      actions. Docker CLI created the discovery fixtures.
+- [x] Created, discovered and onboarded, and imported a stack, a standalone
+      service, and a Compose workload. Deployed each source, edited and saved
+      its command, redeployed, and verified the edited command on the running
+      container through Raw Inspect for all nine combinations.
+- [x] Opened the repository details and verified repository roles and that
+      stack import browsing is offered only for import sources. Browsed a
+      managed-storage bundle and opened the selected backup revision.
+- [x] Created a local volume backup and a local System backup. Changed a file
+      after each backup and restored the previous contents through the UI.
+      The System check covered selective project-file restore.
+- [x] **Resource backup restore missing.** Added Restore as copy to the selected
+      Git backup revision. Verified copies of all three workload types with
+      backed configs and secrets, then separately deployed each copy and
+      verified a running container. Desktop and mobile acceptance checks cover
+      the selected revision, required name, and save-only behavior.
+- [x] Created and deployed a raw template and a template captured from a
+      managed workload for each of the three workload types.
+- [x] **Expanded file rows skewed the page range.** The shared file browser
+      counts top-level entries for pagination and renders unknown sizes as
+      a dash. The updated storage and backup suite passed all 32 desktop and
+      mobile checks on the QA build.
+- [x] Saved a command change in a Git-backed stack, enabled a one-minute
+      timed redeploy through the UI, and observed the running task get
+      replaced without clicking Deploy. Disabled the QA timer afterward.
+- [ ] A full System instance restore and object-storage backup destinations
+      remain outside the verified localhost matrix.
+
+## Direct repository import
+
+- [x] Open the shared import browser from Stacks, Services, and Projects.
+      The import popup is retired. The existing repository Browse Stacks link
+      uses the same browser and still supports bulk stack onboarding.
+- [x] Verified all three import entry points at http://localhost:3011 with
+      two Compose candidates on the same Git branch. Saved
+      `qa-browser-stack`, `qa-browser-service`, and `qa-browser-compose`,
+      reloaded each saved source, and verified return navigation kept the
+      repository and branch selected. Backup and storage repositories were
+      absent from the import picker.
+- [x] The 18 focused desktop and mobile conformance checks passed, including
+      repository roles, bulk stack onboarding, and lifecycle entry points.
+
+## Compose Workloads navigation and detail pages
+
+- [x] Moved Compose Workloads next to Containers and gave Templates, Variables,
+      and Git Repositories separate links. Verified desktop navigation and the
+      mobile menu in the QA preview on port 3011.
+- [x] Reused the shared Containers table and preserved navigation back from
+      container details. Verified `qa-git-compose` showed its running container
+      but no containers from a different workload. Verified a saved,
+      undeployed `qa-browser-compose` showed the empty state.
+- [x] Verified the Compose workspace, separate Logs tab, and removal of the
+      Git Backup tab. An old Services URL opens Containers and an old Git
+      Backup URL opens Overview. The Compose backup schedule is still present
+      under System → Backups → Resources.
+- [x] All 102 focused desktop and mobile conformance checks passed, along with
+      the container, project, and project-listing Go suites.
+
+## Projects follow-up
+
+- [x] Restore **Projects** as a first-class navigation entry. Keep Stacks and
+      Services under Swarm. Group Git Repositories, Templates, and Variables
+      under **Configuration**. Remove the legacy Configuration source field
+      from the project list and details. The later navigation decision below
+      supersedes the top-level placement.
+- [x] Keep observed project information on Overview and runtime Inspect on
+      each individual resource. Reuse shared resource tables for Containers,
+      Networks, and Volumes. Use one shared table for project Configs and
+      Secrets, showing consuming services, mount targets, and backing-file
+      status. Open backing files in the Compose editor and hide secret values
+      until explicitly revealed.
+- [x] Keep editable file-backed configs and secrets alongside the saved Compose
+      file and encrypt them with SOPS in storage for literal bundle-relative
+      paths. Preserve those paths in the saved bundle. At deployment, materialize
+      decrypted copies on the selected host and retain them at stable paths for
+      the lifetime of their mounts.
+      Verify the saved bundle supports manual recovery on the selected host.
+
+QA verified navigation, repo import, scoped resource tabs, backing-file links
+after reload, secret reveal, file edits and redeploy. The edited files stayed
+encrypted in the saved bundle and remained available after a container restart.
+A separate recovery run decrypted the files and started the project with
+`docker compose up`. The focused browser suite passed 34 checks across desktop
+and mobile.
+
+- [ ] Extend initial import protection to resolve interpolated `file:` paths
+      before saving the bundle.
+
+- [x] Group Projects, Templates, and Variables under **Deploy** on desktop
+      and mobile. Keep Git Repositories under **Configuration** and Stacks,
+      Services, and Cluster under **Swarm**. This supersedes the earlier
+      placement under Configuration. Verified both menus and followed their
+      Projects and Git Repositories links in authenticated QA. All eight
+      focused browser conformance checks passed.
+
+## Swarm-first sanity check
+
+### Operating contract
+
+1. **The swarm must outlive HiveMind.** Operators can install HiveMind on day
+   zero or on an existing cluster. The workloads continue running if HiveMind
+   is removed. Recovery uses Docker tooling, saved Compose and backing files,
+   and decryption keys available independently of HiveMind. Keep Projects for
+   workloads that need standalone Compose on a selected host, such as device
+   mappings that Swarm services cannot express.
+2. **Adoption preserves recoverability.** Discover existing workloads and
+   link their resources regardless of which tool deployed them. Discovery is
+   read-only and creates no bundle. Explicit onboarding saves the whole
+   workload under its owning stack, standalone service, or project.
+3. **Managed deployment is optional.** Once the source is saved, HiveMind can
+   edit, deploy, and optionally redeploy it on a timer. Saving and deploying
+   are separate actions. The operator decides when to hand off deployment for
+   each workload. The managed store remains the source even when the files
+   live in Git.
+
+The distinguishing workflow is a full handoff from an already-running Swarm to
+portable, editable saved source. During the comparison, Portainer documented
+limited control over external deployments. Komodo documented live Swarm
+management and importing existing projects by supplying the original Compose.
+SwarmCD starts from source in Git. HiveMind starts with the live swarm, can use
+existing source when available, and leaves a bundle usable outside the app.
+
+### One-time import and reconciliation
+
+Build and verify this before the Cluster and settings refactor. Reuse the
+repository browser and stack editor for review and input completion. Record
+any overlapping legacy drawers or popups for the UI audit.
+
+The test swarm originally deployed with Ansible. Ansible was later adapted to
+render file-backed Compose, configs, and SOPS-encrypted secrets for SwarmCD.
+The generated repository can supply the initial bundle, validate reconstructed
+source, or fill gaps in a bundle already saved from discovery. The base stacks
+have an Ansible Compose source and no import repo. Ansible provisions their
+external configs and secrets through Docker.
+
+- [ ] **Onboard from observation alone.** Use the owning stack or service and
+      build the Compose from live resource definitions. Save readable configs as
+      backing files, preserve mount references, and show secret references whose
+      values Docker cannot supply. Projects keep their discovered deploy host and
+      use any readable backing files. Allow a saved bundle with outstanding inputs
+      and require those inputs or explicitly retained external dependencies before
+      its first managed deploy. Keep the running workload intact during onboarding.
+- [ ] **Match imported Compose to observation or an existing saved bundle.**
+      In the shared repo browser, match stacks by stack name in the selected
+      swarm and projects by project name and deploy host. Ask when a match is
+      ambiguous. Offer **Onboard existing stack** for observed matches and
+      **Import as new stack** for unmatched source. An existing saved bundle gets
+      a review of proposed changes. Users can select multiple candidates and
+      review exceptions before saving. Import can onboard a match directly from
+      observations before a saved bundle exists.
+- [ ] **Fill missing inputs and show deployment differences.** Resolve backing
+      paths relative to the imported Compose. Compare deployable configuration
+      against the live workload and show changes such as image, placement, and
+      mount targets. Fill missing inputs from readable Docker resources or the
+      imported source. Accept the SOPS key or a replacement value. Preserve any
+      imported ciphertext the key cannot open and mark it outstanding. Use a
+      missing-input marker when discovery has no bytes to recover. Keep values
+      hidden by default and save recovered secrets encrypted in managed storage.
+      The original import repo has no ongoing role after onboarding.
+- [ ] **Verify both routes on representative stacks.** Onboard an Ansible
+      base stack with its readable configs and user-supplied secrets. Reconcile a
+      SwarmCD stack against the generated repo with both a usable and an unusable
+      key. Cover observed-only, already saved, and unmatched imports, plus
+      projects with a known deploy host. Check that onboarding leaves workloads
+      running as observed and that resolved bundles support explicit deploy and
+      manual recovery.
+
+The isolated Swarm QA test onboarded an observed stack with an API-created
+external config and secret. It copied the readable config into the bundle
+and offered a replacement secret in the saved editor. It also matched a
+repo bundle to a second observed stack, saved ciphertext using an unusable
+key, and reconciled the existing bundle with the usable key. Service IDs and
+versions remained the same during onboarding and reconciliation. Explicit
+deploy and redeploy worked for both stacks. Docker task mounts contained
+the expected inputs and both saved secret files had SOPS metadata.
+
+The project and shared-value follow-ups below remain open. The repo review
+reports affected service fields and resource definitions. More elaborate
+semantic diffing and project host matching still need their own coverage.
+
+### Shared values and stack-local overrides
+
+- [ ] **Track references in the relational DB and materialize files in each
+      bundle.** Each consuming stack defines its own local Compose binding and
+      file path. A foreign key associates an inherited binding with its shared
+      item. Write a separate backing file into each bundle, using SOPS for
+      secrets. During adoption, read a shared config once or accept a shared
+      secret value once and use it for the selected bindings.
+- [ ] **Apply edits at the selected scope.** Editing the shared item updates
+      every saved bundle that references it. Editing a binding in one stack
+      creates or updates a local override for that stack only. Show inheritance
+      in the editor and provide **Use shared value** to resume it. Running
+      workloads receive saved changes on manual or timed redeploy.
+- [ ] **Preserve recovery for explicitly external Docker objects.** When
+      multiple workloads intentionally refer to one Docker object by name, keep
+      a recovery copy in managed storage so operators can recreate that object
+      before deploying its consumers.
+
+## Next live deployment review
+
+The next live release is the manual Swarm stack workflow. Operators can
+onboard an observed stack or reconcile it from a one-time repository import,
+save or edit the bundle, deploy it explicitly, and redeploy later.
+Continuous deployment can stay in QA. Set `ARCANE_MANUAL_STACK_RELEASE=true`
+on the deployment's manager and agents to disable the stack timer at the
+scheduler and API and hide its controls. Legacy deployment sync is already
+rejected server-side. One-time repo import and Git-backed bundle storage
+remain available.
+
+The release profile trims the System and Settings menus and search indexes.
+It keeps authentication, users, roles, API keys, storage, backups, and
+diagnostics reachable. Deferred pages retain their existing permissions and
+direct links. Navigation visibility is independent of authorization.
+
+### Resolve before promoting the onboarding build
+
+- [x] After onboarding an observed stack, the secret detail page opens the
+      missing file in the saved bundle. Browser checks verify replacement
+      without deploy for both that case and a saved external secret.
+- [ ] Verify the release candidate and manual profile through a remote
+      manager agent if the live install uses that topology. Local QA verifies
+      the workflow on an isolated Swarm; the remote route needs its own check.
+- [ ] Re-run the required release checks against the published candidate and
+      use the protected Gitea release workflow before promotion.
+- [ ] Check the live-equivalent backup mounts before relying on System
+      snapshots for a rollout. QA-BACKUP-05 was reported on port 3006; a
+      mount-capable QA preview completed encrypted snapshots on port 3008.
+      Full instance restore and S3 coverage are tracked separately.
+
+### Include in the next live candidate
+
+- [ ] Ship observation onboarding and one-time repo reconciliation for Swarm
+      stacks, including outstanding inputs and explicit deploy/redeploy. Use
+      the existing stack workspace and repo browser for review. Keep the
+      already QA-verified Deploy and Configuration navigation grouping.
+- [ ] Verify in the exact release profile that the timer is absent in the UI
+      and cannot run or be enabled through the API. Manually deploy and
+      redeploy both onboarding fixtures. Verify backing-file contents in their
+      tasks, SOPS encryption in managed storage, and no Docker changes on Save.
+
+### QA and rollout cleanup
+
+- [x] Retire old local QA artifacts before the cf.123 rollout. Removed three
+      stopped QA engines and moved three inactive preview directories to Trash.
+      The port 3011 preview and Docker volumes were preserved.
+- Before each rollout, inventory preview processes, stopped engines, fixture
+  stacks, and temporary test files. Remove only artifacts owned by a retired
+  test run.
+- Keep browser reports for failed CI runs for 14 days. Exclude Playwright's
+  temporary worker artifacts so canceled runs do not upload incomplete traces.
+- [ ] Tear down the disposable live verification workload and its saved
+      source after recording the onboarding and redeploy evidence.
+
+### Other open work
+
+- [ ] Finish repository reconciliation for Compose projects by name and
+      deploy host, including an already saved or ambiguous match. Keep the
+      shared values and local overrides work separate from the manual stack
+      cut. Confirm portability for retained external Docker objects.
+- [ ] Finish validating interpolated file paths in initial Project import,
+      including Compose includes with their own environment and project root.
+- [ ] Complete full System restore and object-storage backup destination
+      coverage. Finish selective restore and the remaining shared file browser
+      entry points tracked by QA-BROWSER-01.
+- [ ] Follow the release with Cluster display and administration, the
+      Storage & Limits split, and the System and Settings scope review.
+      Keep one Backups page. Revisit the Settings heading after that work.
+- [ ] Inventory remaining drawers and popups during the follow-up. The
+      overlapping Git import confirmation has moved into the repo browser.
+
+## Swarm Cluster administration discussion
+
+Deferred for separate design and implementation.
+
+Treat the cluster as the unit of configuration and deployment, including
+installations that manage a single cluster. The same scope applies whether
+or not HiveMind adds a global cluster selector.
+
+- [ ] Put Cluster administration and Git Repositories under **Configuration**
+      as cluster-scoped objects. Keep Projects, Templates, and Variables
+      under **Deploy**, scoped to the cluster.
+- [x] Inventory the current System and Settings pages and their controls.
+      See the proposed scope and placement below.
+- [ ] Review the proposed split and confirm which controls belong to the
+      cluster, HiveMind installation, individual host, or account before
+      changing navigation or persistence.
+
+- [ ] Use the shared table components for discovered hosts running a HiveMind
+      agent. Show host discovery and Swarm membership independently. A host is
+      a Swarm node once membership is confirmed, even before it runs a workload.
+- [ ] Give eligible hosts join-specific actions. After a successful join,
+      resolve the confirmed cluster and node identity and link to Node details.
+- [ ] Decide how to identify and display multiple Swarm clusters. Discuss a
+      global cluster selector and how it would carry the selected cluster
+      through navigation, resource lists, actions, and deep links.
+- [ ] Replace the inherited **Inspect Cluster** slide-out on host rows with a
+      cluster-level Overview and any cluster-specific tabs agreed in the design.
+- [ ] Confirm the product boundary for hosts outside Swarm. The preferred scope
+      is a Swarm-first HiveMind that treats standalone Docker hosts as candidates
+      to join. Projects still run on selected Swarm nodes via standalone Compose
+      when a workload needs features unavailable to Swarm services.
+
+### System and Settings scope review
+
+Proposed for review. Cluster ownership follows the workload, its source, and
+the policies that act on it. Global ownership follows the HiveMind
+installation. Host settings follow the machine or agent that uses them.
+Account preferences follow the signed-in user across clusters. Decide scope
+per control. The current Environment selector and the current menu heading
+can each group controls with different owners.
+
+| Current System page    | Proposed ownership and placement                                                                                                                                                                                                                                                                           |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Authentication         | Global under **System → Access** for sign-in methods, OIDC, LDAP, and federated credentials. Provider mappings may grant access to a specific cluster.                                                                                                                                                     |
+| Users, Roles, API Keys | Manage identities, role definitions, and issued keys under **System → Access**. Each grant or key's authorized operations can be limited to a cluster. Personal keys stay under **Account**.                                                                                                               |
+| Webhooks               | Cluster-owned under **Deploy → Webhooks**, with the target visible. Current webhooks already target an environment. Review inherited updater and Git sync actions against the managed deployment workflows.                                                                                                |
+| Notifications          | Global **System → Notifications** for providers, credentials, mobile push, and presentation defaults. Put cluster-specific event routing and destination selection under **Configuration → Cluster** if supported. Device enrollment is personal.                                                          |
+| Managed Storage        | Cluster-owned under **Configuration → Managed Storage**. Show the active store, where each bundle lives, and recovery context. Place cluster bundle storage settings here alongside the existing browser.                                                                                                  |
+| Backups                | One **System → Backups** entry. **System** protects the HiveMind installation, **Resources** protects a selected cluster's bundles, and **Volumes** carries a cluster and the exact volume/host identity where needed. Schedules, targets, history, and restore use the same scope as their backup source. |
+| S3 Destinations        | Keep provider accounts and credentials under **System → Backups → Destinations**. Cluster backup jobs select an allowed destination and prefix. Give HiveMind's own recovery backup an independently accessible destination.                                                                               |
+| Branding               | Global under **System → Appearance**.                                                                                                                                                                                                                                                                      |
+| Connectivity           | Global under **System → Connectivity** for application URL, frontend cache lifetime, environment fan-out limit, and agent-upgrade concurrency. Cluster membership and connections belong under **Configuration → Cluster**.                                                                                |
+| Diagnostics            | Global under **System → Diagnostics** for the HiveMind process, runtime metrics, and profiling. Cluster health and host diagnostics belong with the cluster and host.                                                                                                                                      |
+
+| Current Settings page | Proposed ownership and placement                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Storage & Limits      | **Configuration → Managed Storage** for managed stack/service/project bundle roots, template storage, and cluster SOPS recipients or key references. **Configuration → Cluster → Hosts** for extra Compose discovery paths, disk usage path, and host filesystem traversal settings. **System → Limits** for installation-wide request/upload ceilings; check enforcement first. Put backup retention with its backup policy. The current Git sync file limits are read by legacy sync. Confirm remaining callers before exposing any limits for one-time import. |
+| Docker                | **Deploy → Defaults** for deployment pull policy. **Configuration → Cluster** for update-check registry or mirror selection. **System → Connectivity** for the application's base URL and **System → Runtime** for the default tools-image registry. Put console shell in **Account → Preferences** if made personal, and project environment injection with the Project before deciding whether to keep it. Apply prune policy at cluster scope and show the host targets under **Configuration → Cluster → Maintenance**.                                       |
+| Security              | **Configuration → Cluster → Security** for scan, update-gate, and image-patching policy. Keep Trivy connections and credentials with the scanner configuration and worker network, privileges, and resource limits with its execution host. Put HiveMind-wide permission and runner limits for lifecycle hooks under **System → Security**; any retained hook definition belongs with its workload.                                                                                                                                                               |
+| Timeouts              | **System → Runtime** for baseline Docker, Git, HTTP, registry, and scan timeouts, with overrides only where an owning connection or execution host requires them. Put deploy wait or readiness timeouts under **Deploy → Defaults** and allow a workload override where supported.                                                                                                                                                                                                                                                                                |
+| Agent Tunnel          | Split manager HTTP/2 receive window into **System → Connectivity** and the per-agent stream tuning into **Configuration → Cluster → Hosts**.                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Activity              | **System → Activity** for retention and execution limits. Keep the subject cluster visible when filtering history. Verify whether any retained history lives on individual agents before consolidating settings.                                                                                                                                                                                                                                                                                                                                                  |
+| Builds                | **Deploy → Builds** for cluster build defaults and selected provider/project. Keep provider credentials in installation integrations or references to them; put workspace paths with the build host and history retention with the service storing it.                                                                                                                                                                                                                                                                                                            |
+| Automations           | **Deploy** for per-workload timed redeploy and cluster image-update defaults. Keep native Compose auto-heal policy with **Deploy → Projects** if retained. Put scan schedules with **Cluster → Security**, prune schedules with **Cluster → Maintenance**, and GitHub credentials with **System → Integrations**. HiveMind's own housekeeping belongs under **System**.                                                                                                                                                                                           |
+| Account Preferences   | Personal under **Account**. Keep UI behavior, including editor mode, independent of the selected cluster.                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+
+Confirmed for the subsequent cluster and navigation work.
+
+- Keep one Backups page with **System**, **Volumes**, and **Resources**. Use
+  installation scope for System, cluster scope for Resources, and cluster plus
+  host or volume identity where needed for Volumes. Link here from the owner.
+- Start by splitting **Storage & Limits** across the owning pages. Decide
+  whether to keep the Settings heading after that work.
+
+Still open for review.
+
+- Agree how instances may share S3 destinations without sharing unrelated
+  backup data.
+- Agree which integrations have installation-owned credentials and
+  cluster-owned bindings. Switching clusters changes repository assignments,
+  workload webhooks, and optional event routing. The same identity and
+  provider can still be reused.
+- Once the controls have homes, decide whether **Settings** still needs a
+  separate landing page. Proposed direction is to retire it as a top-level
+  destination after moving its controls and preserving existing links.
+  Verify which inherited controls still have callers before removing them.
+
+## Remaining drawer and popup workflows
+
+Deferred for a separate inventory and workflow review.
+
+- [ ] Inventory workflows that still open in drawers or popups across desktop
+      and mobile. Start with dashboard events, notifications, and issues, then
+      check shared entry points such as the activity center and related row
+      actions. Record each entry point, what users do there, and any existing
+      page that could host the workflow. Review the inventory and agree on which
+      workflows should move to full pages before making changes.

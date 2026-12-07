@@ -872,6 +872,7 @@ func (s *VolumeService) buildVolumePaginationConfig() pagination.Config[types.Vo
 			},
 		},
 		FilterAccessors: []pagination.FilterAccessor[types.Volume]{
+			{Key: "volumeNames", Fn: func(item types.Volume, identity string) bool { return item.Name == identity }},
 			{
 				Key: "inUse",
 				Fn: func(v types.Volume, filterValue string) bool {

@@ -1002,7 +1002,7 @@ test.describe('Project Detail Page', () => {
 				exact: true
 			})
 		).toBeVisible();
-		await expect(page.getByRole('tab', { name: 'Configuration', exact: true })).toBeVisible();
+		await expect(page.getByRole('tab', { name: 'Compose', exact: true })).toBeVisible();
 		await expect(page.getByRole('tab', { name: 'Logs', exact: true })).toHaveCount(0);
 	});
 
@@ -1102,7 +1102,7 @@ test.describe('Project Detail Page', () => {
 		await page.goto(`/projects/${firstProject.id || firstProject.name}?env=0`);
 		await page.waitForLoadState('load');
 
-		const configTab = page.getByRole('tab', { name: 'Configuration', exact: true });
+		const configTab = page.getByRole('tab', { name: 'Compose', exact: true });
 		await configTab.click();
 
 		const workspaceFilesLabel = page.getByText('Files', { exact: true });
@@ -1166,7 +1166,7 @@ test.describe('Project Detail Page', () => {
 		const openConfiguration = async () => {
 			await page.goto(`/projects/${regularProject!.id || regularProject!.name}?env=0`);
 			await page.waitForLoadState('load');
-			await page.getByRole('tab', { name: 'Configuration', exact: true }).click();
+			await page.getByRole('tab', { name: 'Compose', exact: true }).click();
 		};
 		const workspaceFilesLabel = page.getByText('Files', { exact: true });
 
@@ -1203,7 +1203,7 @@ test.describe('Project Detail Page', () => {
 		await page.goto(`/projects/${regularProject!.id || regularProject!.name}?env=0`);
 		await page.waitForLoadState('load');
 
-		const configTab = page.getByRole('tab', { name: 'Configuration', exact: true });
+		const configTab = page.getByRole('tab', { name: 'Compose', exact: true });
 		await configTab.click();
 		await page.waitForLoadState('load');
 
@@ -1225,7 +1225,7 @@ test.describe('Project Detail Page', () => {
 		await page.waitForLoadState('load');
 
 		const restoredConfigTab = page.getByRole('tab', {
-			name: 'Configuration',
+			name: 'Compose',
 			exact: true
 		});
 		if ((await restoredConfigTab.getAttribute('aria-selected')) !== 'true') {
@@ -1266,7 +1266,7 @@ test.describe('Project Detail Page', () => {
 		await createProjectViaUI(page, projectName);
 
 		try {
-			const configTab = page.getByRole('tab', { name: 'Configuration', exact: true });
+			const configTab = page.getByRole('tab', { name: 'Compose', exact: true });
 			await configTab.click();
 			await page.waitForLoadState('load');
 
@@ -1314,7 +1314,7 @@ test.describe('Project Detail Page', () => {
 			await page.waitForLoadState('load');
 
 			const restoredConfigTab = page.getByRole('tab', {
-				name: 'Configuration',
+				name: 'Compose',
 				exact: true
 			});
 			if ((await restoredConfigTab.getAttribute('aria-selected')) !== 'true') {
@@ -1356,7 +1356,7 @@ test.describe('Project Detail Page', () => {
 				}
 			});
 
-			await page.goto(`/projects/${projectId}?tab=services&env=0`);
+			await page.goto(`/projects/${projectId}?tab=logs&env=0`);
 			await page.waitForLoadState('load');
 			await expect(page.getByRole('heading', { name: 'Logs', exact: true })).toBeVisible();
 			await expect(logViewer).toHaveAttribute('data-is-streaming', 'false');
@@ -1416,7 +1416,7 @@ test.describe('Project Detail Page', () => {
 			const created = await createExitedMarkerProject(page, projectName);
 			projectId = created.projectId;
 
-			await page.goto(`/projects/${projectId}?tab=services&env=0`);
+			await page.goto(`/projects/${projectId}?tab=logs&env=0`);
 			await page.waitForLoadState('load');
 
 			const logViewer = page.getByRole('log');
@@ -1452,7 +1452,7 @@ test.describe('Project Detail Page', () => {
 			void ws.close({ code: 1013, reason: 'forced failure' });
 		});
 
-		await page.goto(`/projects/${targetProject.id || targetProject.name}?tab=services&env=0`);
+		await page.goto(`/projects/${targetProject.id || targetProject.name}?tab=logs&env=0`);
 		await page.waitForLoadState('load');
 
 		await page

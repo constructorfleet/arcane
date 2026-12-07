@@ -79,7 +79,7 @@ jobs:
   ui-contracts:
     name: UI contracts
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:
@@ -97,15 +97,16 @@ jobs:
       - name: Build production UI for page contracts
         run: vp -C frontend run build
       - name: Validate resource page and menu contracts
-        run: vp -C tests exec playwright test --config conformance/playwright.config.ts --workers=2 --max-failures=1
-      - name: Preserve browser verification artifacts
-        if: always()
+        run: vp -C tests exec playwright test --config conformance/playwright.config.ts --workers=3 --max-failures=1
+      - name: Preserve failed browser verification artifacts
+        if: failure()
         uses: actions/upload-artifact@v3
         with:
           name: ui-contracts
           path: |
             tests/.report/conformance-html
             tests/.report/conformance-results
+            !tests/.report/conformance-results/.playwright-artifacts-*/**
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 14

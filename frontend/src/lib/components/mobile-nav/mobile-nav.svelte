@@ -2,6 +2,7 @@
 	import { page } from '$app/state';
 	import { onDestroy } from 'svelte';
 
+	import { isNavigationItemActive } from '#lib/config/navigation-config.js';
 	import {
 		getAvailableMobileNavItems,
 		getPodmanNavigationItems,
@@ -148,13 +149,13 @@
 	aria-label={m.mobile_navigation()}
 >
 	{#each leftItems as item (item.url)}
-		<MobileNavItem {item} {showLabels} active={currentPath === item.url || currentPath.startsWith(item.url + '/')} />
+		<MobileNavItem {item} {showLabels} active={isNavigationItemActive(currentPath, item.url)} />
 	{/each}
 
 	<MobileNavMenuButton {showLabels} onclick={() => setMenuOpen(true)} />
 
 	{#each rightItems as item (item.url)}
-		<MobileNavItem {item} {showLabels} active={currentPath === item.url || currentPath.startsWith(item.url + '/')} />
+		<MobileNavItem {item} {showLabels} active={isNavigationItemActive(currentPath, item.url)} />
 	{/each}
 
 	{#if pinnedItems.length === 0}

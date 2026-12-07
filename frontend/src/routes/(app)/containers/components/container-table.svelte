@@ -104,9 +104,11 @@
 		onRetry,
 		refreshError,
 		invalidateKey,
-		showEnvironment = true
+		showEnvironment = true,
+		projectScoped = false
 	}: {
 		showEnvironment?: boolean;
+		projectScoped?: boolean;
 		/** Shown-environments scope the rows were loaded for. */
 		scope: string;
 		containers: ContainerPage;
@@ -119,6 +121,19 @@
 		refreshError?: unknown;
 		invalidateKey?: QueryKey;
 	} = $props();
+
+	function containerHref(item: ContainerRow) {
+		const href = resolve(`/(app)/containers/[containerId]?env=${encodeURIComponent(item.environmentId)}`, {
+			containerId: item.id
+		});
+		return projectScoped ? resourceDetailHref(href) : href;
+	}
+
+	function composeLabel(item: ContainerRow) {
+		if (projectScoped) return item.labels?.['com.docker.compose.service'];
+		if (groupByProject) return undefined;
+		return item.adoptedSource?.projectName ?? item.labels?.[COMPOSE_PROJECT_LABEL];
+	}
 
 	const actionStatus = $state<Record<string, ActionStatus>>({});
 
@@ -270,7 +285,9 @@
 		return new Set(runningContainers.map((c) => rowKey(c)));
 	});
 
-	const resourcesCurrent = $derived(scope === environmentStore.shownKey);
+	const resourcesCurrent = $derived(
+		projectScoped ? containers.data.every((item) => item.environmentId === scope) : scope === environmentStore.shownKey
+	);
 
 	const activeUpdateKeys = $derived(activityStore.activeUpdateKeys);
 
@@ -740,14 +757,11 @@
 		</Badge>
 	{/if}
 {/snippet}
-
 {#snippet NameCell({ item, view }: { item: ContainerRow; view: TableViewMode })}
 	{@const displayName = getContainerDisplayName(item)}
 	{@const iconUrl = getThemedIconUrl(item, mode.current)}
-	{@const projectLabel = groupByProject ? undefined : (item.adoptedSource?.projectName ?? item.labels?.[COMPOSE_PROJECT_LABEL])}
-	{@const href = resolve(`/(app)/containers/[containerId]?env=${encodeURIComponent(item.environmentId)}`, {
-		containerId: item.id
-	})}
+	{@const projectLabel = composeLabel(item)}
+	{@const href = containerHref(item)}
 	<TableIdentityCell icon={ContainersIcon} kind="container" imageUrl={iconUrl} status={getContainerIdentityStatus(item)}>
 		<div class="flex min-w-0 items-center gap-2">
 			<ResourceNameLink {href} class="w-full font-medium" hitArea="line"
@@ -893,6 +907,9 @@
 
 {#snippet ContainerMobileName(item: ContainerRow)}
 	<ResourceName name={getContainerDisplayName(item)} maxWidth="full" />
+	{#if projectScoped && composeLabel(item)}
+		<span class="block truncate text-xs font-normal text-muted-foreground" title={composeLabel(item)}>{composeLabel(item)}</span>
+	{/if}
 {/snippet}
 
 {#snippet ContainerMobileCardSnippet({
@@ -1018,8 +1035,7 @@
 				}
 			: undefined}
 		rowActions={RowActions}
-		href={(item: ContainerRow) =>
-			resolve(`/(app)/containers/[containerId]?env=${encodeURIComponent(item.environmentId)}`, { containerId: item.id })}
+		href={containerHref}
 	/>
 {/snippet}
 
@@ -1171,7 +1187,11 @@
 <ArcaneTable
 	contract="containers"
 	bind:this={tablePreferences}
-	persistKey={showEnvironment ? 'arcane-container-table' : 'arcane-container-agent-scoped-table'}
+	persistKey={projectScoped
+		? 'arcane-compose-containers-table'
+		: showEnvironment
+			? 'arcane-container-table'
+			: 'arcane-container-agent-scoped-table'}
 	items={containers}
 	bind:requestOptions={() => tableRequestOptions, (next) => (requestOptions = withSupportedSort(next))}
 	bind:selectedIds
@@ -1201,9 +1221,11 @@
 </ArcaneTable>
 
 {#snippet CustomViewOptions()}
-	<DropdownMenu.CheckboxItem checked={groupByProject} onCheckedChange={(v) => setGroupByProject(!!v)}>
-		{m.containers_group_by_project()}
-	</DropdownMenu.CheckboxItem>
+	{#if !projectScoped}
+		<DropdownMenu.CheckboxItem checked={groupByProject} onCheckedChange={(v) => setGroupByProject(!!v)}>
+			{m.containers_group_by_project()}
+		</DropdownMenu.CheckboxItem>
+	{/if}
 	<DropdownMenu.CheckboxItem
 		checked={showInternal}
 		onCheckedChange={(v) => setIncludeFlag('showInternalContainers', 'includeInternal', !!v)}

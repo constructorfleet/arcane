@@ -5,7 +5,7 @@
 	import UpdateAllDialog from '#lib/components/dialogs/update-all-dialog.svelte';
 	import UpdateAvailableBanner from '#lib/components/sidebar/update-available-banner.svelte';
 	import * as Drawer from '#lib/components/ui/drawer/index.js';
-	import { navigationItems, filterByPermissions } from '#lib/config/navigation-config.js';
+	import { navigationItems, filterByPermissions, isNavigationItemActive } from '#lib/config/navigation-config.js';
 	import type { NavigationItem } from '#lib/config/navigation-config.js';
 	import { useUpgradeCheck } from '#lib/hooks/use-upgrade-check.svelte.js';
 	import { m } from '#lib/paraglide/messages.js';
@@ -39,6 +39,9 @@
 	const memoizedUser = $derived(user ?? userStore.current);
 	const overviewItems = $derived(filterByPermissions(navigationItems.overviewItems, memoizedUser ?? null, permissionsManifest));
 	const deployItems = $derived(filterByPermissions(navigationItems.deployItems, memoizedUser ?? null, permissionsManifest));
+	const configurationItems = $derived(
+		filterByPermissions(navigationItems.configurationItems, memoizedUser ?? null, permissionsManifest)
+	);
 	const resourceItems = $derived(filterByPermissions(navigationItems.resourceItems, memoizedUser ?? null, permissionsManifest));
 	const permittedPodmanItems = $derived(filterByPermissions(podmanItems, memoizedUser ?? null, permissionsManifest));
 	const adminItems = $derived(filterByPermissions(navigationItems.adminItems, memoizedUser ?? null, permissionsManifest));
@@ -54,7 +57,7 @@
 	}
 
 	function isActiveItem(item: NavigationItem): boolean {
-		return currentPath === item.url || currentPath.startsWith(item.url + '/');
+		return isNavigationItemActive(currentPath, item.url);
 	}
 </script>
 
@@ -135,13 +138,6 @@
 
 				<section>
 					<h4 class="mb-4 px-3 text-2xs font-semibold tracking-widest text-muted-foreground/70 uppercase">
-						{m.deploy()}
-					</h4>
-					{@render navItems(deployItems, true)}
-				</section>
-
-				<section>
-					<h4 class="mb-4 px-3 text-2xs font-semibold tracking-widest text-muted-foreground/70 uppercase">
 						{m.resources()}
 					</h4>
 					{@render navItems(resourceItems, true)}
@@ -170,6 +166,23 @@
 								{@render navLink(item, true)}
 							{/each}
 						</div>
+					</section>
+				{/if}
+
+				{#if deployItems.length > 0}
+					<section>
+						<h4 class="mb-4 px-3 text-2xs font-semibold tracking-widest text-muted-foreground/70 uppercase">
+							{m.deploy()}
+						</h4>
+						{@render navItems(deployItems, true)}
+					</section>
+				{/if}
+				{#if configurationItems.length > 0}
+					<section>
+						<h4 class="mb-4 px-3 text-2xs font-semibold tracking-widest text-muted-foreground/70 uppercase">
+							{m.common_configuration()}
+						</h4>
+						{@render navItems(configurationItems, true)}
 					</section>
 				{/if}
 

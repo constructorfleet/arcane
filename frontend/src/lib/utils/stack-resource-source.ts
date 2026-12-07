@@ -38,13 +38,14 @@ export function stackResourceSource(source: SwarmStackSource, kind: ComposeResou
 	const files = documents
 		.filter(({ document }) => document.hasIn([kind, scope.key]))
 		.map(({ content, override }) => ({ content, override }));
-	const resourceFile = scope.external ? undefined : resolveBundleFile(source, filename);
-	return { scope, files, resourceFile };
+	const relativePath = scope.external ? undefined : resolveBundlePath(source.composePath, filename);
+	const resourceFile = source.files?.find((file) => file.relativePath === relativePath);
+	return { scope, files, resourceFile, relativePath };
 }
 
-function resolveBundleFile(source: SwarmStackSource, filename: unknown) {
+function resolveBundlePath(composePath: string | undefined, filename: unknown) {
 	if (typeof filename !== 'string' || filename.startsWith('/') || filename.includes('$') || filename.includes('\\')) return;
-	const segments = (source.composePath ?? 'compose.yaml').split('/').slice(0, -1);
+	const segments = (composePath ?? 'compose.yaml').split('/').slice(0, -1);
 	for (const segment of filename.split('/')) {
 		if (segment === '..') {
 			if (!segments.length) return;
@@ -53,8 +54,7 @@ function resolveBundleFile(source: SwarmStackSource, filename: unknown) {
 			segments.push(segment);
 		}
 	}
-	const relativePath = segments.join('/');
-	return source.files?.find((file) => file.relativePath === relativePath);
+	return segments.join('/');
 }
 
 export function onboardStackConfigFiles(source: SwarmStackSource, ownedConfigs: Record<string, SwarmSyncFile>) {
@@ -111,6 +111,52 @@ export function onboardStackConfigFiles(source: SwarmStackSource, ownedConfigs: 
 		files: [...files.values()],
 		imported: [...imported]
 	};
+}
+
+export function missingStackSecretPaths(
+	source: Pick<SwarmStackSource, 'composePath' | 'composeContent' | 'overrideContent' | 'files'>
+) {
+	const base = parseDocument(source.composeContent);
+	const override = parseDocument(source.overrideContent ?? '');
+	const paths = new Set<string>();
+	const files = new Set(source.files?.map(({ relativePath }) => relativePath));
+	for (const document of [base, override]) {
+		const secrets = document.get('secrets', true);
+		if (!isMap(secrets)) continue;
+		for (const { key } of secrets.items) {
+			if (!isScalar(key) || typeof key.value !== 'string') continue;
+			const field = ['secrets', key.value, 'file'];
+			const filename = override.getIn(field) ?? base.getIn(field);
+			const parent = (source.composePath ?? 'compose.yaml').split('/').slice(0, -1);
+			if (typeof filename !== 'string' || !/^((\.\.\/)?secrets\/)[\w./-]+$/.test(filename)) continue;
+			const segments = filename.split('/');
+			if (segments[0] === '..') {
+				if (!parent.length) continue;
+				parent.pop();
+				segments.shift();
+			}
+			if (segments.some((segment) => !segment || segment === '.' || segment === '..')) continue;
+			const relativePath = [...parent, ...segments].join('/');
+			if (relativePath.startsWith('secrets/') && !files.has(relativePath)) paths.add(relativePath);
+		}
+	}
+	return [...paths].sort();
+}
+
+export function stageObservedStackSecrets(
+	source: SwarmStackSource,
+	retainedExternal: ReadonlySet<string> = new Set()
+): SwarmStackSource {
+	const root = parseDocument(source.composeContent);
+	const secrets = root.get('secrets', true);
+	if (!isMap(secrets)) return source;
+	for (const { key } of secrets.items) {
+		if (!isScalar(key) || typeof key.value !== 'string') continue;
+		if (retainedExternal.has(key.value)) continue;
+		const staged = stageStackSecretReplacement(source, key.value);
+		if (staged) source = { ...source, composeContent: staged.composeContent };
+	}
+	return source;
 }
 
 export function stageStackSecretReplacement(source: SwarmStackSource, name: string) {

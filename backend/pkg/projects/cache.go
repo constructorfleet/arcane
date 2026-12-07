@@ -168,6 +168,7 @@ func LoadCachedComposeProject(ctx context.Context,
 		ProjectName:       projectName,
 		ProjectsDirectory: projectsDirectory,
 		AutoInjectEnv:     autoInject,
+		KeepFileResources: true,
 		PathMapper:        pathMapper,
 		Dependencies:      &dependencies,
 	})

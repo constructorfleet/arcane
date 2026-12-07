@@ -39,7 +39,7 @@ func (s *Service) Read(ctx context.Context, projectPath, composeFileName, folder
 	}
 	folder, err := workspacepkg.ListFolder(ctx, projectPath, rel, workspacepkg.Options{
 		ProtectedFiles:   projects.ProtectedProjectFilePaths(composeFileName),
-		SkipDirectories:  s.settingsService.GetStringSetting(ctx, "projectScanSkipDirs"),
+		SkipDirectories:  s.settingsService.GetStringSetting(ctx, "projectScanSkipDirs") + "," + projects.ProjectRuntimeDirectory,
 		MaxEntries:       s.settingsService.GetIntSetting(ctx, "projectWorkspaceMaxEntries"),
 		MaxFileSizeBytes: workspacepkg.MaxFileSizeBytes(s.settingsService.GetIntSetting(ctx, "projectWorkspaceMaxFileSizeMb")),
 	})
@@ -108,7 +108,13 @@ func (s *Service) Apply(
 ) error {
 	var paths []string
 	for _, change := range manifest.FileChanges {
-		paths = append(paths, ChangeTargetPaths(change)...)
+		for _, target := range ChangeTargetPaths(change) {
+			relative, err := kit.NormalizeRelativePath(target)
+			if err == nil && containsRuntimeDirectory(relative) {
+				return common.Classify(common.ErrProjectWorkspaceForbidden, errors.New("runtime files are outside the editable workspace"))
+			}
+			paths = append(paths, target)
+		}
 	}
 	backup, cleanup, err := projects.BackupProjectDirectory(ctx, projectsDirectory, projectPath, ".project-update-backup-*", projects.ProjectUpdateBackupScope{Paths: paths})
 	if err != nil {
@@ -173,6 +179,9 @@ func resolvePath(ctx context.Context, projectPath, composeFileName, relativePath
 	if err != nil {
 		return "", acfstypes.Entry{}, common.Classify(common.ErrProjectWorkspaceForbidden, fmt.Errorf("invalid project workspace path: %w", err))
 	}
+	if containsRuntimeDirectory(rel) {
+		return "", acfstypes.Entry{}, common.Classify(common.ErrProjectWorkspaceForbidden, errors.New("runtime files are outside the editable workspace"))
+	}
 	rootName, _, _ := strings.Cut(rel, "/")
 	protected := workspacepkg.ProtectedPaths(ctx, projectPath, projects.ProtectedProjectFilePaths(composeFileName))
 	if protected[rel] || protected[rootName] {
@@ -185,7 +194,19 @@ func resolvePath(ctx context.Context, projectPath, composeFileName, relativePath
 		}
 		return "", acfstypes.Entry{}, classifyACFSError(err, "inspect project workspace file")
 	}
+	if containsRuntimeDirectory(entry.Path) {
+		return "", acfstypes.Entry{}, common.Classify(common.ErrProjectWorkspaceForbidden, errors.New("runtime files are outside the editable workspace"))
+	}
 	return rel, entry, nil
+}
+
+func containsRuntimeDirectory(relative string) bool {
+	for segment := range strings.SplitSeq(relative, "/") {
+		if segment == projects.ProjectRuntimeDirectory {
+			return true
+		}
+	}
+	return false
 }
 
 func WrapProjectWorkspaceError(err error) error {

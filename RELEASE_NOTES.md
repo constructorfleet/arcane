@@ -1,3 +1,11 @@
+# 3.0.1-cf.123
+
+- Onboard running Swarm stacks without changing the running services. Copy readable configs into the saved bundle and resolve outstanding secrets in the stack editor.
+- Review one-time repository imports in the repository browser. Match a running stack or managed bundle, show differences and missing inputs, and preserve unreadable SOPS ciphertext. A supplied age identity can recover an input for encryption under the managed store's configured recipients.
+- Keep Projects, Templates, and Variables under Deploy and Git Repositories under Configuration. Project resource tabs use shared tables and link to the Compose workspace.
+- Enable `ARCANE_MANUAL_STACK_RELEASE=true` on the manager and agents for the manual release profile. This keeps stack timers off and shows a reduced System and Settings menu. One-time repository import and Git-backed managed storage remain available.
+- QA verified saved-source deploy and redeploy on an isolated Swarm through both local and remote manager paths, including SOPS recovery and task mounts. This release does not change production configuration.
+
 # 3.0.1-cf.122
 
 - Give Git repositories explicit Import source, Managed storage, and Backup destination uses. Scope repository actions to those uses and remove retired Git sync actions.

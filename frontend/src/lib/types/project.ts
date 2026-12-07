@@ -103,6 +103,13 @@ export type ProjectConfigurationError = {
 	blocksOperations: boolean;
 };
 
+export interface ProjectFileResource {
+	name: string;
+	path?: string;
+	status: 'available' | 'missing' | 'external' | 'inline' | 'environment';
+	uses: { service: string; target: string }[];
+}
+
 export interface Project {
 	id: string;
 	name: string;
@@ -143,6 +150,7 @@ export interface Project {
 	envFileExists?: boolean;
 	envContent?: string;
 	includeFiles?: ProjectIncludeFile[];
+	fileResources?: { configs: ProjectFileResource[]; secrets: ProjectFileResource[] };
 }
 
 export interface ProjectStatusCounts {

@@ -74,6 +74,8 @@ for (const kind of ['stack', 'service', 'compose'] as const) {
 		const api = await installResourcePageAPI(page, {
 			responses: {
 				'/gitops/repositories': resourcePage([source, target, store]),
+				'/swarm/stacks': resourcePage([]),
+				'/swarm/services': resourcePage([]),
 				'/gitops/repositories/source/branches': {
 					success: true,
 					data: { branches: [{ name: 'main', isDefault: true }] }
@@ -82,7 +84,10 @@ for (const kind of ['stack', 'service', 'compose'] as const) {
 					success: true,
 					data: {
 						revision: 'a'.repeat(40),
-						files: [{ name: 'compose.yml', path: 'demo/compose.yml', type: 'file' }]
+						files: [
+							{ name: 'compose.yml', path: 'demo/compose.yml', type: 'file' },
+							{ name: 'compose.yml', path: 'other/compose.yml', type: 'file' }
+						]
 					}
 				},
 				'/projects': resourcePage([contractProject]),
@@ -99,7 +104,25 @@ for (const kind of ['stack', 'service', 'compose'] as const) {
 				'/swarm/stacks/demo/source': { success: true, data: { ...stackSource, name: 'demo' } }
 			}
 		});
+		const reviews: unknown[] = [];
 		const saves: unknown[] = [];
+		const reviewRevision = 'b'.repeat(64);
+		await page.route('**/api/agents/*/gitops/stack-source/review', async (route) => {
+			expect(route.request().method()).toBe('POST');
+			reviews.push(route.request().postDataJSON());
+			await route.fulfill({
+				json: {
+					success: true,
+					data: {
+						revision: reviewRevision,
+						match: 'new',
+						observed: false,
+						differences: [],
+						outstanding: []
+					}
+				}
+			});
+		});
 		await page.route('**/api/agents/*/gitops/*-source', async (route) => {
 			expect(route.request().method()).toBe('POST');
 			saves.push(route.request().postDataJSON());
@@ -111,8 +134,8 @@ for (const kind of ['stack', 'service', 'compose'] as const) {
 			kind === 'compose'
 				? '/projects'
 				: kind === 'service'
-					? '/swarm/services/source?env=manager-a'
-					: '/swarm/stacks/new?env=manager-a'
+					? '/swarm/services?env=manager-a'
+					: '/swarm/stacks?env=manager-a'
 		);
 		const action = page.getByRole('button', { name: 'Import Compose from Git', exact: true });
 		const more = page.getByRole('button', { name: 'More actions', exact: true });
@@ -122,17 +145,38 @@ for (const kind of ['stack', 'service', 'compose'] as const) {
 			await page.getByRole('button', { name: 'More actions', exact: true }).click();
 			await page.getByRole('menuitem', { name: 'Import Compose from Git', exact: true }).click();
 		}
-		const dialog = page.getByRole('dialog', { name: 'Import Compose from Git' });
-		await dialog.getByRole('combobox', { name: 'Git Repository' }).click();
+		await expect(page).toHaveURL(/\/gitops\/repositories\/import/);
+		await expect(page.getByRole('dialog')).toHaveCount(0);
+		await page.getByRole('combobox', { name: 'Git Repository' }).click();
 		await expect(page.getByRole('option', { name: 'Backup repo' })).toHaveCount(0);
 		await expect(page.getByRole('option', { name: 'Managed storage repo' })).toHaveCount(0);
 		await page.getByRole('option', { name: 'Import repo' }).click();
-		await dialog.getByRole('button', { name: 'Find Compose files' }).click();
-		await dialog.getByRole('button', { name: 'demo/compose.yml', exact: true }).click();
-		await expect(
-			dialog.getByRole('textbox', { name: /(?:stack|service|project|destination) name/i })
-		).toHaveValue('demo');
-		await dialog.getByRole('button', { name: 'Import Compose from Git', exact: true }).click();
+		await page.getByRole('button', { name: 'Find Compose files', exact: true }).click();
+		await expect(page.getByText('other/compose.yml', { exact: true })).toBeVisible();
+		const row = page.getByRole('row').filter({ hasText: 'demo/compose.yml' });
+		const name =
+			kind === 'stack' ? 'Stack name' : kind === 'service' ? 'Service name' : 'Project name';
+		await expect(row.getByRole('textbox', { name, exact: true })).toHaveValue('demo');
+		await row.getByRole('button', { name: 'Actions for demo/compose.yml' }).click();
+		await page.getByRole('menuitem', { name: 'Onboard', exact: true }).click();
+		if (kind !== 'compose') {
+			await expect(page.getByRole('heading', { name: 'Review repository bundles' })).toBeVisible();
+			expect(saves).toHaveLength(0);
+			expect(reviews).toEqual([
+				expect.objectContaining({
+					repositoryId: 'source',
+					branch: 'main',
+					composePath: 'demo/compose.yml',
+					revision: 'a'.repeat(40),
+					stackName: 'demo',
+					...(kind === 'service' ? { serviceSource: true } : {})
+				})
+			]);
+			await page.getByRole('button', { name: 'Save reviewed bundles' }).click();
+		} else {
+			expect(reviews).toHaveLength(0);
+		}
+		await row.getByRole('link', { name: /Imported.*demo/ }).click();
 		await expect(page).toHaveURL(
 			kind === 'compose'
 				? /\/projects\/project-contract/
@@ -145,7 +189,9 @@ for (const kind of ['stack', 'service', 'compose'] as const) {
 				repositoryId: 'source',
 				branch: 'main',
 				composePath: 'demo/compose.yml',
-				revision: 'a'.repeat(40)
+				revision: 'a'.repeat(40),
+				...(kind === 'compose' ? { projectName: 'demo' } : { stackName: 'demo', reviewRevision }),
+				...(kind === 'service' ? { serviceSource: true } : {})
 			})
 		]);
 		expect(api.mutations).toEqual([]);
@@ -188,6 +234,7 @@ test('managed storage opens a bundle directory and an individual file without na
 	await page.getByRole('button', { name: 'Expand files', exact: true }).click();
 	await expect(page.getByText('settings.txt', { exact: true })).toBeVisible();
 	await expect(page.getByText('compose.yaml', { exact: true })).toBeVisible();
+	await expect(page.getByText('1–2 of 2', { exact: true })).toBeVisible();
 	await page.getByText('settings.txt', { exact: true }).click();
 	await expect(page).toHaveURL(/viewOnly=1/);
 	await expect(page.locator('.cm-content:visible')).toContainText('settings');
@@ -465,12 +512,22 @@ for (const workload of [
 	});
 }
 
-test('resource backup history actions browse the selected revision', async ({ page }) => {
+test('resource backup history browses and restores the selected revision without deploying', async ({
+	page
+}) => {
 	const commit = 'a'.repeat(40);
 	const api = await installResourcePageAPI(page, {
 		responses: {
 			'/gitops/syncs': resourcePage([{ ...job, lastBackupAt: '2026-12-01T00:00:00Z' }]),
-			'/gitops/syncs/backup-1': { success: true, data: job },
+			'/gitops/syncs/backup-1': { success: true, data: { ...job, targetType: 'swarm_stack' } },
+			'/swarm/stacks/restored': {
+				success: true,
+				data: { ...stackSummary, name: 'restored', savedOnly: true }
+			},
+			'/swarm/stacks/restored/source': {
+				success: true,
+				data: { ...stackSource, name: 'restored' }
+			},
 			'/gitops/syncs/backup-1/backup/history': {
 				success: true,
 				data: { entries: [{ commit, date: '2026-12-01T00:00:00Z', message: 'Nightly export' }] }
@@ -493,4 +550,19 @@ test('resource backup history actions browse the selected revision', async ({ pa
 			search: expect.objectContaining({ revision: commit, path: 'fixture-backups' })
 		})
 	);
+	let restored: unknown;
+	await page.route('**/api/agents/*/gitops/syncs/backup-1/backup/restore', async (route) => {
+		expect(route.request().method()).toBe('POST');
+		restored = route.request().postDataJSON();
+		await route.fulfill({ json: { success: true, data: { name: 'restored', kind: 'stack' } } });
+	});
+	await page.getByRole('button', { name: 'Restore as copy', exact: true }).click();
+	await expect(
+		page.getByRole('button', { name: 'Restore saved copy', exact: true })
+	).toBeDisabled();
+	await page.getByRole('textbox', { name: 'Restore as name', exact: true }).fill('restored');
+	await page.getByRole('button', { name: 'Restore saved copy', exact: true }).click();
+	await expect(page).toHaveURL(/\/swarm\/stacks\/restored\?/);
+	expect(restored).toEqual({ name: 'restored', revision: commit });
+	expect(api.mutations).toHaveLength(0);
 });

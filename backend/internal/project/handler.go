@@ -724,6 +724,7 @@ func (h *ProjectHandler) UpdateProject(ctx context.Context, input *UpdateProject
 		Body: types.ApiResponse[types.Project]{
 			Success: true,
 			Data: types.Project{ //exhaustruct:enforce
+				FileResources:         nil,
 				EnvironmentTag:        details.EnvironmentTag,
 				Tags:                  details.Tags,
 				StatusReason:          details.StatusReason,

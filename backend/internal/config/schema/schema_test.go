@@ -157,6 +157,7 @@ var (
 		"lifecycleDefaultRunnerImage",
 		"lifecycleEnabled",
 		"lifecycleMaxTimeoutSec",
+		"manualStackRelease",
 		"maxConcurrentActivities",
 		"maxImageUploadSize",
 		"notificationsIncludeReleaseLinks",

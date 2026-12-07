@@ -74,6 +74,21 @@ test('repository discovery imports selected stacks from a single revision withou
 		}
 	});
 	const imported: unknown[] = [];
+	const reviewRevision = 'a'.repeat(64);
+	await page.route('**/api/agents/*/gitops/stack-source/review', (route) =>
+		route.fulfill({
+			json: {
+				success: true,
+				data: {
+					revision: reviewRevision,
+					match: 'new',
+					observed: false,
+					differences: [],
+					outstanding: []
+				}
+			}
+		})
+	);
 	await page.route('**/api/agents/*/gitops/stack-source', async (route) => {
 		const request = route.request().postDataJSON();
 		imported.push(request);
@@ -87,8 +102,9 @@ test('repository discovery imports selected stacks from a single revision withou
 	});
 	await page.goto('/gitops/repositories/fixture-repo/stacks?env=manager-a');
 	await page.getByRole('button', { name: 'Find Compose files' }).click();
+	await page.getByRole('textbox', { name: 'Stack name' }).first().fill('worker');
 	await expect(
-		page.getByText('Choose a unique name that is available in the destination.')
+		page.getByText('Choose a unique name that is available in the destination.').first()
 	).toBeVisible();
 	await page.getByRole('textbox', { name: 'Stack name' }).first().fill('new-web');
 	await expect(page.getByRole('checkbox', { name: 'Select all', exact: true })).toHaveCount(0);
@@ -99,15 +115,19 @@ test('repository discovery imports selected stacks from a single revision withou
 		.check();
 	await page.getByRole('button', { name: 'Onboard', exact: true }).click();
 	await page.getByRole('menuitem', { name: 'Onboard selected' }).click();
+	expect(imported).toHaveLength(0);
+	await page.getByRole('button', { name: 'Save reviewed bundles' }).click();
 	await expect(page.getByRole('link', { name: 'Imported · new-web' })).toBeVisible();
 	await page.getByRole('button', { name: 'Actions for worker/compose.yml' }).click();
 	await page.getByRole('menuitem', { name: 'Onboard', exact: true }).click();
+	await page.getByRole('button', { name: 'Save reviewed bundles' }).click();
 	await expect(page.getByRole('link', { name: 'Imported · worker' })).toBeVisible();
 	await page.getByRole('button', { name: 'Onboard', exact: true }).click();
 	await page.getByRole('menuitem', { name: 'Onboard all' }).click();
-	const confirm = page.getByRole('dialog', { name: 'Onboard all' });
-	await expect(confirm).toContainText('Save 1 eligible stack');
-	await confirm.getByRole('button', { name: 'Onboard all' }).click();
+	await expect(page.getByRole('dialog')).toHaveCount(0);
+	await expect(page.getByRole('heading', { name: 'Review repository bundles' })).toBeVisible();
+	expect(imported).toHaveLength(2);
+	await page.getByRole('button', { name: 'Save reviewed bundles' }).click();
 	await expect(page.getByRole('link', { name: 'Imported · batch' })).toBeVisible();
 	await page.getByRole('link', { name: 'Imported · new-web' }).click();
 	await expect(page).toHaveURL(/\/swarm\/stacks\/new-web\?env=manager-a&tab=compose/);
@@ -121,6 +141,7 @@ test('repository discovery imports selected stacks from a single revision withou
 			repositoryId: repository.id,
 			branch: 'main',
 			revision,
+			reviewRevision,
 			composePath: 'existing/compose/compose.yaml',
 			stackName: 'new-web'
 		},
@@ -128,6 +149,7 @@ test('repository discovery imports selected stacks from a single revision withou
 			repositoryId: repository.id,
 			branch: 'main',
 			revision,
+			reviewRevision,
 			composePath: 'worker/compose.yml',
 			stackName: 'worker'
 		},
@@ -135,6 +157,7 @@ test('repository discovery imports selected stacks from a single revision withou
 			repositoryId: repository.id,
 			branch: 'main',
 			revision,
+			reviewRevision,
 			composePath: 'batch/compose.yml',
 			stackName: 'batch'
 		}

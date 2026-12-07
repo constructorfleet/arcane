@@ -319,6 +319,7 @@ func ApplyPresentation(ctx context.Context, projectsDir, catalog string, records
 			})
 		}
 		out = append(out, types.Project{ //exhaustruct:enforce
+			FileResources:         nil,
 			EnvironmentTag:        d.EnvironmentTag,
 			Tags:                  d.Tags,
 			StatusReason:          d.StatusReason,

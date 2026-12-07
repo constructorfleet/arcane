@@ -481,13 +481,9 @@ func (c *Client) DirectoryHistory(ctx context.Context, repoPath, directory strin
 	return entries, nil
 }
 
-func (c *Client) BrowseTreeAtRevision(ctx context.Context, repoPath, directory, revision string) ([]types.FileTreeNode, error) {
-	if len(revision) != 40 || strings.ContainsFunc(revision, func(r rune) bool { return !strings.ContainsRune("0123456789abcdefABCDEF", r) }) {
+func branchCommit(repo *git.Repository, revision string) (*object.Commit, error) {
+	if !plumbing.IsHash(revision) {
 		return nil, ErrInvalidCommit
-	}
-	repo, err := git.PlainOpen(repoPath)
-	if err != nil {
-		return nil, err
 	}
 	head, err := repo.Head()
 	if err != nil {
@@ -507,6 +503,38 @@ func (c *Client) BrowseTreeAtRevision(ctx context.Context, repoPath, directory, 
 	}
 	if !reachable {
 		return nil, ErrInvalidCommit
+	}
+	return commit, nil
+}
+
+// CheckoutBranchRevision is for an isolated repository clone.
+func (c *Client) CheckoutBranchRevision(ctx context.Context, repoPath, revision string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	repo, err := git.PlainOpen(repoPath)
+	if err != nil {
+		return err
+	}
+	commit, err := branchCommit(repo, revision)
+	if err != nil {
+		return err
+	}
+	worktree, err := repo.Worktree()
+	if err != nil {
+		return err
+	}
+	return worktree.Checkout(&git.CheckoutOptions{Hash: commit.Hash})
+}
+
+func (c *Client) BrowseTreeAtRevision(ctx context.Context, repoPath, directory, revision string) ([]types.FileTreeNode, error) {
+	repo, err := git.PlainOpen(repoPath)
+	if err != nil {
+		return nil, err
+	}
+	commit, err := branchCommit(repo, revision)
+	if err != nil {
+		return nil, err
 	}
 	tree, err := commit.Tree()
 	if err != nil {

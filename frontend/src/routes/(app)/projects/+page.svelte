@@ -8,7 +8,6 @@
 
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import { EmptyState } from '#lib/components/states/index.js';
-	import SourceImportDialog from '#lib/components/swarm/stack-source-import-dialog.svelte';
 	import { TABLE_PAGE_SIZE_ALL } from '#lib/constants/table-pagination.js';
 	import { ContainersIcon, ProjectsIcon, PlayIcon, StopIcon } from '#lib/icons/index.js';
 	import { ResourcePageLayout, type ActionButton, type StatCardConfig } from '#lib/layouts/index.js';
@@ -31,7 +30,7 @@
 		settleAcrossEnvironments,
 		withFailedEnvironments
 	} from '#lib/utils/environments.js';
-	import { resourceDetailHref } from '#lib/utils/resource-navigation.js';
+	import { resourceDetailHref, repositoryImportHref } from '#lib/utils/resource-navigation.js';
 
 	import ProjectsTable from './components/projects-table.svelte';
 	import { fetchProjectTags } from './projects-table.helpers';
@@ -55,7 +54,6 @@
 	let baseProjectRequestOptions = $state(untrack(() => withArchivedFilter(data.projectRequestOptions, data.showArchived)));
 	let selectedIds = $state<string[]>([]);
 	let isManualRefreshing = $state(false);
-	let importOpen = $state(false);
 	const queryClient = useQueryClient();
 	const scope = $derived(data.environmentId ?? environmentStore.shownKey);
 	const showArchived = $derived(page.url.searchParams.get('archived') === 'true');
@@ -243,7 +241,7 @@
 				id: 'import',
 				action: 'pull',
 				label: m.swarm_stack_import_git(),
-				onclick: () => (importOpen = true)
+				onclick: () => goto(repositoryImportHref('compose', '0'))
 			});
 		}
 		if (canDeployProject) {
@@ -321,5 +319,3 @@
 		{/if}
 	{/snippet}
 </ResourcePageLayout>
-
-<SourceImportDialog bind:open={importOpen} environmentId="0" kind="compose" />

@@ -14,6 +14,12 @@ export type TableContract = { owner: string } & (
 
 // Every production table declares its owning schema; shared renderers forward that contract.
 export const tableContracts = {
+	'project-file-resources': {
+		owner: 'routes/(app)/projects/components/project-file-resources.svelte',
+		kind: 'resource',
+		identity: { column: 'name', resource: 'dynamic', icon: ['ConfigsIcon', 'SecretsIcon'], navigation: 'action' }
+	},
+
 	'release-notes-metadata': { owner: 'lib/components/release-notes-table.svelte', kind: 'metadata', identity: null },
 	files: {
 		owner: 'lib/components/file-browser/file-list.svelte',
@@ -74,7 +80,7 @@ export const tableContracts = {
 		identity: { column: 'title', resource: 'event', icon: 'EventsIcon', navigation: 'none' }
 	},
 	'repository-stack-candidates': {
-		owner: 'routes/(app)/gitops/repositories/[id]/stacks/+page.svelte',
+		owner: 'routes/(app)/gitops/repositories/components/repository-import-browser.svelte',
 		kind: 'record',
 		identity: { column: 'path', resource: 'stack candidate', icon: 'StacksIcon', navigation: 'none' }
 	},

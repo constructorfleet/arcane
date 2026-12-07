@@ -17,7 +17,6 @@
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import SaveAsTemplate from '#lib/components/dialogs/save-as-template.svelte';
 	import EditorTabStrip from '#lib/components/editor-tab-strip.svelte';
-	import ProjectGitBackupSummary from '#lib/components/gitops/project-git-backup-summary.svelte';
 	import IconImage from '#lib/components/icon-image.svelte';
 	import ProjectTagEditor from '#lib/components/project-tag-editor.svelte';
 	import ProjectUpdateItem from '#lib/components/project-update-item.svelte';
@@ -40,7 +39,12 @@
 		CreateFileIcon,
 		TrashIcon,
 		ProjectsIcon,
-		ServicesIcon,
+		ContainersIcon,
+		NetworksIcon,
+		VolumesIcon,
+		ConfigsIcon,
+		SecretsIcon,
+		LogsIcon,
 		FileTextIcon,
 		AlertIcon,
 		GlobeIcon,
@@ -48,7 +52,6 @@
 		ArrowsUpDownIcon,
 		SearchIcon,
 		ResetIcon,
-		GitBranchIcon,
 		OverviewIcon,
 		ConfigurationIcon
 	} from '#lib/icons/index.js';
@@ -102,8 +105,10 @@
 	} from '#lib/utils/workspace-files.js';
 
 	import EditableName from '../components/editable-name.svelte';
+	import ProjectAttachedResources from '../components/project-attached-resources.svelte';
+	import ProjectContainersPanel from '../components/project-containers-panel.svelte';
+	import ProjectFileResources from '../components/project-file-resources.svelte';
 	import ProjectsLogsPanel from '../components/project-logs-panel.svelte';
-	import ProjectServicesPanel from '../components/project-services-panel.svelte';
 	import {
 		planProjectWorkspaceFileCreate,
 		planProjectWorkspaceFileRename,
@@ -133,7 +138,7 @@
 	const storageFile = $derived(page.url.searchParams.get('workspaceFile'));
 	const canUpdateProject = $derived(!viewOnly && hasPermission('projects:update', envId));
 	const canArchiveProject = $derived(hasPermission('projects:archive', envId));
-	const canViewProjectLogs = $derived(hasPermission('projects:logs', envId));
+	const canListContainers = $derived(hasPermission('containers:list', envId));
 
 	let includeFilesState = $state<Record<string, string>>({});
 	let loadedIncludeFileContents = $state<Record<string, string>>({});
@@ -398,7 +403,7 @@
 
 	let autoScrollStackLogs = $state(true);
 
-	type ProjectTab = 'overview' | 'services' | 'compose' | 'backup' | 'logs';
+	type ProjectTab = 'overview' | 'containers' | 'compose' | 'networks' | 'volumes' | 'configs' | 'secrets' | 'logs';
 	let selectedTab = $state<ProjectTab>('overview');
 	let userSelectedTabProjectId: string | null = null;
 	let composeOpen = $state(true);
@@ -518,36 +523,33 @@
 
 	let canSave = $derived(canUpdateProject && !project?.isArchived && hasChanges && !hasAnyErrors && !composeActionsBlocked);
 
+	const canViewProjectLogs = $derived(hasPermission('projects:logs', envId) && !project?.isDiscovered);
+
 	const tabItems = $derived<TabItem[]>(
 		[
 			{ value: 'overview', label: m.common_overview(), icon: OverviewIcon },
-			{
-				value: 'services',
-				label: m.services(),
-				icon: ServicesIcon,
-				badge: project?.serviceCount
-			},
-			{
-				value: 'compose',
-				label: m.common_configuration(),
-				icon: ConfigurationIcon
-			},
-			...(gitOwnsFiles
-				? []
-				: [
-						{
-							value: 'backup',
-							label: m.git_backup(),
-							icon: GitBranchIcon
-						}
-					])
+			{ value: 'compose', label: m.compose(), icon: ConfigurationIcon },
+			...(canListContainers ? [{ value: 'containers', label: m.containers(), icon: ContainersIcon }] : []),
+			...(canListContainers && hasPermission('networks:list', envId)
+				? [{ value: 'networks', label: m.resource_networks_cap(), icon: NetworksIcon }]
+				: []),
+			...(canListContainers && hasPermission('volumes:list', envId)
+				? [{ value: 'volumes', label: m.resource_volumes_cap(), icon: VolumesIcon }]
+				: []),
+			...(!project?.isDiscovered
+				? [
+						{ value: 'configs', label: m.swarm_configs_title(), icon: ConfigsIcon },
+						{ value: 'secrets', label: m.swarm_secrets_title(), icon: SecretsIcon }
+					]
+				: []),
+			...(canViewProjectLogs ? [{ value: 'logs', label: m.common_logs(), icon: LogsIcon }] : [])
 		].filter((tab) => !viewOnly || tab.value === 'compose')
 	);
 
 	let nameInputRef = $state<HTMLInputElement | null>(null);
 
 	type ComposeUIPrefs = {
-		tab: 'overview' | 'services' | 'compose' | 'backup' | 'logs';
+		tab: 'overview' | 'containers' | 'compose' | 'networks' | 'volumes' | 'configs' | 'secrets' | 'logs';
 		composeOpen: boolean;
 		overrideOpen: boolean;
 		envOpen: boolean;
@@ -584,6 +586,7 @@
 	const urlTab = useUrlTab<ProjectTab>({
 		validTabs: () => tabItems.map((tab) => tab.value as ProjectTab),
 		defaultTab: () => 'overview',
+		aliases: () => ({ services: 'containers', backup: 'overview' }),
 		ready: () => lastPrefsProjectId === project?.id
 	});
 
@@ -732,6 +735,17 @@
 		}
 	}));
 
+	function openProjectBackingFile(relativePath: string) {
+		const url = new URL((page.shallow?.url ?? page.url).href);
+		url.searchParams.set('tab', 'compose');
+		url.searchParams.set('workspaceFile', relativePath);
+		layoutMode = 'tree';
+		projectWorkspaceFolders.reveal([relativePath]);
+		openFileTab(`file:${relativePath}`);
+		selectedTab = 'compose';
+		void goto(url);
+	}
+
 	function initializeProjectPreferences() {
 		if (!project?.id) return;
 		if (lastPrefsProjectId === project.id) return;
@@ -747,16 +761,8 @@
 		});
 		const cur = prefs.current ?? {};
 		const userSelectedTabForProject = userSelectedTabProjectId === project.id;
-		const requestedTab = new URL(window.location.href).searchParams.get('tab');
-		let urlTabValue: ProjectTab | null = null;
-		if (tabItems.some((tab) => tab.value === requestedTab)) urlTabValue = requestedTab as ProjectTab;
-		if (!userSelectedTabForProject) {
-			selectedTab = urlTabValue ?? 'overview';
-			// Logs merged into the services tab (#3367): honor legacy ?tab=logs deep
-			// links and stored prefs by landing on services (logs render alongside).
-			if (requestedTab === 'logs') selectedTab = 'services';
-			else if (!tabItems.some((tab) => tab.value === selectedTab)) selectedTab = 'overview';
-		}
+		if (!userSelectedTabForProject) selectedTab = urlTab.value;
+
 		composeOpen = cur.composeOpen ?? defaultComposeUIPrefs.composeOpen;
 		// Expanding the override collapses the compose editor (accordion), so the
 		// override defaults to collapsed to keep compose primary on load.
@@ -769,7 +775,7 @@
 				? 'compose'
 				: (cur.selectedFile ?? defaultComposeUIPrefs.selectedFile ?? 'compose');
 		openTabsPreference = [selectedFilePreference];
-		if (cur.openTabs && cur.openTabs.length > 0) openTabsPreference = cur.openTabs;
+		if (cur.openTabs?.length) openTabsPreference = [...new Set([...cur.openTabs, selectedFilePreference])];
 		projectWorkspaceFolders.reveal(
 			[...openTabsPreference, selectedFilePreference]
 				.filter((key) => key.startsWith('file:') || key.startsWith('dir:'))
@@ -2052,70 +2058,24 @@
 	</div>
 {/snippet}
 
-{#snippet projectBackupTab(project: Project)}
-	<Tabs.Content value="backup" class="h-full min-h-0">
-		{#if !gitOwnsFiles}
-			<ProjectGitBackupSummary
-				environmentId={envId}
-				projectId={project.id}
-				projectName={project.name}
-				onDisconnected={() => refreshProjectDetails()}
-			/>
+{#snippet projectContainersTab(project: Project)}
+	<Tabs.Content value="containers" layout="table">
+		{#if selectedTab === 'containers' && canListContainers}
+			{@render configurationErrorNotice()}
+			{#key `${envId}:${project.id}`}
+				<ProjectContainersPanel projectId={project.id} environmentId={envId} />
+			{/key}
 		{/if}
 	</Tabs.Content>
 {/snippet}
 
-{#snippet projectServicesTab(project: Project)}
-	<Tabs.Content value="services" layout="table">
-		<div class="flex h-full min-h-0 flex-col">
-			{@render configurationErrorNotice()}
-			{#if canViewProjectLogs}
-				<div class="flex min-h-0 flex-1 flex-col">
-					<ResizableSplit
-						class="h-full min-h-0 flex-1"
-						variant="gap"
-						handleSize={12}
-						firstClass="flex min-h-0 flex-col"
-						secondClass="flex min-h-0 flex-col"
-						minSize={200}
-						maxSize={480}
-						minSecondSize={360}
-						defaultRatio={0.22}
-						stackBelow={1024}
-						ariaLabel={m.common_logs()}
-						persistKey="arcane.project.services-split"
-						persistStorage="local"
-					>
-						{#snippet first()}
-							<ProjectServicesPanel
-								services={project.runtimeServices}
-								{projectId}
-								environmentId={envId}
-								updateInfoByRef={project.updateInfo?.updateInfoByRef}
-								onRefresh={() => refreshProjectDetails()}
-							/>
-						{/snippet}
-						{#snippet second()}
-							<div class="flex h-full min-h-0 flex-col overflow-hidden">
-								{#key project.id}
-									<ProjectsLogsPanel projectId={project.id} environmentId={envId} bind:autoScroll={autoScrollStackLogs} />
-								{/key}
-							</div>
-						{/snippet}
-					</ResizableSplit>
-				</div>
-			{:else}
-				<div class="flex min-h-0 flex-1 flex-col">
-					<ProjectServicesPanel
-						services={project.runtimeServices}
-						{projectId}
-						environmentId={envId}
-						updateInfoByRef={project.updateInfo?.updateInfoByRef}
-						onRefresh={() => refreshProjectDetails()}
-					/>
-				</div>
-			{/if}
-		</div>
+{#snippet projectLogsTab(project: Project)}
+	<Tabs.Content value="logs" class="h-full min-h-0">
+		{#if selectedTab === 'logs' && canViewProjectLogs}
+			{#key project.id}
+				<ProjectsLogsPanel projectId={project.id} environmentId={envId} bind:autoScroll={autoScrollStackLogs} />
+			{/key}
+		{/if}
 	</Tabs.Content>
 {/snippet}
 
@@ -2477,14 +2437,16 @@
 					bind:redeployLoading={isLoading.redeploying}
 					onActionComplete={() => {
 						void refreshProjectDetails();
+						void queryClient.invalidateQueries({ queryKey: queryKeys.containers.listPrefix(envId) });
 					}}
 					onRefresh={async () => {
 						await refreshProjectDetails({
 							clearLoadedFileCache: true
 						});
-						await queryClient.invalidateQueries({
-							queryKey: queryKeys.projects.workspace(envId, projectId)
-						});
+						await Promise.all([
+							queryClient.invalidateQueries({ queryKey: queryKeys.projects.workspace(envId, projectId) }),
+							queryClient.invalidateQueries({ queryKey: queryKeys.containers.listPrefix(envId) })
+						]);
 					}}
 					extraActions={projectExtraActions}
 					hasUnsavedChanges={hasChanges}
@@ -2502,7 +2464,6 @@
 						<KeyValueCard label={m.swarm_node()}>{environmentName(envId)}</KeyValueCard>
 						<KeyValueCard label={m.common_working_directory()}>{project.path}</KeyValueCard>
 						<KeyValueCard label={m.services()}>{project.serviceCount ?? m.common_unknown()}</KeyValueCard>
-						<KeyValueCard label={m.configuration_source()}>{project.gitRepositoryURL || m.local()}</KeyValueCard>
 					</div>
 					<div class="flex flex-wrap gap-3">
 						<ProjectTagEditor
@@ -2522,11 +2483,28 @@
 					{@render projectHeaderLinks(project)}
 				</div>
 			</Tabs.Content>
-			{@render projectServicesTab(project)}
+			{@render projectContainersTab(project)}
 
 			{@render projectComposeTab(project)}
 
-			{@render projectBackupTab(project)}
+			{#each ['networks', 'volumes'] as const as kind (kind)}
+				<Tabs.Content value={kind} layout="table">
+					{#if selectedTab === kind}
+						{#key `${envId}:${project.id}:${kind}`}
+							<ProjectAttachedResources {kind} projectId={project.id} environmentId={envId} />
+						{/key}
+					{/if}
+				</Tabs.Content>
+			{/each}
+			{#each ['configs', 'secrets'] as const as kind (kind)}
+				<Tabs.Content value={kind} layout="table">
+					{#if selectedTab === kind}
+						<ProjectFileResources {kind} resources={project.fileResources?.[kind] ?? []} onOpenFile={openProjectBackingFile} />
+					{/if}
+				</Tabs.Content>
+			{/each}
+
+			{@render projectLogsTab(project)}
 		{/snippet}
 	</TabbedPageLayout>
 {:else}

@@ -750,7 +750,7 @@ for (const managed of [false, true]) {
 					: route.fulfill({ status: 404, json: { detail: 'Source not found' } });
 			}
 			operations.push(route.request().method());
-			persisted = route.request().postDataJSON();
+			persisted = { ...persisted, ...route.request().postDataJSON() };
 			return route.fulfill({ json: { success: true, data: { ...bundle, ...persisted } } });
 		});
 		await page.route('**/swarm/stacks/observability/up', async (route) => {
@@ -766,9 +766,13 @@ for (const managed of [false, true]) {
 			await expect(page.locator('.cm-content:visible')).not.toBeEditable();
 			await page.getByRole('button', { name: 'Save stack source', exact: true }).click();
 			await expect(page).toHaveURL(/swarm\/secrets\/secret-1/);
+			expect(persisted?.composeContent).toContain('file: ../secrets/api-key');
+			expect(persisted?.files).toEqual([]);
 		}
 		await page.getByRole('button', { name: 'Edit', exact: true }).click();
-		await expect(page).toHaveURL(/replaceSecret=api-key/);
+		await expect(page).toHaveURL(
+			managed ? /replaceSecret=api-key/ : /workspaceFile=secrets%2Fapi-key/
+		);
 		const save = page.getByRole('button', { name: 'Save stack source', exact: true });
 		await expect(save).toBeDisabled();
 		await expect(page.getByRole('button', { name: 'Reveal value', exact: true })).toHaveCount(0);
@@ -855,7 +859,7 @@ test('Compose editor adopts observed Compose without deploying the discovered st
 	page
 }) => {
 	const composeContent =
-		'services:\n  prometheus:\n    image: busybox:1.37\nconfigs:\n  owned:\n    file: ../files/owned\n  shared:\n    external: true\n';
+		'services:\n  prometheus:\n    image: busybox:1.37\nconfigs:\n  owned:\n    file: ../files/owned\n  shared:\n    external: true\nsecrets:\n  deployment-token:\n    external: true\n';
 	const file = {
 		relativePath: 'files/owned',
 		content: Buffer.from('fixture bytes').toString('base64')
@@ -889,6 +893,15 @@ test('Compose editor adopts observed Compose without deploying the discovered st
 	).toHaveCount(0);
 	await page.getByRole('button', { name: 'Onboard stack…', exact: true }).click();
 	await expect(page.locator('.cm-content:visible').first()).toContainText('image: busybox:1.37');
+	await expect(page.getByText('Secrets to supply before deployment')).toBeVisible();
+	await expect(page.getByText('secrets/deployment-token', { exact: true })).toBeVisible();
+	const keepExternal = page.getByRole('checkbox', { name: 'Keep existing Docker secret' });
+	await keepExternal.check();
+	await expect(page.locator('.cm-content:visible').first()).toContainText('external: true');
+	await keepExternal.uncheck();
+	await expect(page.locator('.cm-content:visible').first()).toContainText(
+		'file: ../secrets/deployment-token'
+	);
 	const save = page.getByRole('button', { name: 'Save stack source', exact: true }).last();
 	await expect(save).toBeEnabled();
 	await save.click();
@@ -896,10 +909,14 @@ test('Compose editor adopts observed Compose without deploying the discovered st
 	await page.getByRole('button', { name: 'Edit stack', exact: true }).click();
 	await expect(page.locator('.cm-content:visible').first()).toContainText('image: busybox:1.37');
 	expect(created).toMatchObject({
-		composeContent,
+		composeContent: expect.stringContaining('file: ../secrets/deployment-token'),
 		composePath: 'compose/compose.yml',
 		files: [file]
 	});
+	await expect(page.getByText('Secrets to supply before deployment')).toBeVisible();
+	await expect(
+		page.getByRole('button', { name: 'Deploy saved source', exact: true })
+	).toBeDisabled();
 	expect(api.mutations).toEqual([]);
 });
 
@@ -984,6 +1001,19 @@ test('Create stack imports from Git and opens the saved bundle', async ({ page }
 		}
 	});
 	let requestedImport: unknown;
+	await page.route('**/api/agents/manager-a/gitops/stack-source/review', (route) =>
+		route.fulfill({
+			json: {
+				success: true,
+				data: {
+					revision: 'reviewed-fixture',
+					match: 'observed',
+					differences: ['prometheus: image'],
+					outstanding: ['secrets/password']
+				}
+			}
+		})
+	);
 	let savedFiles: typeof imported.files | undefined;
 	await page.route('**/api/agents/manager-a/swarm/stacks/observability/source', async (route) => {
 		if (route.request().method() === 'PATCH') {
@@ -1012,16 +1042,22 @@ test('Create stack imports from Git and opens the saved bundle', async ({ page }
 	await page.keyboard.press('Escape');
 	await page.getByRole('button', { name: 'Create Stack', exact: true }).click();
 	await expect(page).toHaveURL(/\/swarm\/stacks\/new/);
-	await page.getByRole('button', { name: 'Import Compose from Git', exact: true }).click();
-	const dialog = page.getByRole('dialog', { name: 'Import Compose from Git' });
-	await dialog.getByRole('combobox', { name: 'Git Repository' }).click();
+	await page.getByRole('link', { name: 'Import Compose from Git', exact: true }).click();
+	await expect(page).toHaveURL(/\/gitops\/repositories\/import/);
+	await page.getByRole('combobox', { name: 'Git Repository' }).click();
 	await page.getByRole('option', { name: 'Fixture repository' }).click();
-	await dialog.getByRole('button', { name: 'Find Compose files', exact: true }).click();
-	await dialog
-		.getByRole('button', { name: 'observability/compose/compose.yml', exact: true })
+	await page.getByRole('button', { name: 'Find Compose files', exact: true }).click();
+	await expect(page.getByRole('textbox', { name: 'Stack name' })).toHaveValue('observability');
+	await page
+		.getByRole('button', { name: 'Actions for observability/compose/compose.yml', exact: true })
 		.click();
-	await expect(dialog.getByRole('textbox', { name: 'Stack name' })).toHaveValue('observability');
-	await dialog.getByRole('button', { name: 'Import Compose from Git', exact: true }).click();
+	await page.getByRole('menuitem', { name: 'Onboard', exact: true }).click();
+	await expect(page.getByText('Onboard existing stack', { exact: true })).toBeVisible();
+	await expect(page.getByText('prometheus: image', { exact: true })).toBeVisible();
+	await expect(page.getByText('secrets/password', { exact: true })).toBeVisible();
+	expect(requestedImport).toBeUndefined();
+	await page.getByRole('button', { name: 'Save reviewed bundles', exact: true }).click();
+	await page.getByRole('link', { name: 'Imported · observability', exact: true }).click();
 	await expect(page).toHaveURL(/\/swarm\/stacks\/observability\?.*tab=compose/);
 	await expect(page.getByRole('tab', { name: 'Source', exact: true })).toHaveCount(0);
 	await expect(page.getByRole('button', { name: 'Edit stack', exact: true })).toBeVisible();
@@ -1046,7 +1082,8 @@ test('Create stack imports from Git and opens the saved bundle', async ({ page }
 		repositoryId: 'fixture-repo',
 		branch: 'main',
 		composePath: 'observability/compose/compose.yml',
-		stackName: 'observability'
+		stackName: 'observability',
+		reviewRevision: 'reviewed-fixture'
 	});
 	expect(api.mutations).toEqual([]);
 });
@@ -1604,4 +1641,39 @@ test('an unreadable imported secret is clean until the user enters a replacement
 	await expect
 		.poll(() => replacement)
 		.toEqual({ files: [{ relativePath, content: 'cmVwbGFjZW1lbnQ=' }] });
+});
+
+test('the manual stack release keeps stack actions while hiding the timer and deferred admin navigation', async ({
+	page,
+	isMobile
+}) => {
+	const settings = {
+		settings: [
+			{
+				key: 'manualStackRelease',
+				value: 'true',
+				type: 'boolean',
+				default: 'false',
+				source: 'env',
+				locked: true
+			}
+		],
+		runtime: {},
+		readOnly: false
+	};
+	await installResourcePageAPI(page, {
+		responses: {
+			...responses(),
+			'/settings': settings,
+			'/settings/public': settings
+		}
+	});
+	await page.goto('/swarm/stacks/observability?env=manager-a&tab=overview');
+	await expect(page.getByRole('button', { name: 'Edit stack', exact: true })).toBeVisible();
+	await expect(page.getByText('Continuous deployment', { exact: true })).toHaveCount(0);
+	if (isMobile) await page.getByRole('button', { name: 'Mobile navigation', exact: true }).click();
+	const navigation = isMobile ? page.getByRole('dialog') : page.locator('[data-sidebar="content"]');
+	await expect(navigation.getByRole('link', { name: 'Git Repositories' })).toBeVisible();
+	await expect(navigation.getByRole('link', { name: 'Automations' })).toHaveCount(0);
+	await expect(navigation.getByRole('link', { name: 'Webhooks' })).toHaveCount(0);
 });

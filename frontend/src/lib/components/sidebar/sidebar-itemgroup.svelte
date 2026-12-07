@@ -6,6 +6,7 @@
 	import * as Collapsible from '#lib/components/ui/collapsible/index.js';
 	import { useSidebar } from '#lib/components/ui/sidebar/context.svelte.js';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
+	import { isNavigationItemActive } from '#lib/config/navigation-config.js';
 	import { ArrowRightIcon } from '#lib/icons/index.js';
 	import userStore from '#lib/stores/user-store.svelte.js';
 	import type { ShortcutKey } from '#lib/utils/navigation.js';
@@ -18,7 +19,7 @@
 		items,
 		label
 	}: {
-		label: string;
+		label?: string;
 		items: {
 			title: string;
 			url: ResolvedPathname;
@@ -46,7 +47,7 @@
 	});
 
 	function isActiveItem(url: string): boolean {
-		return activePath === url || activePath.startsWith(`${url}/`);
+		return isNavigationItemActive(activePath, url);
 	}
 
 	function hasActiveChild(items?: { url: string }[]): boolean {
@@ -111,7 +112,7 @@
 {/snippet}
 
 <Sidebar.Group>
-	<Sidebar.GroupLabel>{label}</Sidebar.GroupLabel>
+	{#if label}<Sidebar.GroupLabel>{label}</Sidebar.GroupLabel>{/if}
 	<Sidebar.Menu>
 		{#each enhancedItems as item (item.url)}
 			{#if (item.items?.length ?? 0) > 0}

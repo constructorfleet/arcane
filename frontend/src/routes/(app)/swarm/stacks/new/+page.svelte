@@ -16,7 +16,6 @@
 	import ResizableSplit from '#lib/components/resizable-split.svelte';
 	import ResourceHeaderIdentity from '#lib/components/resource-detail/resource-header-identity.svelte';
 	import StackSecretEditor from '#lib/components/swarm/stack-secret-editor.svelte';
-	import SourceImportDialog from '#lib/components/swarm/stack-source-import-dialog.svelte';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import { WorkspaceDraftState } from '#lib/components/workspace-editor/workspace-draft-state.svelte.js';
 	import WorkspaceFileTreePanel from '#lib/components/workspace-file-tree-panel.svelte';
@@ -41,9 +40,10 @@
 	import { createComposeEditorSchema, submitComposeResourceForm, templateNameSlug } from '#lib/utils/compose-flow.js';
 	import { environmentHref } from '#lib/utils/environments.js';
 	import { changedFields } from '#lib/utils/payload.js';
-	import { resourceDetailHref } from '#lib/utils/resource-navigation.js';
+	import { resourceDetailHref, repositoryImportHref } from '#lib/utils/resource-navigation.js';
 	import { previousResourcePath } from '#lib/utils/resource-parent.js';
 	import { preventDefault, createForm } from '#lib/utils/settings.svelte.js';
+	import { stageObservedStackSecrets } from '#lib/utils/stack-resource-source.js';
 	import { globalVariablesToMap, templateLoadNotices } from '#lib/utils/template-load.js';
 	import { reusableComposeSource, reusableServiceSource, singleServiceTemplateKey } from '#lib/utils/typed-template.js';
 	import {
@@ -66,7 +66,6 @@
 	const destinationSettings = useEnvironmentSettings(() => destinationId);
 	const workspaceMaxFileSizeMb = $derived(destinationSettings.current?.values.projectWorkspaceMaxFileSizeMb ?? 10);
 
-	let importOpen = $state(false);
 	const ui = $state({
 		saving: false,
 		deploying: false
@@ -383,7 +382,13 @@
 	async function loadStackSecret(relativePath: string): Promise<string> {
 		const current = stackWorkspace.contents[relativePath] ?? '';
 		const saved = data.sourceFiles.find((file) => file.relativePath === relativePath);
-		if (relativePath === data.replacementSecretFile || !isEditMode || !saved || decodeStackFileContent(saved.content) !== current)
+		if (
+			data.missingSecretPaths.includes(relativePath) ||
+			relativePath === data.replacementSecretFile ||
+			!isEditMode ||
+			!saved ||
+			decodeStackFileContent(saved.content) !== current
+		)
 			return current;
 
 		const file = await swarmService.revealStackSourceSecret(
@@ -399,7 +404,11 @@
 
 	function buildStackFilePayload(): SwarmSyncFile[] {
 		return stackWorkspace.files
-			.filter((file) => !file.isDirectory)
+			.filter(
+				(file) =>
+					!file.isDirectory &&
+					(!data.missingSecretPaths.includes(file.relativePath) || !!stackWorkspace.contents[file.relativePath])
+			)
 			.map((file) => ({
 				relativePath: file.relativePath,
 				content: stackWorkspace.binaryFiles[file.relativePath]
@@ -437,10 +446,12 @@
 		composeContent: data.savedSource?.composeContent ?? data.defaultTemplate,
 		overrideContent: data.savedSource ? (data.savedSource.overrideContent ?? '') : data.overrideTemplate,
 		envContent: data.envTemplate,
-		files: (data.savedSource ? (data.savedSource.files ?? []) : data.sourceFiles).map(({ relativePath, content }) => ({
-			relativePath,
-			content
-		}))
+		files: (data.savedSource ? (data.savedSource.files ?? []) : data.sourceFiles)
+			.filter(({ relativePath }) => !data.missingSecretPaths.includes(relativePath))
+			.map(({ relativePath, content }) => ({
+				relativePath,
+				content
+			}))
 	});
 	const editedFiles = $derived(buildStackFilePayload());
 	const filesChanged = $derived(JSON.stringify(originalSource.files) !== JSON.stringify(editedFiles));
@@ -571,7 +582,30 @@
 			(!data.serviceSource ||
 				(hasPermission('swarm-services:create', destinationId) && hasPermission('swarm-services:update', destinationId)))
 	);
-	const canDeploySource = $derived(showDeploySource && replacementReady && canSubmit && !ui.deploying);
+	let retainedExternal = $state<string[]>([]);
+	const outstandingSecrets = $derived(
+		data.missingSecretPaths.filter((file) => !retainedExternal.includes(file) && !stackWorkspace.contents[file])
+	);
+	const lockedSecrets = $derived(
+		data.sourceFiles.filter(
+			(file) => file.needsSopsKey && stackWorkspace.contents[file.relativePath] === decodeStackFileContent(file.content)
+		)
+	);
+	function retainExternalFile(file: string, retained: boolean) {
+		if (!data.observedComposeContent) return;
+		retainedExternal = retained ? [...retainedExternal, file] : retainedExternal.filter((entry) => entry !== file);
+		inputs.composeContent.value = stageObservedStackSecrets(
+			{
+				name: initialName,
+				composePath: data.composePath,
+				composeContent: data.observedComposeContent
+			},
+			new Set(retainedExternal.map(workspaceFileBasename))
+		).composeContent;
+	}
+	const canDeploySource = $derived(
+		showDeploySource && !outstandingSecrets.length && !lockedSecrets.length && replacementReady && canSubmit && !ui.deploying
+	);
 </script>
 
 <div class="flex h-full min-h-0 flex-col">
@@ -619,8 +653,13 @@
 						onclick={removeServiceSource}
 					/>
 				{/if}
-				{#if !isEditMode && !data.adoptedStackName && hasPermission('swarm-stacks:create', destinationId) && hasPermission('git-repositories:read', '')}
-					<ArcaneButton action="pull" {size} customLabel={m.swarm_stack_import_git()} onclick={() => (importOpen = true)} />
+				{#if !isEditMode && !data.adoptedStackName && hasPermission('swarm-stacks:create', destinationId) && hasPermission('git-repositories:read', '') && (!data.serviceSource || hasPermission('swarm-services:create', destinationId))}
+					<ArcaneButton
+						action="pull"
+						{size}
+						customLabel={m.swarm_stack_import_git()}
+						href={repositoryImportHref(data.serviceSource ? 'service' : 'stack', destinationId)}
+					/>
 				{/if}
 				<ArcaneButton
 					action="cancel"
@@ -695,6 +734,33 @@
 							</Alert.Description>
 						</Alert.Root>
 					{/if}
+					{#if !viewOnly && (outstandingSecrets.length || (reviewingAdoption && data.missingSecretPaths.length))}
+						<Alert.Root variant="warning" size="sm">
+							<AlertIcon class="size-4" />
+							<Alert.Description>
+								<p>{m.swarm_onboard_missing_secrets()}</p>
+								{#each reviewingAdoption ? data.missingSecretPaths : outstandingSecrets as file (file)}
+									{#if reviewingAdoption}
+										<div class="flex flex-wrap items-center gap-2">
+											<p class="break-all">{file}</p>
+											<label class="inline-flex items-center gap-2">
+												<input
+													type="checkbox"
+													checked={retainedExternal.includes(file)}
+													onchange={(event) => retainExternalFile(file, event.currentTarget.checked)}
+												/>
+												{m.swarm_onboard_keep_external()}
+											</label>
+										</div>
+									{:else}
+										<button type="button" class="block break-all underline" onclick={() => stackWorkspace.openTab(`file:${file}`)}
+											>{file}</button
+										>
+									{/if}
+								{/each}
+							</Alert.Description>
+						</Alert.Root>
+					{/if}
 					{#if viewOnly}
 						{@const path = data.workspaceFile}
 						{#if path && (isProtectedStackFile(path) || path.endsWith('.env'))}
@@ -723,7 +789,7 @@
 								open={true}
 								title={data.composePath}
 								language="yaml"
-								value={data.defaultTemplate}
+								value={inputs.composeContent.value}
 								readOnly
 								fileId="swarm:adopt:review"
 							/>
@@ -848,7 +914,8 @@
 													<p class="p-4 text-sm text-muted-foreground">{m.workspace_binary_readonly()}</p>
 												{:else if isProtectedStackFile(relativePath)}
 													<StackSecretEditor
-														replacement={relativePath === data.replacementSecretFile}
+														replacement={relativePath === data.replacementSecretFile ||
+															data.missingSecretPaths.includes(relativePath)}
 														needsSopsKey={data.sourceFiles.find((file) => file.relativePath === relativePath)?.needsSopsKey}
 														loadValue={() => loadStackSecret(relativePath)}
 														filePath={relativePath.startsWith('files/') ? relativePath : undefined}
@@ -881,5 +948,3 @@
 		</div>
 	</div>
 </div>
-
-<SourceImportDialog bind:open={importOpen} environmentId={destinationId} kind={data.serviceSource ? 'service' : 'stack'} />

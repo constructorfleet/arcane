@@ -49,6 +49,9 @@ func (s *Service) ContinuousDeployment(ctx context.Context, environmentID, name 
 }
 
 func (s *Service) SetContinuousDeployment(ctx context.Context, environmentID, name string, policy types.SwarmStackContinuousDeployment) error {
+	if policy.Enabled && s.settingsService.GetBoolSetting(ctx, "manualStackRelease") {
+		return common.Classify(common.ErrForbidden, errors.New("continuous deployments are disabled for this release"))
+	}
 	if environmentID != "0" {
 		return common.Classify(common.ErrBadRequest, errors.New("continuous deployment must be configured on the manager that owns this Swarm"))
 	}
@@ -127,6 +130,9 @@ func (s *Service) registerContinuousDeployment(ctx context.Context, name string,
 }
 
 func (s *Service) runContinuousDeployment(ctx context.Context, name string) (types.SchedulerOutcome, error) {
+	if s.settingsService.GetBoolSetting(ctx, "manualStackRelease") {
+		return types.SchedulerOutcome{Status: types.RunStatusSkipped, Message: "Continuous deployments are disabled for this release"}, nil
+	}
 	ctx, unlock := s.lockSource(ctx)
 	defer unlock()
 	policy, err := s.ContinuousDeployment(ctx, "0", name)

@@ -46,6 +46,7 @@ type (
 		ProjectsDirectory string
 		Services          []string
 		AutoInjectEnv     bool
+		KeepFileResources bool
 		Lenient           bool
 	}
 
@@ -262,7 +263,7 @@ func LoadComposeProjectFromContent(ctx context.Context, opts types.ComposeConten
 		rawSources = harvestRawSources(ctx, configDetails, protectedInputs, loaderOptions...)
 	}
 
-	project, err = finishLoadedProject(ctx, project, workingDir, opts.PathMapper, false, rawSources, nil, protectedInputs)
+	project, err = finishLoadedProject(ctx, project, workingDir, opts.PathMapper, false, rawSources, nil, protectedInputs, false)
 	if err != nil {
 		return nil, err
 	}
@@ -454,7 +455,7 @@ func LoadComposeProject(ctx context.Context, opts LoadOptions) (project *compose
 		rawSources = harvestRawSources(ctx, cfg, false, loaderOptions...)
 	}
 
-	project, err = finishLoadedProject(ctx, project, workdir, opts.PathMapper, true, rawSources, opts.Prepare, false)
+	project, err = finishLoadedProject(ctx, project, workdir, opts.PathMapper, true, rawSources, opts.Prepare, false, opts.KeepFileResources)
 	if err != nil {
 		return nil, err
 	}
@@ -470,13 +471,18 @@ func finishLoadedProject(ctx context.Context,
 	translateFileResources bool,
 	rawSources map[string]string,
 	prepare PrepareProjectFunc,
-	protectedInputs bool) (*composetypes.Project,
+	protectedInputs bool,
+	keepFileResources bool) (*composetypes.Project,
 	error,
 ) {
 	if err := applyServiceLabelMetadata(project); err != nil {
 		return nil, err
 	}
+	configs, secrets := project.Configs, project.Secrets
 	project = project.WithoutUnnecessaryResources()
+	if keepFileResources {
+		project.Configs, project.Secrets = configs, secrets
+	}
 	ResolveRelativeProjectPaths(project, workingDir)
 
 	// Sources are local absolute paths here; host translation below rewrites

@@ -147,7 +147,7 @@ const logPages = [
 	},
 	{
 		name: 'project',
-		path: '/projects/project-contract?tab=services&env=manager-a',
+		path: '/projects/project-contract?tab=logs&env=manager-a',
 		stream: '/ws/projects/project-contract/logs'
 	}
 ];

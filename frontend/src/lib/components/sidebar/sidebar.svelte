@@ -58,6 +58,9 @@
 	const isCollapsed = $derived(sidebar.state === 'collapsed');
 	const overviewItems = $derived(filterByPermissions(navigationItems.overviewItems, effectiveUser ?? null, permissionsManifest));
 	const deployItems = $derived(filterByPermissions(navigationItems.deployItems, effectiveUser ?? null, permissionsManifest));
+	const configurationItems = $derived(
+		filterByPermissions(navigationItems.configurationItems, effectiveUser ?? null, permissionsManifest)
+	);
 	const resourceItems = $derived(filterByPermissions(navigationItems.resourceItems, effectiveUser ?? null, permissionsManifest));
 	const swarmItems = $derived(
 		filterByPermissions(getSwarmNavigationItems(swarmEnabled), effectiveUser ?? null, permissionsManifest)
@@ -83,9 +86,6 @@
 		{#if overviewItems.length > 0}
 			<SidebarItemGroup label={m.sidebar_overview()} items={overviewItems} />
 		{/if}
-		{#if deployItems.length > 0}
-			<SidebarItemGroup label={m.deploy()} items={deployItems} />
-		{/if}
 		{#if resourceItems.length > 0}
 			<SidebarItemGroup label={m.resources()} items={resourceItems} />
 		{/if}
@@ -94,6 +94,12 @@
 		{/if}
 		{#if podmanItems.length > 0}
 			<SidebarItemGroup label={m.podman()} items={podmanItems} />
+		{/if}
+		{#if deployItems.length > 0}
+			<SidebarItemGroup label={m.deploy()} items={deployItems} />
+		{/if}
+		{#if configurationItems.length > 0}
+			<SidebarItemGroup label={m.common_configuration()} items={configurationItems} />
 		{/if}
 		{#if adminItems.length > 0}
 			<SidebarItemGroup label={m.sidebar_administration()} items={adminItems} />

@@ -68,6 +68,7 @@ import (
 	"getarcane.dev/arcane/v3/pkg/projects"
 	"getarcane.dev/arcane/v3/pkg/selfcontainer"
 	"getarcane.dev/arcane/v3/pkg/sqlite"
+	libswarm "getarcane.dev/arcane/v3/pkg/swarm"
 	"getarcane.dev/arcane/v3/pkg/timeouts"
 	"getarcane.dev/arcane/v3/pkg/volumes"
 	workspacepkg "getarcane.dev/arcane/v3/pkg/workspace"
@@ -1569,7 +1570,15 @@ func (s *ProjectService) CreateProject(ctx context.Context, opts CreateProjectOp
 		return cause
 	}
 
-	uploads, err := s.protectProjectUploads(ctx, acfs.Root{Path: projectPath}, opts.Manifest.FileChanges, opts.Uploads)
+	incoming := uploadedProjectFiles(opts.Manifest.FileChanges, opts.Uploads)
+	incoming[projects.DefaultComposeFileName] = []byte(opts.ComposeContent)
+	incoming[projects.DefaultComposeOverrideFileName] = []byte(kit.FromPtr(opts.OverrideContent))
+	protectedPaths, err := projectUploadProtectionForSave(ctx, globalEnvDirectory, projectPath, incoming,
+		[]string{projects.DefaultComposeFileName, projects.DefaultComposeOverrideFileName}, envContent)
+	if err != nil {
+		return nil, rollback(err)
+	}
+	uploads, err := s.protectProjectUploads(ctx, acfs.Root{Path: projectPath}, opts.Manifest.FileChanges, opts.Uploads, protectedPaths)
 	if err != nil {
 		return nil, rollback(err)
 	}
@@ -2073,7 +2082,7 @@ func (s *ProjectService) GetProjectDetails(ctx context.Context, projectID string
 		}
 		composeFile = kit.Ternary(detectErr != nil && (!errors.Is(detectErr, common.ErrProjectEnvUnreadable) || identified == ""), "", identified)
 	}
-	composeServices := func() []composetypes.ServiceConfig {
+	composeModel := func() *composetypes.Project {
 		if composeErr != nil || (!opts.IncludeServiceConfigs && !opts.IncludeUpdateInfo) {
 			return nil
 		}
@@ -2082,8 +2091,16 @@ func (s *ProjectService) GetProjectDetails(ctx context.Context, projectID string
 			slog.WarnContext(ctx, "failed to load compose service configs", "path", composeFile, "error", loadErr)
 			return nil
 		}
-		return slices.Collect(maps.Values(composeProj.Services))
+		return composeProj
 	}()
+	var composeServices []composetypes.ServiceConfig
+	var fileResources *types.ProjectFileResources
+	if composeModel != nil {
+		composeServices = slices.Collect(maps.Values(composeModel.Services))
+		if opts.IncludeComposeContent {
+			fileResources = projectFileResources(ctx, proj.Path, composeModel)
+		}
+	}
 
 	var syncRecord GitOpsSync
 	if strings.TrimSpace(kit.FromPtr(proj.GitOpsManagedBy)) != "" {
@@ -2150,6 +2167,7 @@ func (s *ProjectService) GetProjectDetails(ctx context.Context, projectID string
 		CreatedAt:             proj.CreatedAt.Format(time.RFC3339),
 		RuntimeServices:       kit.Ternary(opts.IncludeRuntimeServices, runtimeServices, nil),
 		Services:              kit.Ternary(opts.IncludeServiceConfigs, composeServices, nil),
+		FileResources:         fileResources,
 		URLs:                  meta.ProjectURLS,
 		IncludeFiles: func() []types.ProjectIncludeFile {
 			if composeErr != nil || !opts.IncludeIncludeFiles {
@@ -2246,6 +2264,7 @@ func (s *ProjectService) enrichProjectsWithUpdateInfo(
 	out := make([]types.Project, 0, len(details))
 	for i, d := range details {
 		out = append(out, types.Project{ //exhaustruct:enforce
+			FileResources:   nil,
 			EnvironmentTag:  d.EnvironmentTag,
 			Tags:            d.Tags,
 			StatusReason:    d.StatusReason,
@@ -3653,7 +3672,28 @@ func (s *ProjectService) GetProjectWorkspaceFile(ctx context.Context, projectID,
 	if err != nil {
 		return nil, err
 	}
-	return file, projectWorkspaceProtectedView(file, reveal)
+	return file, projectWorkspaceProtectedView(file, reveal, s.isProjectSecretFile(ctx, proj, file.RelativePath))
+}
+
+func (s *ProjectService) isProjectSecretFile(ctx context.Context, project *Project, relativePath string) bool {
+	if protectedProjectSecretPath(relativePath) {
+		return true
+	}
+	model, err := s.getCachedComposeProject(ctx, project, nil)
+	if err != nil {
+		return false
+	}
+	root := acfs.Root{Path: project.Path}
+	for _, secret := range model.Secrets {
+		if secret.File == "" {
+			continue
+		}
+		logical, pathErr := root.LogicalPath(secret.File)
+		if pathErr == nil && strings.TrimPrefix(logical, "/") == filepath.ToSlash(filepath.Clean(relativePath)) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *ProjectService) DownloadProjectWorkspaceFile(ctx context.Context, projectID, relativePath string) (io.ReadCloser, int64, string, error) {
@@ -3661,7 +3701,17 @@ func (s *ProjectService) DownloadProjectWorkspaceFile(ctx context.Context, proje
 	if err != nil {
 		return nil, 0, "", err
 	}
-	return s.workspace.Download(ctx, proj.Path, s.workspaceComposeFileName(ctx, proj), relativePath)
+	composeFile := s.workspaceComposeFileName(ctx, proj)
+	if s.isProjectSecretFile(ctx, proj, relativePath) {
+		file, readErr := s.workspace.File(ctx, proj.Path, composeFile, relativePath, nil)
+		if readErr != nil {
+			return nil, 0, "", readErr
+		}
+		if !libswarm.IsEncryptedSourceFile([]byte(file.Content), file.RelativePath) {
+			return nil, 0, "", common.Classify(common.ErrProjectWorkspaceForbidden, errors.New("reveal this secret from the Compose workspace"))
+		}
+	}
+	return s.workspace.Download(ctx, proj.Path, composeFile, relativePath)
 }
 
 func (s *ProjectService) UpdateProjectWorkspace(
@@ -3707,7 +3757,30 @@ func (s *ProjectService) UpdateProjectWorkspace(
 	if err != nil {
 		return err
 	}
-	uploads, err = s.protectProjectUploads(ctx, acfs.Root{Path: proj.Path}, manifest.FileChanges, uploads)
+	incoming := uploadedProjectFiles(manifest.FileChanges, uploads)
+	protectedPaths := make(map[string]bool)
+	if model, loadErr := s.getCachedComposeProject(ctx, proj, nil); loadErr == nil {
+		var entryPoints []string
+		root := acfs.Root{Path: proj.Path}
+		for _, source := range model.ComposeFiles {
+			if logical, pathErr := root.LogicalPath(source); pathErr == nil {
+				entryPoints = append(entryPoints, strings.TrimPrefix(logical, "/"))
+			}
+		}
+		protectedPaths, err = projectUploadProtectionForSave(ctx, projectsDirectory, proj.Path, incoming, entryPoints, nil)
+		if err != nil {
+			return err
+		}
+		resources := projectFileResources(ctx, proj.Path, model)
+		for _, entries := range [][]types.ProjectFileResource{resources.Configs, resources.Secrets} {
+			for _, file := range entries {
+				if file.Path != "" {
+					protectedPaths[file.Path] = true
+				}
+			}
+		}
+	}
+	uploads, err = s.protectProjectUploads(ctx, acfs.Root{Path: proj.Path}, manifest.FileChanges, uploads, protectedPaths)
 	if err != nil {
 		return err
 	}
@@ -3749,6 +3822,25 @@ func (s *ProjectService) gitOpsOwnedWorkspacePaths(ctx context.Context, proj *Pr
 		return nil, nil
 	}
 	return workspace.OwnedPaths(syncRecord.SyncedFiles, syncRecord.ComposePath)
+}
+
+// MatchWorkloadContainers applies the same ownership rules used by the workload overview.
+func (s *ProjectService) MatchWorkloadContainers(ctx context.Context, projectID string, containers []container.Summary) ([]container.Summary, error) {
+	workload, err := s.GetProjectFromDatabaseByID(ctx, projectID)
+	if err == nil {
+		return listing.IndexComposeContainers(containers).ProjectContainers(projectRecord(*workload)), nil
+	}
+	name, discovered := strings.CutPrefix(projectID, "compose:")
+	if !errors.Is(err, common.ErrNotFound) || !discovered || name == "" {
+		return nil, err
+	}
+	var matched []container.Summary
+	for _, item := range containers {
+		if docker.ComposeProjectLabel(item.Labels) == name {
+			matched = append(matched, item)
+		}
+	}
+	return matched, nil
 }
 
 func (s *ProjectService) projectServices(ctx context.Context, projectID string) ([]types.ProjectRuntimeService, error) {

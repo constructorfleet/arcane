@@ -12,7 +12,7 @@ import (
 	libswarm "getarcane.dev/arcane/v3/pkg/swarm"
 )
 
-func TestPrepareProjectDeploymentInjectsProtectedFilesWithoutChangingSource(t *testing.T) {
+func TestPrepareProjectDeploymentStagesProtectedFilesWithoutChangingSource(t *testing.T) {
 	root := t.TempDir()
 	identity, err := age.GenerateX25519Identity()
 	require.NoError(t, err)
@@ -42,8 +42,10 @@ func TestPrepareProjectDeploymentInjectsProtectedFilesWithoutChangingSource(t *t
 	prepare := PrepareProjectDeployment(root)
 	model := newModel(false)
 	require.NoError(t, prepare(t.Context(), model))
-	require.Equal(t, "synthetic value", model.Secrets["secret"].Content)
-	require.Empty(t, model.Secrets["secret"].File)
+	require.Empty(t, model.Secrets["secret"].Content)
+	staged, err := os.ReadFile(model.Secrets["secret"].File)
+	require.NoError(t, err)
+	require.Equal(t, "synthetic value", string(staged))
 	require.Equal(t, configPath, model.Configs["config"].File)
 	require.Empty(t, model.Services["other"].Labels)
 	firstRevision := model.Services["app"].Labels["app.getarcane.compose.protected-revision"]
@@ -58,7 +60,10 @@ func TestPrepareProjectDeploymentInjectsProtectedFilesWithoutChangingSource(t *t
 	require.NoError(t, os.WriteFile(secretPath, rotated, 0o600))
 	next := newModel(false)
 	require.NoError(t, prepare(t.Context(), next))
-	require.Equal(t, "replacement", next.Secrets["secret"].Content)
+	replacement, err := os.ReadFile(next.Secrets["secret"].File)
+	require.NoError(t, err)
+	require.Equal(t, "replacement", string(replacement))
+	require.NotEqual(t, next.Secrets["secret"].File, model.Secrets["secret"].File)
 	require.NotEqual(t, firstRevision, next.Services["app"].Labels["app.getarcane.compose.protected-revision"])
-	require.ErrorContains(t, prepare(t.Context(), newModel(true)), "read-only container")
+	require.NoError(t, prepare(t.Context(), newModel(true)))
 }

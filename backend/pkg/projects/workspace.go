@@ -6,11 +6,14 @@ import (
 	"strings"
 )
 
+const ProjectRuntimeDirectory = ".hivemind-runtime"
+
 func ProtectedProjectFilePaths(composeFileName string) map[string]bool {
 	protected := map[string]bool{
-		EffectiveEnvFileName: true,
-		GitSourceEnvFileName: true,
-		OverrideEnvFileName:  true,
+		EffectiveEnvFileName:    true,
+		ProjectRuntimeDirectory: true,
+		GitSourceEnvFileName:    true,
+		OverrideEnvFileName:     true,
 	}
 	for _, candidate := range ComposeFileCandidates {
 		protected[candidate] = true

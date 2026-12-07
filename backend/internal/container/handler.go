@@ -61,6 +61,7 @@ type (
 		Status          string `query:"status" doc:"Filter by state (running, exited, paused, restarting, created, dead, stopped, unhealthy)"`
 		ImageID         string `query:"imageId" doc:"Filter by exact local image ID"`
 		VolumeName      string `query:"volumeName" doc:"Filter by exact named volume attachment"`
+		ProjectID       string `query:"projectId" maxLength:"256" doc:"Filter to containers owned by a Compose workload on this environment"`
 		Start           int    `query:"start" default:"0" doc:"Start index"`
 		Limit           int    `query:"limit" default:"20" doc:"Limit"`
 		IncludeInternal bool   `query:"includeInternal" default:"false" doc:"Include internal containers"`
@@ -162,6 +163,16 @@ func (h *ContainerHandler) ListContainers(ctx context.Context, input *ListContai
 		params.Filters["volumeName"] = input.VolumeName
 	}
 
+	if input.ProjectID != "" {
+		if _, aggregate := httpx.EnvironmentScopeFromContext(ctx); aggregate {
+			return nil, huma.Error400BadRequest("Compose workload containers require a single environment")
+		}
+		if permissions, _ := middleware.PermissionsFromContext(ctx); !permissions.Allows(authz.PermProjectsRead, input.EnvironmentID) {
+			return nil, huma.Error403Forbidden("permission denied: " + authz.PermProjectsRead)
+		}
+		params.Filters["projectId"] = input.ProjectID
+	}
+
 	if _, ok := httpx.EnvironmentScopeFromContext(ctx); ok {
 		body, err := h.containerService.AggregateContainers(ctx, params, input.GroupBy)
 		if err != nil {
@@ -176,7 +187,8 @@ func (h *ContainerHandler) ListContainers(ctx context.Context, input *ListContai
 
 	result, err := h.containerService.ListContainersPaginated(ctx, params, true, input.IncludeInternal, input.IncludeHidden, input.GroupBy)
 	if err != nil {
-		return nil, huma.Error500InternalServerError("Failed to list containers: " + err.Error())
+		apiErr := common.ToAPIError(err)
+		return nil, huma.NewError(apiErr.HTTPStatus(), "Failed to list containers: "+err.Error())
 	}
 
 	return &ListContainersOutput{

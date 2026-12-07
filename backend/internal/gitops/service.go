@@ -60,6 +60,7 @@ type (
 		projectService  *projectpkg.ProjectService
 		eventService    *event.EventService
 		settingsService *settings.SettingsService
+		swarmService    *swarm.SwarmService
 
 		jobs         *entityjobs.Registry
 		engine       *flow.Engine
@@ -222,6 +223,7 @@ func NewGitOpsSyncService(p GitOpsSyncServiceParams) *GitOpsSyncService {
 		projectService:  p.ProjectService,
 		eventService:    p.EventService,
 		settingsService: p.SettingsService,
+		swarmService:    p.SwarmService,
 		jobs: entityjobs.New(entityjobs.Config{
 			Lifecycle:      p.Ctx,
 			Scheduler:      p.Scheduler,
@@ -937,7 +939,7 @@ func (s *GitOpsSyncService) ImportComposeSource(ctx context.Context, environment
 	}, actor, req.Revision)
 }
 
-func (s *GitOpsSyncService) ImportStackSource(ctx context.Context, environmentID string, req types.GitStackSourceImportRequest) (*types.SwarmStackSource, error) {
+func (s *GitOpsSyncService) readImportedStack(ctx context.Context, environmentID string, req types.GitStackSourceImportRequest) (*types.SwarmStackSource, error) {
 	ctx, cancel := context.WithTimeout(ctx, defaultGitSyncTimeout)
 	defer cancel()
 	repository, err := s.repoService.GetRepositoryByID(ctx, req.RepositoryID)
@@ -948,12 +950,44 @@ func (s *GitOpsSyncService) ImportStackSource(ctx context.Context, environmentID
 		return nil, common.Classify(common.ErrBadRequest, errors.New("git repository is disabled"))
 	}
 	maxFiles, maxSize, maxBinary := s.getEnvironmentSyncLimits(ctx)
-	return s.sync.ImportStackSource(ctx, &projectpkg.GitOpsSync{
+	return s.sync.ReadStackSource(ctx, &projectpkg.GitOpsSync{
 		Repository: repository, EnvironmentID: environmentID,
 		ProjectName: strings.TrimSpace(req.StackName), Branch: strings.TrimSpace(req.Branch),
 		ComposePath: strings.TrimSpace(req.ComposePath), TargetType: "swarm_stack", SyncDirectory: true,
 		MaxSyncFiles: maxFiles, MaxSyncTotalSize: maxSize, MaxSyncBinarySize: maxBinary,
 	}, req.ServiceSource, req.Revision)
+}
+
+func (s *GitOpsSyncService) ReviewImportedStack(ctx context.Context, environmentID string, req types.GitStackSourceImportRequest) (*types.StackImportReview, error) {
+	source, err := s.readImportedStack(ctx, environmentID, req)
+	if err != nil {
+		return nil, err
+	}
+	result, err := s.swarmService.ReconcileStackImport(ctx, environmentID, strings.TrimSpace(req.StackName), types.StackImportReconciliation{
+		Candidate: *source, SOPSAgeIdentity: req.SOPSAgeIdentity,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &result.Review, nil
+}
+
+func (s *GitOpsSyncService) ImportStackSource(ctx context.Context, environmentID string, req types.GitStackSourceImportRequest) (*types.SwarmStackSource, error) {
+	source, err := s.readImportedStack(ctx, environmentID, req)
+	if err != nil {
+		return nil, err
+	}
+	name := strings.TrimSpace(req.StackName)
+	if req.ReviewRevision == "" {
+		return s.swarmService.CreateStackSource(ctx, environmentID, name, *source)
+	}
+	result, err := s.swarmService.ReconcileStackImport(ctx, environmentID, name, types.StackImportReconciliation{
+		Candidate: *source, ReviewRevision: req.ReviewRevision, SOPSAgeIdentity: req.SOPSAgeIdentity,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return result.Source, nil
 }
 
 func (s *GitOpsSyncService) PerformSync(ctx context.Context, req SyncRequest) (syncResult *types.GitOpsSyncResult, syncErr error) {

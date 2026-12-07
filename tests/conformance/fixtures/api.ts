@@ -45,6 +45,8 @@ const routeResources = [
 	['volumes', 'volumes'],
 	['projects', 'projects'],
 	['projects.templates', 'projects/templates'],
+	['projects.variables', 'projects/variables'],
+	['gitops.repositories', 'gitops/repositories'],
 	['swarm.nodes', 'swarm/nodes'],
 	['swarm.tasks', 'swarm/tasks'],
 	['swarm.services', 'swarm/services'],
@@ -60,8 +62,11 @@ const accessSurfaces: AccessSurface[] = routeResources.map(([id, path], index) =
 	label: path,
 	accessMode: 'permissions',
 	matchMode: 'any-of',
-	scopeMode: 'env-plus-global',
-	permissions: [path.replaceAll('/', '-') + ':list', path.replaceAll('/', '-') + ':read'],
+	scopeMode: id === 'gitops.repositories' ? 'global-only' : 'env-plus-global',
+	permissions:
+		id === 'gitops.repositories'
+			? ['git-repositories:list', 'git-repositories:read']
+			: [path.replaceAll('/', '-') + ':list', path.replaceAll('/', '-') + ':read'],
 	fallbackOrder: index
 }));
 

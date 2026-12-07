@@ -160,7 +160,7 @@
 	});
 
 	function formatBytes(value: number) {
-		return bytes.format(value, { unitSeparator: ' ' }) ?? '-';
+		return Number.isFinite(value) && value >= 0 ? (bytes.format(value, { unitSeparator: ' ' }) ?? '-') : '-';
 	}
 
 	async function handleDelete(file: WorkspaceFileEntry) {
@@ -365,6 +365,7 @@
 		contract="files"
 		{persistKey}
 		items={itemsPaginated}
+		pageItemCount={itemsPaginated.data.filter((file) => file.depth === 0).length}
 		bind:requestOptions={
 			() => remoteRequest ?? requestOptions,
 			(next) => {

@@ -2,6 +2,11 @@
 	import { resolve } from '$app/paths';
 
 	import ResourceErrorPage from '#lib/components/resource-error-page.svelte';
+	import { m } from '#lib/paraglide/messages.js';
 </script>
 
-<ResourceErrorPage fallbackTitle="Failed to load project" backLabel="Back to Projects" backHref={resolve('/(app)/projects')} />
+<ResourceErrorPage
+	fallbackTitle={m.common_load_failed({ resource: m.compose_workload() })}
+	backLabel={m.common_back_to({ resource: m.projects_title() })}
+	backHref={resolve('/(app)/projects')}
+/>

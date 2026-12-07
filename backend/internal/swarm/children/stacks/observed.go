@@ -19,9 +19,10 @@ import (
 )
 
 type observedComposeOptions struct {
-	StackName    string
-	ServiceID    string
-	AdoptConfigs bool
+	StackName      string
+	ServiceID      string
+	AdoptConfigs   bool
+	RecoverConfigs bool
 }
 
 func (s *Service) ObservedCompose(ctx context.Context, options observedComposeOptions) (*types.SwarmObservedCompose, error) {
@@ -59,13 +60,13 @@ func (s *Service) ObservedCompose(ctx context.Context, options observedComposeOp
 		return nil, errdefs.ErrNotFound
 	}
 	var ownedConfigs map[string]types.SwarmSyncFile
-	if options.AdoptConfigs && serviceID == "" {
-		ownedConfigs, err = s.observeOwnedConfigs(ctx, name, services)
+	if options.RecoverConfigs || (options.AdoptConfigs && serviceID == "") {
+		ownedConfigs, err = s.observeOwnedConfigs(ctx, name, services, options.RecoverConfigs)
 		if err != nil {
 			return nil, err
 		}
 	}
-	project := projectObservedServices(name, services, ownedConfigs)
+	project := projectObservedServices(name, services, ownedConfigs, options.RecoverConfigs)
 	if serviceID != "" {
 		project["x-hivemind"] = map[string]string{"adopted-service": serviceID}
 	}
@@ -76,7 +77,7 @@ func (s *Service) ObservedCompose(ctx context.Context, options observedComposeOp
 	return &types.SwarmObservedCompose{ComposeContent: string(content), OwnedConfigs: ownedConfigs}, nil
 }
 
-func projectObservedServices(namespace string, services []swarm.Service, ownedConfigs map[string]types.SwarmSyncFile) map[string]any {
+func projectObservedServices(namespace string, services []swarm.Service, ownedConfigs map[string]types.SwarmSyncFile, recoverConfigs bool) map[string]any {
 	observed := make(map[string]any, len(services))
 	secrets := map[string]any{}
 	configs := map[string]any{}
@@ -105,7 +106,7 @@ func projectObservedServices(namespace string, services []swarm.Service, ownedCo
 				entry["secrets"] = references
 			}
 		}
-		if references := observedConfigReferences(container.Configs, configs, ownedConfigs); len(references) > 0 {
+		if references := observedConfigReferences(container.Configs, configs, ownedConfigs, recoverConfigs); len(references) > 0 {
 			entry["configs"] = references
 		}
 		observed[strings.TrimPrefix(spec.Name, namespace+"_")] = entry
@@ -130,6 +131,7 @@ func observedConfigReferences(
 	references []*swarm.ConfigReference,
 	configs map[string]any,
 	ownedConfigs map[string]types.SwarmSyncFile,
+	recoverConfigs bool,
 ) []map[string]any {
 	result := make([]map[string]any, 0, len(references))
 	for _, config := range references {
@@ -137,7 +139,11 @@ func observedConfigReferences(
 			continue
 		}
 		if file, owned := ownedConfigs[config.ConfigName]; owned {
-			configs[config.ConfigName] = map[string]string{"name": config.ConfigName, "file": "../" + file.RelativePath}
+			definition := map[string]string{"file": "../" + file.RelativePath}
+			if !recoverConfigs {
+				definition["name"] = config.ConfigName
+			}
+			configs[config.ConfigName] = definition
 		} else {
 			configs[config.ConfigName] = map[string]bool{"external": true}
 		}
@@ -153,7 +159,7 @@ func observedConfigReferences(
 	return result
 }
 
-func (s *Service) observeOwnedConfigs(ctx context.Context, stackName string, services []swarm.Service) (map[string]types.SwarmSyncFile, error) {
+func (s *Service) observeOwnedConfigs(ctx context.Context, stackName string, services []swarm.Service, recoverConfigs bool) (map[string]types.SwarmSyncFile, error) {
 	candidates := make(map[string]string)
 	for _, service := range services {
 		container := service.Spec.TaskTemplate.ContainerSpec
@@ -170,14 +176,16 @@ func (s *Service) observeOwnedConfigs(ctx context.Context, stackName string, ser
 		return nil, nil
 	}
 
-	result, err := s.docker.Call(ctx, func(ctx context.Context, dockerClient *client.Client) (client.ServiceListResult, error) {
-		return dockerClient.ServiceList(ctx, client.ServiceListOptions{})
-	})
-	if err != nil {
-		return nil, fmt.Errorf("verify shared config consumers: %w", err)
-	}
-	for id := range sharedObservedConfigIDs(stackName, result.Items) {
-		delete(candidates, id)
+	if !recoverConfigs {
+		result, err := s.docker.Call(ctx, func(ctx context.Context, dockerClient *client.Client) (client.ServiceListResult, error) {
+			return dockerClient.ServiceList(ctx, client.ServiceListOptions{})
+		})
+		if err != nil {
+			return nil, fmt.Errorf("verify shared config consumers: %w", err)
+		}
+		for id := range sharedObservedConfigIDs(stackName, result.Items) {
+			delete(candidates, id)
+		}
 	}
 
 	files := make(map[string]types.SwarmSyncFile, len(candidates))
@@ -196,7 +204,7 @@ func (s *Service) observeOwnedConfigs(ctx context.Context, stackName string, ser
 			return nil, fmt.Errorf("read observed config %q: %w", name, inspectErr)
 		}
 		config := inspected.Config
-		if config.ID == id && config.Spec.Name == name && config.Spec.Labels[types.SwarmStackNamespaceLabel] == stackName &&
+		if config.ID == id && config.Spec.Name == name && (recoverConfigs || config.Spec.Labels[types.SwarmStackNamespaceLabel] == stackName) &&
 			config.Spec.Templating == nil {
 			files[name] = types.SwarmSyncFile{RelativePath: path.Join("files", name), Content: append([]byte{}, config.Spec.Data...)}
 		}

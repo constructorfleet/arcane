@@ -1959,6 +1959,15 @@ func (s *ContainerService) ListContainersPaginated(
 	if err != nil {
 		return ContainerListResult{}, err
 	}
+	if projectID := params.Filters["projectId"]; projectID != "" {
+		dockerContainers, err = s.projectService.MatchWorkloadContainers(ctx, projectID, dockerContainers)
+		if err != nil {
+			return ContainerListResult{}, err
+		}
+		params.Filters = maps.Clone(params.Filters)
+		delete(params.Filters, "projectId")
+	}
+
 	if !includeAll {
 		running := make([]container.Summary, 0, len(dockerContainers))
 		for _, dc := range dockerContainers {

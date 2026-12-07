@@ -214,6 +214,29 @@ func (s *SwarmService) CreateStackSource(ctx context.Context, environmentID, nam
 	return &response.Data, nil
 }
 
+func (s *SwarmService) ReconcileStackImport(ctx context.Context, environmentID, name string, request types.StackImportReconciliation) (*types.StackImportResult, error) {
+	if err := stacks.CheckStackImportPermission(ctx, environmentID, request); err != nil {
+		return nil, err
+	}
+	if environmentID == "" || environmentID == environment.LocalEnvironmentID {
+		return s.stacks.ReconcileStackImport(ctx, environmentID, name, request)
+	}
+	target, err := s.environmentService.GetEnvironmentByID(ctx, environmentID)
+	if err != nil {
+		return nil, err
+	}
+	body, err := json.Marshal(request)
+	if err != nil {
+		return nil, err
+	}
+	endpoint := "/api/agents/0/swarm/stacks/" + url.PathEscape(name) + "/source/reconcile"
+	var response types.ApiResponse[types.StackImportResult]
+	if proxyErr := s.environmentService.ProxyJSONRequestForEnvironment(ctx, *target, http.MethodPost, endpoint, body, &response); proxyErr != nil {
+		return nil, proxyErr
+	}
+	return &response.Data, nil
+}
+
 func (s *SwarmService) RemoveStack(ctx context.Context, environmentID, stackName string) error {
 	return s.stacks.RemoveStack(ctx, environmentID, stackName)
 }

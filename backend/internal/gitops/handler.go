@@ -106,6 +106,12 @@ type (
 		Commit        string `path:"commit" doc:"Commit hash"`
 	}
 
+	RestoreBackupCopyInput struct {
+		EnvironmentID string `path:"id" doc:"Environment ID"`
+		SyncID        string `path:"syncId" doc:"Backup ID"`
+		Body          types.GitOpsBackupRestoreRequest
+	}
+
 	ResolveBackupConflictInput struct {
 		EnvironmentID string `path:"id" doc:"Environment ID"`
 		SyncID        string `path:"syncId" doc:"Sync ID"`
@@ -291,6 +297,24 @@ func (h *GitOpsSyncHandler) ImportComposeSource(ctx context.Context, input *Impo
 	}, nil
 }
 
+func (h *GitOpsSyncHandler) ReviewImportedStack(ctx context.Context, input *ImportGitStackSourceInput) (*handlerutil.Out[types.StackImportReview], error) {
+	permissions, _ := middleware.PermissionsFromContext(ctx)
+	if !permissions.Allows(authz.PermGitReposRead, "") {
+		return nil, huma.Error403Forbidden("permission denied: " + authz.PermGitReposRead)
+	}
+	if input.Body.ServiceSource && !permissions.Allows(authz.PermSwarmServicesCreate, input.EnvironmentID) {
+		return nil, huma.Error403Forbidden("permission denied: " + authz.PermSwarmServicesCreate)
+	}
+	review, err := h.syncService.ReviewImportedStack(ctx, input.EnvironmentID, input.Body)
+	if err != nil {
+		apiErr := common.ToAPIError(err)
+		return nil, huma.NewError(apiErr.HTTPStatus(), "Failed to review stack source: "+err.Error())
+	}
+	return &handlerutil.Out[types.StackImportReview]{
+		Body: types.ApiResponse[types.StackImportReview]{Success: true, Data: *review},
+	}, nil
+}
+
 func (h *GitOpsSyncHandler) ImportStackSource(ctx context.Context, input *ImportGitStackSourceInput) (*handlerutil.Out[types.SwarmStackSource], error) {
 	permissions, _ := middleware.PermissionsFromContext(ctx)
 	if !permissions.Allows(authz.PermGitReposRead, "") {
@@ -424,6 +448,42 @@ func (h *GitOpsSyncHandler) BackupRevision(ctx context.Context, input *BackupRev
 			Data:    *revision,
 		},
 	}, nil
+}
+
+func (h *GitOpsSyncHandler) RestoreBackupCopy(ctx context.Context, input *RestoreBackupCopyInput) (*handlerutil.Out[types.GitOpsBackupRestoreResponse], error) {
+	record, err := h.syncService.getBackupSync(ctx, input.EnvironmentID, input.SyncID)
+	if err != nil {
+		return nil, huma.NewError(common.ToAPIError(err).HTTPStatus(), "Failed to retrieve Resource backup")
+	}
+	if permissionErr := requireConditionPermissions(ctx, input.EnvironmentID, authz.GitOpsSyncModeConditions, "mode", record.Mode); permissionErr != nil {
+		return nil, permissionErr
+	}
+	permissions, _ := middleware.PermissionsFromContext(ctx)
+	required := []string{authz.PermProjectsCreate}
+	if backup.IsSwarmTarget(record.TargetType) {
+		required = []string{authz.PermSwarmStacksCreate}
+		if record.TargetType == backup.SwarmServiceTarget {
+			required = append(required, authz.PermSwarmServicesCreate)
+		}
+	}
+	for _, permission := range required {
+		if !permissions.Allows(permission, input.EnvironmentID) {
+			return nil, huma.Error403Forbidden("permission denied: " + permission)
+		}
+	}
+
+	restoreCtx, cancel := context.WithTimeout(ctx, defaultGitSyncTimeout)
+	defer cancel()
+	restored, err := h.syncService.backup.RestoreCopy(restoreCtx, record, input.Body, handlerutil.CurrentActor(ctx))
+	if err != nil {
+		if errdefs.IsAlreadyExists(err) {
+			return nil, huma.Error409Conflict("A saved workload already uses that name")
+		}
+		return nil, huma.NewError(common.ToAPIError(err).HTTPStatus(), "Failed to restore backup copy: "+err.Error())
+	}
+	return &handlerutil.Out[types.GitOpsBackupRestoreResponse]{Body: types.ApiResponse[types.GitOpsBackupRestoreResponse]{
+		Success: true, Data: *restored,
+	}}, nil
 }
 
 func (h *GitOpsSyncHandler) ResolveBackupConflict(ctx context.Context, input *ResolveBackupConflictInput) (*handlerutil.Out[types.GitOpsSyncResult], error) {

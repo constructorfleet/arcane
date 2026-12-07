@@ -66,6 +66,7 @@
 		withoutSearch = $bindable(),
 		withoutFilters = false,
 		withoutPagination = false,
+		pageItemCount,
 		restoreAllPageSize = true,
 		selectionDisabled = false,
 		selectAll = true,
@@ -108,6 +109,7 @@
 		withoutSearch?: boolean;
 		withoutFilters?: boolean;
 		withoutPagination?: boolean;
+		pageItemCount?: number;
 		restoreAllPageSize?: boolean;
 		selectionDisabled?: boolean;
 		selectAll?: boolean;
@@ -784,7 +786,7 @@
 
 {#snippet PaginationSnippet()}
 	<ArcaneTablePagination
-		shown={items.data.length}
+		shown={pageItemCount ?? items.data.length}
 		{currentPage}
 		{totalPages}
 		{totalItems}

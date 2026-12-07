@@ -1,0 +1,424 @@
+package stacks
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"maps"
+	"path"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+
+	"github.com/containerd/errdefs"
+	"github.com/moby/moby/client"
+	"go.yaml.in/yaml/v4"
+
+	"getarcane.dev/arcane/v3/internal/common"
+	"getarcane.dev/arcane/v3/internal/middleware"
+	"getarcane.dev/arcane/v3/pkg/authz"
+	libswarm "getarcane.dev/arcane/v3/pkg/swarm"
+	"getarcane.dev/types/v3"
+)
+
+type (
+	importCompose struct {
+		Services map[string]map[string]any
+		Configs  map[string]map[string]any
+		Secrets  map[string]map[string]any
+		Networks map[string]any
+		Volumes  map[string]any
+	}
+
+	stackImportInputs struct {
+		configs map[string]map[string]any
+		secrets map[string]map[string]any
+	}
+)
+
+func CheckStackImportPermission(ctx context.Context, environmentID string, request types.StackImportReconciliation) error {
+	permissions, _ := middleware.PermissionsFromContext(ctx)
+	required := []string{authz.PermSwarmStacksRead, authz.PermSwarmServicesRead}
+	if request.Candidate.ServiceSource {
+		required = append(required, authz.PermSwarmServicesCreate)
+	}
+	for _, permission := range required {
+		if !permissions.Allows(permission, environmentID) {
+			return common.Classify(common.ErrForbidden, fmt.Errorf("permission denied: %s", permission))
+		}
+	}
+	return nil
+}
+
+func (s *Service) ReconcileStackImport(ctx context.Context, environmentID, name string, request types.StackImportReconciliation) (*types.StackImportResult, error) {
+	if err := libswarm.ValidateStackName(name); err != nil {
+		return nil, common.Classify(common.ErrBadRequest, err)
+	}
+	ctx, unlock := s.lockSource(IndependentServiceSource(ctx, request.Candidate.ServiceSource))
+	defer unlock()
+	store, err := s.sourceStore(ctx, environmentID)
+	if err != nil {
+		return nil, err
+	}
+	if refreshErr := store.refresh(ctx); refreshErr != nil {
+		return nil, refreshErr
+	}
+	saved, err := s.GetStackSource(ctx, environmentID, name)
+	if err != nil && !errdefs.IsNotFound(err) {
+		return nil, err
+	}
+	options := observedComposeOptions{StackName: name}
+	permissions, _ := middleware.PermissionsFromContext(ctx)
+	options.RecoverConfigs = permissions.Allows(authz.PermSwarmConfigsRead, environmentID)
+	if request.Candidate.ServiceSource {
+		if managerErr := s.ensureManager(ctx); managerErr != nil {
+			return nil, managerErr
+		}
+		services, listErr := s.docker.Call(ctx, func(ctx context.Context, dockerClient *client.Client) (client.ServiceListResult, error) {
+			return dockerClient.ServiceList(ctx, client.ServiceListOptions{Filters: make(client.Filters).Add("name", name)})
+		})
+		if listErr != nil {
+			return nil, listErr
+		}
+		for _, service := range services.Items {
+			if service.Spec.Name == name && service.Spec.Labels[types.SwarmStackNamespaceLabel] == "" {
+				options.ServiceID = service.ID
+				break
+			}
+		}
+	}
+	var observed *types.SwarmObservedCompose
+	if !request.Candidate.ServiceSource || options.ServiceID != "" {
+		observed, err = s.ObservedCompose(ctx, options)
+		if err != nil && !errdefs.IsNotFound(err) {
+			return nil, err
+		}
+	}
+	candidate := request.Candidate
+	if candidate.ServiceSource && options.ServiceID != "" {
+		candidate.ComposeContent, err = bindImportedService(candidate.ComposeContent, options.ServiceID)
+		if err != nil {
+			return nil, common.Classify(common.ErrBadRequest, err)
+		}
+	}
+	var identity *libswarm.SourceAgeIdentity
+	if request.SOPSAgeIdentity != "" {
+		if !permissions.Allows(authz.PermSwarmSecretsUpdate, environmentID) {
+			return nil, common.Classify(common.ErrForbidden, errors.New("permission denied to resolve secret files"))
+		}
+		identity, err = libswarm.ParseSourceAgeIdentity(request.SOPSAgeIdentity)
+		if err != nil {
+			return nil, common.Classify(common.ErrBadRequest, err)
+		}
+	}
+	candidate, review, err := reviewStackImport(candidate, saved, observed, identity)
+	if err != nil {
+		return nil, common.Classify(common.ErrBadRequest, err)
+	}
+	result := &types.StackImportResult{Review: review}
+	if request.ReviewRevision == "" {
+		return result, nil
+	}
+	if request.ReviewRevision != review.Revision {
+		return nil, common.Classify(common.ErrConflict, errors.New("the repository, observed state, or saved bundle changed; review the import again"))
+	}
+	if saved == nil {
+		result.Source, err = s.CreateStackSource(ctx, environmentID, name, candidate)
+		return result, err
+	}
+	if !permissions.Allows(authz.PermSwarmStacksUpdate, environmentID) ||
+		(candidate.ServiceSource && !permissions.Allows(authz.PermSwarmServicesUpdate, environmentID)) {
+		return nil, common.Classify(common.ErrForbidden, errors.New("permission denied to update the saved bundle"))
+	}
+	if !candidate.ServiceSource {
+		policy, policyErr := s.ContinuousDeployment(ctx, environmentID, name)
+		if policyErr != nil {
+			return nil, policyErr
+		}
+		if policy.Enabled && !s.settingsService.GetBoolSetting(ctx, "manualStackRelease") {
+			return nil, common.Classify(common.ErrConflict, errors.New("disable continuous deployment before replacing the saved bundle"))
+		}
+	}
+	result.Source, err = s.UpdateStackSource(ctx, environmentID, name, StackSourceUpdate{
+		Source:    candidate,
+		Submitted: map[string]bool{"composeContent": true, "overrideContent": true, "envContent": true, "files": true},
+	})
+	return result, err
+}
+
+func bindImportedService(content, id string) (string, error) {
+	var document yaml.Node
+	if err := yaml.Unmarshal([]byte(content), &document); err != nil {
+		return "", err
+	}
+	if len(document.Content) != 1 || document.Content[0].Kind != yaml.MappingNode {
+		return "", errors.New("the imported service needs a Compose mapping")
+	}
+	root := document.Content[0]
+	var metadata *yaml.Node
+	for index := 0; index < len(root.Content); index += 2 {
+		if root.Content[index].Value == "x-hivemind" {
+			metadata = root.Content[index+1]
+			break
+		}
+	}
+	if metadata == nil {
+		metadata = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+		root.Content = append(root.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "x-hivemind"}, metadata)
+	}
+	if metadata.Kind != yaml.MappingNode {
+		return "", errors.New("x-hivemind must be a mapping")
+	}
+	for index := 0; index < len(metadata.Content); index += 2 {
+		if metadata.Content[index].Value == "adopted-service" {
+			return "", errors.New("remove imported adopted-service metadata before onboarding")
+		}
+	}
+	metadata.Content = append(metadata.Content,
+		&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "adopted-service"},
+		&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: id},
+	)
+	data, err := yaml.Marshal(&document)
+	return string(data), err
+}
+
+func parseStackImport(source types.SwarmStackSource) (importCompose, error) {
+	var compose importCompose
+	for _, content := range []string{source.ComposeContent, source.OverrideContent} {
+		if strings.TrimSpace(content) == "" {
+			continue
+		}
+		var overlay importCompose
+		if err := yaml.Unmarshal([]byte(content), &overlay); err != nil {
+			return compose, err
+		}
+		compose.Services = mergeStackImportFields(compose.Services, overlay.Services)
+		compose.Configs = mergeStackImportFields(compose.Configs, overlay.Configs)
+		compose.Secrets = mergeStackImportFields(compose.Secrets, overlay.Secrets)
+		compose.Networks = mergeStackImportFields(compose.Networks, overlay.Networks)
+		compose.Volumes = mergeStackImportFields(compose.Volumes, overlay.Volumes)
+	}
+	return compose, nil
+}
+
+func mergeStackImportFields[V any](base, extra map[string]V) map[string]V {
+	if base == nil {
+		return extra
+	}
+	for key, value := range extra {
+		before, oldMap := any(base[key]).(map[string]any)
+		after, newMap := any(value).(map[string]any)
+		if oldMap && newMap {
+			maps.Copy(before, after)
+		} else {
+			base[key] = value
+		}
+	}
+	return base
+}
+
+func stackImportFile(composePath string, definition map[string]any) string {
+	file, ok := definition["file"].(string)
+	if !ok || file == "" || strings.ContainsAny(file, "\\$") || path.IsAbs(file) {
+		return ""
+	}
+	filename := path.Join(path.Dir(composePath), file)
+	if !filepath.IsLocal(filename) || filename == "." {
+		return ""
+	}
+	return filename
+}
+
+func reviewStackImport(
+	candidate types.SwarmStackSource, saved *types.SwarmStackSource, observed *types.SwarmObservedCompose, identity *libswarm.SourceAgeIdentity,
+) (types.SwarmStackSource, types.StackImportReview, error) {
+	review := types.StackImportReview{Match: "new", Observed: observed != nil, Differences: []string{}, Outstanding: []string{}}
+	composeDir := path.Dir(candidate.ComposePath)
+	candidate.OverrideContent = reservedFileContent(candidate.OverrideContent, path.Join(composeDir, swarmStackOverrideFilename), candidate.Files)
+	candidate.EnvContent = reservedFileContent(candidate.EnvContent, path.Join(composeDir, swarmStackEnvFilename), candidate.Files)
+	incoming, err := parseStackImport(candidate)
+	if err != nil {
+		return candidate, review, err
+	}
+	if len(incoming.Services) == 0 {
+		return candidate, review, errors.New("the imported Compose has no services")
+	}
+
+	var previous importCompose
+	var baseline importCompose
+	var fromSaved map[string]types.SwarmSyncFile
+	if saved != nil {
+		review.Match = "saved"
+		previous, err = parseStackImport(*saved)
+		if err != nil {
+			return candidate, review, err
+		}
+		baseline = previous
+		fromSaved = stackImportFiles(saved.Files)
+	}
+	var fromObserved map[string]types.SwarmSyncFile
+	if observed != nil {
+		if saved == nil {
+			review.Match = "observed"
+		}
+		baseline, err = parseStackImport(types.SwarmStackSource{ComposeContent: observed.ComposeContent})
+		if err != nil {
+			return candidate, review, err
+		}
+		fromObserved = observed.OwnedConfigs
+	}
+	if review.Match != "new" {
+		review.Differences = stackImportDifferences(baseline, incoming)
+	}
+	if saved != nil && observed != nil {
+		for _, difference := range stackImportDifferences(previous, incoming) {
+			review.Differences = append(review.Differences, "Saved bundle · "+difference)
+		}
+	}
+	original := candidate
+	recovered, outstanding, unlocked, err := recoverStackImportFiles(
+		candidate, stackImportInputs{configs: incoming.Configs, secrets: incoming.Secrets},
+		saved, previous, fromSaved, fromObserved, identity,
+	)
+	if err != nil {
+		return candidate, review, err
+	}
+	candidate = recovered
+	review.Outstanding = outstanding
+	encoded, err := json.Marshal(struct {
+		Saved     *types.SwarmStackSource
+		Observed  *types.SwarmObservedCompose
+		Unlocked  []string
+		Candidate types.SwarmStackSource
+	}{saved, observed, unlocked, original}, json.Deterministic(true))
+	if err != nil {
+		return candidate, review, err
+	}
+	digest := sha256.Sum256(encoded)
+	review.Revision = hex.EncodeToString(digest[:])
+	return candidate, review, nil
+}
+
+func recoverStackImportFiles(
+	candidate types.SwarmStackSource,
+	inputs stackImportInputs,
+	saved *types.SwarmStackSource,
+	previous importCompose,
+	fromSaved, fromObserved map[string]types.SwarmSyncFile,
+	identity *libswarm.SourceAgeIdentity,
+) (types.SwarmStackSource, []string, []string, error) {
+	outstanding := []string{}
+	var unlocked []string
+	candidate.Files = slices.Clone(candidate.Files)
+	available := stackImportFiles(candidate.Files)
+	for _, section := range []struct {
+		incoming map[string]map[string]any
+		prior    map[string]map[string]any
+		isSecret bool
+	}{
+		{incoming: inputs.configs, prior: previous.Configs},
+		{incoming: inputs.secrets, prior: previous.Secrets, isSecret: true},
+	} {
+		for _, key := range slices.Sorted(maps.Keys(section.incoming)) {
+			definition := section.incoming[key]
+			filename := stackImportFile(candidate.ComposePath, definition)
+			if filename == "" {
+				if _, fileBacked := definition["file"]; fileBacked {
+					return candidate, nil, nil, fmt.Errorf("%s backing file must use a literal bundle-relative path", key)
+				}
+				continue
+			}
+			if section.isSecret && !strings.HasPrefix(filename, "secrets/") {
+				return candidate, nil, nil, fmt.Errorf("secret %s must be stored under secrets/", key)
+			}
+			file, exists := available[filename]
+			if !exists && saved != nil {
+				priorPath := stackImportFile(saved.ComposePath, section.prior[key])
+				file, exists = fromSaved[priorPath]
+			}
+			if !exists && !section.isSecret {
+				name, _ := definition["name"].(string)
+				if name == "" {
+					name = key
+				}
+				file, exists = fromObserved[name]
+			}
+			if !exists {
+				outstanding = append(outstanding, filename)
+				continue
+			}
+			if _, present := available[filename]; !present {
+				file.RelativePath = filename
+				candidate.Files = append(candidate.Files, file)
+				available[filename] = file
+			}
+			if section.isSecret && stackSecretNeedsKey(filename, file.Content) {
+				if identity != nil {
+					plaintext, decryptErr := identity.Decrypt(file.Content, filename)
+					if decryptErr == nil {
+						index := slices.IndexFunc(candidate.Files, func(file types.SwarmSyncFile) bool {
+							return file.RelativePath == filename
+						})
+						candidate.Files[index].Content = plaintext
+						unlocked = append(unlocked, filename)
+						available[filename] = candidate.Files[index]
+						continue
+					}
+				}
+				outstanding = append(outstanding, filename)
+			}
+		}
+	}
+	slices.Sort(outstanding)
+	outstanding = slices.Compact(outstanding)
+	slices.SortFunc(candidate.Files, func(a, b types.SwarmSyncFile) int { return strings.Compare(a.RelativePath, b.RelativePath) })
+	return candidate, outstanding, unlocked, nil
+}
+
+func stackImportFiles(files []types.SwarmSyncFile) map[string]types.SwarmSyncFile {
+	out := make(map[string]types.SwarmSyncFile, len(files))
+	for _, file := range files {
+		out[file.RelativePath] = file
+	}
+	return out
+}
+
+func stackImportDifferences(baseline, incoming importCompose) []string {
+	differences := []string{}
+	for _, name := range slices.Sorted(maps.Keys(baseline.Services)) {
+		if _, exists := incoming.Services[name]; !exists {
+			differences = append(differences, name+": service removed")
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(incoming.Services)) {
+		next := incoming.Services[name]
+		current, exists := baseline.Services[name]
+		if !exists {
+			differences = append(differences, name+": service added")
+			continue
+		}
+		for _, field := range []string{"image", "deploy", "configs", "secrets", "volumes", "networks", "ports", "environment", "command", "entrypoint"} {
+			if !reflect.DeepEqual(next[field], current[field]) {
+				differences = append(differences, name+": "+field)
+			}
+		}
+	}
+	for _, group := range []struct {
+		before, after any
+		name          string
+	}{
+		{before: baseline.Configs, after: incoming.Configs, name: "Config definitions"},
+		{before: baseline.Secrets, after: incoming.Secrets, name: "Secret definitions"},
+		{before: baseline.Networks, after: incoming.Networks, name: "Networks"},
+		{before: baseline.Volumes, after: incoming.Volumes, name: "Volumes"},
+	} {
+		if !reflect.DeepEqual(group.before, group.after) {
+			differences = append(differences, group.name)
+		}
+	}
+	return differences
+}

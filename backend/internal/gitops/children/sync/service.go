@@ -174,8 +174,8 @@ func verifyDiscoveryRevision(repoPath, revision string) error {
 	return nil
 }
 
-// ImportStackSource saves a bundle from one Git checkout without registering a sync or applying Docker changes.
-func (s *Service) ImportStackSource(ctx context.Context, sync *projectpkg.GitOpsSync, serviceSource bool, revision string) (*types.SwarmStackSource, error) {
+// ReadStackSource reads a pinned Git bundle without writing a managed source or modifying Docker.
+func (s *Service) ReadStackSource(ctx context.Context, sync *projectpkg.GitOpsSync, serviceSource bool, revision string) (*types.SwarmStackSource, error) {
 	composePath := swarmCDComposePath(sync)
 	if !filepath.IsLocal(sync.ComposePath) || filepath.ToSlash(filepath.Clean(sync.ComposePath)) != sync.ComposePath ||
 		(!strings.HasSuffix(sync.ComposePath, ".yml") && !strings.HasSuffix(sync.ComposePath, ".yaml")) {
@@ -201,7 +201,7 @@ func (s *Service) ImportStackSource(ctx context.Context, sync *projectpkg.GitOps
 			return nil, common.Classify(common.ErrBadRequest, fmt.Errorf("read stack bundle: %w", readErr))
 		}
 		source.ServiceSource = serviceSource
-		return s.swarmService.CreateStackSource(ctx, sync.EnvironmentID, sync.ProjectName, source)
+		return &source, nil
 	}
 	files, err := s.walkAndParseSyncDirectory(ctx, sync, repoPath)
 	if err != nil {
@@ -215,7 +215,7 @@ func (s *Service) ImportStackSource(ctx context.Context, sync *projectpkg.GitOps
 		}
 		source.Files = append(source.Files, types.SwarmSyncFile{RelativePath: file.RelativePath, Content: file.Content})
 	}
-	return s.swarmService.CreateStackSource(ctx, sync.EnvironmentID, sync.ProjectName, source)
+	return &source, nil
 }
 
 func (s *Service) Pull(ctx, stageCtx context.Context, req PullRequest) (*types.GitOpsSyncResult, error) {

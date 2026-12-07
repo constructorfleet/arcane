@@ -82,7 +82,7 @@ func (imp *flatStackImport) read(ctx context.Context, name string) ([]byte, erro
 	return data, nil
 }
 
-func (imp *flatStackImport) relocate(ctx context.Context, field *yaml.Node, folder string) error {
+func (imp *flatStackImport) relocate(ctx context.Context, field *yaml.Node, folder string, allowMissing bool) error {
 	if field.Kind != yaml.ScalarNode || field.Value == "" || strings.ContainsAny(field.Value, "\\$") || path.IsAbs(field.Value) {
 		return errors.New("backing files must use literal paths relative to the Compose file")
 	}
@@ -93,10 +93,12 @@ func (imp *flatStackImport) relocate(ctx context.Context, field *yaml.Node, fold
 	destination := path.Join(folder, resolved)
 	if !imp.copied[destination] {
 		data, err := imp.read(ctx, resolved)
-		if err != nil {
+		switch {
+		case err == nil:
+			imp.source.Files = append(imp.source.Files, types.SwarmSyncFile{RelativePath: destination, Content: data})
+		case !allowMissing || !errors.Is(err, fs.ErrNotExist):
 			return fmt.Errorf("read backing file %q: %w", resolved, err)
 		}
-		imp.source.Files = append(imp.source.Files, types.SwarmSyncFile{RelativePath: destination, Content: data})
 		imp.copied[destination] = true
 	}
 	field.Value = "../" + destination
@@ -126,7 +128,7 @@ func (imp *flatStackImport) rewrite(ctx context.Context, data []byte) (string, e
 		}
 		for i := 1; i < len(group.Content); i += 2 {
 			if file := stackImportField(group.Content[i], "file"); file != nil {
-				if err := imp.relocate(ctx, file, section.folder); err != nil {
+				if err := imp.relocate(ctx, file, section.folder, true); err != nil {
 					return "", err
 				}
 			}
@@ -162,7 +164,7 @@ func (imp *flatStackImport) rewriteEnvFiles(ctx context.Context, env *yaml.Node)
 			return errors.New("env_file needs a path")
 		}
 		optional := required != nil && required.Tag == "!!bool" && required.Value == "false"
-		if err := imp.relocate(ctx, file, "files"); err != nil {
+		if err := imp.relocate(ctx, file, "files", false); err != nil {
 			if optional && errors.Is(err, fs.ErrNotExist) {
 				// No backing file exists. Omitting the absent entry keeps
 				// the bundle readable by the native Docker stack CLI.

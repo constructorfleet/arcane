@@ -47,9 +47,10 @@ type (
 
 	GetObservedStackInput struct {
 		GetSwarmStackInput
-		ServiceID     string `query:"serviceId" doc:"ID of a standalone Swarm service to onboard"`
-		AdoptConfigs  bool   `query:"adoptConfigs" doc:"Include stack-owned config files for onboarding"`
-		ServiceSource bool   `query:"serviceSource" doc:"Target an independent Swarm service source"`
+		ServiceID      string `query:"serviceId" doc:"ID of a standalone Swarm service to onboard"`
+		RecoverConfigs bool   `query:"recoverConfigs" doc:"Recover readable configs as files when onboarding"`
+		AdoptConfigs   bool   `query:"adoptConfigs" doc:"Include stack-owned config files for onboarding"`
+		ServiceSource  bool   `query:"serviceSource" doc:"Target an independent Swarm service source"`
 	}
 
 	GetSwarmStackSourceInput struct {
@@ -66,6 +67,11 @@ type (
 	SwarmStackSourceSecretOutput struct {
 		CacheControl string `header:"Cache-Control"`
 		Body         types.ApiResponse[types.SwarmSyncFile]
+	}
+
+	ReconcileStackImportInput struct {
+		GetSwarmStackInput
+		Body types.StackImportReconciliation
 	}
 
 	CreateSwarmStackSourceInput struct {
@@ -185,11 +191,11 @@ func (h *Handler) GetObservedCompose(ctx context.Context, input *GetObservedStac
 	if !permissions.Allows(authz.PermSwarmServicesRead, input.EnvironmentID) {
 		return nil, huma.Error403Forbidden("permission denied: " + authz.PermSwarmServicesRead)
 	}
-	if input.AdoptConfigs && !permissions.Allows(authz.PermSwarmConfigsRead, input.EnvironmentID) {
+	if (input.AdoptConfigs || input.RecoverConfigs) && !permissions.Allows(authz.PermSwarmConfigsRead, input.EnvironmentID) {
 		return nil, huma.Error403Forbidden("permission denied: " + authz.PermSwarmConfigsRead)
 	}
 	observed, err := h.service.ObservedCompose(ctx, observedComposeOptions{
-		StackName: input.Name, ServiceID: input.ServiceID, AdoptConfigs: input.AdoptConfigs,
+		StackName: input.Name, ServiceID: input.ServiceID, AdoptConfigs: input.AdoptConfigs, RecoverConfigs: input.RecoverConfigs,
 	})
 	if err != nil {
 		if errdefs.IsNotFound(err) {
@@ -245,6 +251,19 @@ func (h *Handler) GetStackSourceSecret(ctx context.Context, input *GetSwarmStack
 	return &SwarmStackSourceSecretOutput{
 		CacheControl: "no-store",
 		Body:         types.ApiResponse[types.SwarmSyncFile]{Success: true, Data: *file},
+	}, nil
+}
+
+func (h *Handler) ReconcileStackImport(ctx context.Context, input *ReconcileStackImportInput) (*handlerutil.Out[types.StackImportResult], error) {
+	if err := CheckStackImportPermission(ctx, input.EnvironmentID, input.Body); err != nil {
+		return nil, h.mapError(err, "Failed to reconcile stack source")
+	}
+	result, err := h.service.ReconcileStackImport(ctx, input.EnvironmentID, input.Name, input.Body)
+	if err != nil {
+		return nil, h.mapError(err, "Failed to reconcile stack source")
+	}
+	return &handlerutil.Out[types.StackImportResult]{
+		Body: types.ApiResponse[types.StackImportResult]{Success: true, Data: *result},
 	}, nil
 }
 

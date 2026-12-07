@@ -245,11 +245,62 @@ test('actual Tasks route keeps node plain, verifies visible containers and route
 	expect(api.mutations).toEqual([]);
 });
 
-test('actual Project opens Overview with metadata below its clean title and Services remains explicitly scoped', async ({
+test('Deploy and Configuration group their respective links on desktop and mobile', async ({
+	page,
+	isMobile
+}) => {
+	const api = await installResourcePageAPI(page, { responses: responses() });
+	await page.goto('/projects');
+	await expect(page.getByRole('heading', { name: 'Projects', exact: true })).toBeVisible();
+	if (isMobile) await page.getByRole('button', { name: 'Mobile navigation', exact: true }).click();
+
+	const groups = isMobile
+		? page.getByRole('dialog').locator('section')
+		: page.locator('[data-sidebar="group"]');
+	const deploy = groups.filter({ has: page.getByText('Deploy', { exact: true }) });
+	const configuration = groups.filter({ has: page.getByText('Configuration', { exact: true }) });
+	const swarm = groups.filter({ has: page.getByText('Swarm', { exact: true }) });
+	for (const [name, path] of [
+		['Projects', '/projects'],
+		['Templates', '/projects/templates'],
+		['Variables', '/projects/variables']
+	]) {
+		const link = deploy.getByRole('link', { name, exact: true });
+		await expect(link).toBeVisible();
+		await expect(link).toHaveAttribute('href', path);
+		await expect(configuration.getByRole('link', { name, exact: true })).toHaveCount(0);
+	}
+	const repositories = configuration.getByRole('link', { name: 'Git Repositories', exact: true });
+	await expect(repositories).toBeVisible();
+	await expect(repositories).toHaveAttribute('href', '/gitops/repositories');
+	await expect(deploy.getByRole('link', { name: 'Git Repositories', exact: true })).toHaveCount(0);
+	if (await swarm.count()) {
+		for (const name of ['Stacks', 'Services']) {
+			await expect(swarm.getByRole('link', { name, exact: true })).toBeVisible();
+		}
+	}
+	expect(api.mutations).toEqual([]);
+});
+
+test('Compose Workload details show its shared Containers table, Compose and separate Logs', async ({
 	page,
 	isMobile
 }, testInfo) => {
 	const api = await installResourcePageAPI(page, { responses: responses() });
+	await page.route('**/api/agents/manager-a/containers?**', async (route) => {
+		const scoped =
+			new URL(route.request().url()).searchParams.get('projectId') === 'project-contract';
+		const owned = {
+			...containerSummary,
+			id: 'compose-container',
+			names: ['contract-web-1'],
+			labels: {
+				'com.docker.compose.project': 'contract-runtime-name',
+				'com.docker.compose.service': 'web'
+			}
+		};
+		await route.fulfill({ json: resourcePage(scoped ? [owned] : [owned, containerSummary]) });
+	});
 	await page.goto('/projects/project-contract?env=manager-a');
 	await expect(page.getByRole('tab', { name: 'Overview', exact: true })).toHaveAttribute(
 		'aria-selected',
@@ -258,13 +309,91 @@ test('actual Project opens Overview with metadata below its clean title and Serv
 	await expect(
 		page.getByText('/srv/projects/contract-project', { exact: true }).first()
 	).toBeVisible();
-	await expect(page.getByText('Configuration source', { exact: true })).toBeVisible();
 	await expectUsableMobileHeader(page, isMobile);
 	await capture(page, testInfo, 'project-overview');
-	await page.getByRole('tab', { name: /Services/ }).click();
-	await expect(page).toHaveURL(/tab=services/);
+	await expect(page.getByRole('tab', { name: 'Git Backup', exact: true })).toHaveCount(0);
+	await expect(page.getByRole('tab', { name: 'Configuration', exact: true })).toHaveCount(0);
+	await expect(page.getByRole('tab', { name: 'Logs', exact: true })).toBeVisible();
+	for (const name of ['Networks', 'Volumes', 'Configs', 'Secrets']) {
+		await expect(page.getByRole('tab', { name, exact: true })).toBeVisible();
+	}
+	await expect(page.getByText('Configuration source', { exact: true })).toHaveCount(0);
+	await page.getByRole('tab', { name: 'Compose', exact: true }).click();
+	await expect(page).toHaveURL(/tab=compose/);
+	await page.getByRole('tab', { name: 'Containers', exact: true }).click();
+	await expect(page).toHaveURL(/tab=containers/);
+	const row = page.getByRole('link', { name: 'contract-web-1', exact: true }).first();
+	await expect(row).toHaveAttribute('href', /containers\/compose-container\?env=manager-a.*prev=/);
+	await expect(page.getByRole('button', { name: 'Actions for contract-web-1' })).toBeVisible();
+	await expect(
+		page.getByRole('tabpanel', { name: 'Containers' }).getByText('web', { exact: true })
+	).toBeVisible();
+	await expect(page.getByText('observability_prometheus.1.task-1', { exact: true })).toHaveCount(0);
+	await expect(page.getByRole('log')).toHaveCount(0);
+	await page.goto('/projects/project-contract?env=manager-a&tab=services');
+	await expect(page).toHaveURL(/tab=containers/);
+	await page.goto('/projects/project-contract?env=manager-a&tab=backup');
+	await expect(page).toHaveURL(/tab=overview/);
 	expect(api.mutations).toEqual([]);
 	expect(api.unknownGET).toEqual([]);
+});
+
+test('Project configs and secrets expose metadata and open the backing file in Compose', async ({
+	page
+}) => {
+	const fixture = responses();
+	const config = {
+		name: 'settings',
+		status: 'available',
+		path: 'files/settings.conf',
+		uses: [{ service: 'web', target: '/etc/settings.conf' }]
+	};
+	const secret = {
+		name: 'access-token',
+		status: 'available',
+		path: 'secrets/token.txt',
+		uses: [{ service: 'web', target: '/run/secrets/token' }]
+	};
+	const model = { ...contractProject, fileResources: { configs: [config], secrets: [secret] } };
+	fixture['/projects/project-contract/compose'] = { success: true, data: model };
+	fixture['/projects/project-contract/workspace/file'] = {
+		success: true,
+		data: { relativePath: secret.path, name: 'token.txt', editable: true, protected: true }
+	};
+	await installResourcePageAPI(page, { responses: fixture });
+	await page.route('**/api/agents/manager-a/projects/project-contract/workspace?**', (route) => {
+		const folder = new URL(route.request().url()).searchParams.get('path');
+		const relativePath = folder ? secret.path : 'secrets';
+		return route.fulfill({
+			json: {
+				success: true,
+				data: {
+					files: [
+						{
+							path: relativePath,
+							relativePath,
+							isDirectory: !folder,
+							name: folder ? 'token.txt' : 'secrets',
+							editable: !!folder
+						}
+					],
+					fileTreeRevision: 'fixture',
+					fileTreeTruncated: false
+				}
+			}
+		});
+	});
+	await page.goto('/projects/project-contract?env=manager-a&tab=configs');
+	await expect(page.getByText('/etc/settings.conf', { exact: true })).toBeVisible();
+	await expect(page.getByText('files/settings.conf', { exact: true })).toBeVisible();
+	await page.getByRole('tab', { name: 'Secrets', exact: true }).click();
+	await expect(page.getByText('/run/secrets/token', { exact: true })).toBeVisible();
+	await page.getByRole('button', { name: 'Actions for access-token', exact: true }).click();
+	await page.getByRole('menuitem', { name: 'Open backing file', exact: true }).click();
+	await expect(page).toHaveURL(/tab=compose.*workspaceFile=secrets%2Ftoken.txt/);
+	await expect(page.getByRole('button', { name: 'Reveal value', exact: true })).toBeVisible();
+	await page.reload();
+	await expect(page.getByRole('button', { name: 'Reveal value', exact: true })).toBeVisible();
 });
 
 test('actual Projects list hides path, created and user tags by default and links names to Overview', async ({
@@ -283,7 +412,7 @@ test('actual Projects list hides path, created and user tags by default and link
 		}
 		await expect(
 			page.getByRole('columnheader', { name: 'Configuration source', exact: true })
-		).toBeVisible();
+		).toHaveCount(0);
 	}
 	await expect(page.getByText('category-11', { exact: true })).toHaveCount(0);
 	await expect(page.getByText('automation-label-value-0', { exact: true })).toHaveCount(0);

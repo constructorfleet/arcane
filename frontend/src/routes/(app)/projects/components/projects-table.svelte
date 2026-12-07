@@ -25,6 +25,10 @@
 	import {
 		AlertIcon,
 		ContainersIcon,
+		NetworksIcon,
+		VolumesIcon,
+		ConfigsIcon,
+		SecretsIcon,
 		PlayIcon,
 		RestartIcon,
 		StopIcon,
@@ -34,9 +38,8 @@
 		FolderOpenIcon,
 		CalendarIcon,
 		ProjectsIcon,
-		GitBranchIcon,
-		type IconType,
 		OverviewIcon,
+		LogsIcon,
 		ConfigurationIcon
 	} from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
@@ -46,6 +49,7 @@
 	import type { Paginated } from '#lib/types/base.js';
 	import type { Project, ProjectTagOption } from '#lib/types/project.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
+	import { hasPermission } from '#lib/utils/auth.js';
 	import { hasAnyLoadingState } from '#lib/utils/bulk-actions.js';
 	import { getStatusVariant, getThemedIconUrl } from '#lib/utils/docker.js';
 	import {
@@ -198,7 +202,6 @@
 					filterOptions: tagCatalog.map((tag) => ({ label: tag.name, value: tag.name }))
 				},
 				{ hidden: true, accessorKey: 'path', title: m.common_working_directory(), sortable: true, cell: DirectoryCell },
-				{ accessorKey: 'gitOpsManagedBy', title: m.configuration_source(), cell: ProviderCell },
 				{ accessorKey: 'status', title: m.common_status(), sortable: true, cell: StatusCell },
 				{
 					id: 'updates',
@@ -215,7 +218,6 @@
 	const mobileFields = [
 		{ id: 'id', label: m.common_id(), defaultVisible: false },
 		{ id: 'directory', label: m.common_working_directory(), defaultVisible: false },
-		{ id: 'provider', label: m.configuration_source(), defaultVisible: true },
 		{ id: 'status', label: m.common_status(), defaultVisible: true },
 		{ id: 'tags', label: m.common_tags(), defaultVisible: false },
 		{ id: 'updates', label: m.updates(), defaultVisible: true },
@@ -335,29 +337,6 @@
 	</span>
 {/snippet}
 
-{#snippet ProviderCell({ item }: { item: ProjectRow })}
-	<div class="flex items-center gap-2">
-		{#if item.gitOpsManagedBy || item.gitRepositoryURL}
-			<GitBranchIcon class="size-4" />
-			<span>{m.git()}</span>
-			{#if item.lastSyncCommit}<span class="font-mono text-xs text-muted-foreground" title={item.lastSyncCommit}
-					>{item.lastSyncCommit.slice(0, 7)}</span
-				>{/if}
-		{:else}
-			<ProjectsIcon class="size-4" />
-			<span>{m.local()}</span>
-		{/if}
-	</div>
-{/snippet}
-
-{#snippet ProviderField(value: { icon: IconType; text: string })}
-	{@const Icon = value.icon}
-	<span class="inline-flex items-center gap-2">
-		<Icon class="size-3" />
-		<span>{value.text}</span>
-	</span>
-{/snippet}
-
 {#snippet StatusCell({ item }: { item: ProjectRow })}
 	{@const statusTooltip = getStatusTooltip(item)}
 	{#if actionStatus[rowKey(item)] === 'redeploying'}
@@ -455,16 +434,6 @@
 				show: mobileFieldVisibility['directory'] ?? false
 			},
 			{
-				label: m.configuration_source(),
-				type: 'component',
-				getValue: (item: ProjectRow) => ({
-					icon: item.gitOpsManagedBy || item.gitRepositoryURL ? GitBranchIcon : ProjectsIcon,
-					text: item.gitOpsManagedBy || item.gitRepositoryURL ? m.git() : m.local()
-				}),
-				component: ProviderField,
-				show: mobileFieldVisibility['provider'] ?? true
-			},
-			{
 				label: m.services(),
 				getValue: (item: ProjectRow) => {
 					const serviceCount = item.serviceCount ? Number(item.serviceCount) : (item.services?.length ?? 0);
@@ -505,12 +474,35 @@
 			)}
 			tabs={[
 				{ value: 'overview', label: m.common_overview(), icon: OverviewIcon },
-				{ value: 'services', label: m.services(), icon: ServicesIcon, related: true },
-				{ value: 'compose', label: m.common_configuration(), icon: ConfigurationIcon },
 				{
-					value: 'backup',
-					label: m.git_backup(),
-					visible: !item.gitOpsManagedBy
+					value: 'containers',
+					label: m.containers(),
+					icon: ContainersIcon,
+					related: true,
+					visible: hasPermission('containers:list', envId)
+				},
+				{
+					value: 'networks',
+					label: m.resource_networks_cap(),
+					icon: NetworksIcon,
+					related: true,
+					visible: hasPermission('containers:list', envId) && hasPermission('networks:list', envId)
+				},
+				{
+					value: 'volumes',
+					label: m.resource_volumes_cap(),
+					icon: VolumesIcon,
+					related: true,
+					visible: hasPermission('containers:list', envId) && hasPermission('volumes:list', envId)
+				},
+				{ value: 'configs', label: m.swarm_configs_title(), icon: ConfigsIcon, related: true, visible: !item.isDiscovered },
+				{ value: 'secrets', label: m.swarm_secrets_title(), icon: SecretsIcon, related: true, visible: !item.isDiscovered },
+				{ value: 'compose', label: m.compose(), icon: ConfigurationIcon },
+				{
+					value: 'logs',
+					label: m.common_logs(),
+					icon: LogsIcon,
+					visible: !item.isDiscovered && hasPermission('projects:logs', envId)
 				}
 			]}
 		/>

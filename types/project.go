@@ -166,6 +166,23 @@ type (
 		BlocksOperations bool   `json:"blocksOperations"`
 	}
 
+	ProjectFileUse struct {
+		Service string `json:"service"`
+		Target  string `json:"target"`
+	}
+
+	ProjectFileResource struct {
+		Name   string           `json:"name"`
+		Path   string           `json:"path,omitempty"`
+		Status string           `json:"status"`
+		Uses   []ProjectFileUse `json:"uses"`
+	}
+
+	ProjectFileResources struct {
+		Configs []ProjectFileResource `json:"configs"`
+		Secrets []ProjectFileResource `json:"secrets"`
+	}
+
 	Project struct {
 		StatusReason       *string                    `json:"statusReason,omitempty" readOnly:"true"`
 		ActivityID         *string                    `json:"activityId,omitempty" readOnly:"true"`
@@ -196,6 +213,7 @@ type (
 		CreatedAt             string       `json:"createdAt" readOnly:"true"`
 		Tags                  []ProjectTag `json:"tags" readOnly:"true"`
 
+		FileResources   *ProjectFileResources        `json:"fileResources,omitempty" readOnly:"true"`
 		ComposeFiles    []string                     `json:"composeFiles,omitempty" readOnly:"true"`
 		RuntimeServices []ProjectRuntimeService      `json:"runtimeServices,omitempty" readOnly:"true"`
 		Services        []composetypes.ServiceConfig `json:"services,omitempty" readOnly:"true"`

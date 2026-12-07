@@ -8,7 +8,12 @@ import { environmentStore } from '#lib/stores/environment.store.svelte.js';
 import { extractApiErrorStatus, throwPageLoadError } from '#lib/utils/api.js';
 import { hasPermission } from '#lib/utils/auth.js';
 import { destinationEnvironmentId, resolveDetailEnvironmentId } from '#lib/utils/environments.js';
-import { onboardStackConfigFiles, stageStackSecretReplacement } from '#lib/utils/stack-resource-source.js';
+import {
+	missingStackSecretPaths,
+	onboardStackConfigFiles,
+	stageObservedStackSecrets,
+	stageStackSecretReplacement
+} from '#lib/utils/stack-resource-source.js';
 import { loadTemplateAuthoringData, loadTemplateContent } from '#lib/utils/template-load.js';
 import { tryCatch } from '#lib/utils/try-catch.js';
 
@@ -52,6 +57,7 @@ export const load = (async ({ parent, url }) => {
 				swarmService.getObservedStackCompose(observedName, envId, {
 					serviceId: adoptedServiceId,
 					serviceSource: serviceSource || undefined,
+					recoverConfigs: !!adoptedStackName && hasPermission('swarm-configs:read', envId) ? true : undefined,
 					adoptConfigs: !adoptedServiceId && hasPermission('swarm-configs:read', envId) ? true : undefined
 				})
 			).then((result) => {
@@ -119,9 +125,19 @@ export const load = (async ({ parent, url }) => {
 	if (replacementSecret && (!sourceStack || !stagedSecret || !hasPermission('swarm-secrets:update', envId))) {
 		error(400, m.swarm_secret_replacement_unavailable());
 	}
-	const composeContent = stagedSecret?.composeContent ?? originalCompose;
+	const composeContent =
+		stagedSecret?.composeContent ??
+		(adoptedStackName
+			? stageObservedStackSecrets({ name: adoptedStackName, composePath, composeContent: originalCompose, files: originalFiles })
+					.composeContent
+			: originalCompose);
 	const overrideContent = stagedSecret?.overrideContent ?? originalOverride;
-	const sourceFiles = stagedSecret?.files ?? originalFiles;
+	const savedFiles = stagedSecret?.files ?? originalFiles;
+	const missingSecretPaths = missingStackSecretPaths({ composePath, composeContent, overrideContent, files: savedFiles });
+	const sourceFiles = [
+		...savedFiles,
+		...missingSecretPaths.map((relativePath) => ({ relativePath, content: '', needsSopsKey: false }))
+	];
 	const viewOnly = isEditMode && url.searchParams.get('viewOnly') === '1';
 	const draftKey =
 		user?.id && !adoptedStackName && !viewOnly
@@ -175,6 +191,8 @@ export const load = (async ({ parent, url }) => {
 		savedSource: onboardConfigs || stagedSecret ? sourceStack : undefined,
 		composePath,
 		replacementSecretFile: stagedSecret?.relativePath,
+		missingSecretPaths,
+		observedComposeContent: adoptedStackName ? originalCompose : undefined,
 		envTemplate: isEditMode
 			? (sourceStack?.envContent ?? '')
 			: adoptedStackName

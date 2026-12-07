@@ -48,6 +48,7 @@ import {
 	SecretsIcon
 } from '#lib/icons/index.js';
 import { m } from '#lib/paraglide/messages.js';
+import settingsStore from '#lib/stores/config-store.svelte.js';
 import { environmentStore } from '#lib/stores/environment.store.svelte.js';
 import { featureStore } from '#lib/stores/features.store.svelte.js';
 import type { FeatureID } from '#lib/types/features.js';
@@ -70,6 +71,7 @@ export type NavigationItem = {
 export type NavigationSections = {
 	overviewItems: NavigationItem[];
 	deployItems: NavigationItem[];
+	configurationItems: NavigationItem[];
 	resourceItems: NavigationItem[];
 	swarmItems: NavigationItem[];
 	podmanItems: NavigationItem[];
@@ -112,22 +114,22 @@ export const navigationItems: NavigationSections = {
 			url: resolve('/(app)/projects'),
 			icon: ProjectsIcon,
 			shortcut: ['mod', '2'],
-			accessSurfaceId: 'route.projects',
-			items: [
-				{
-					title: m.templates_title(),
-					url: resolve('/(app)/projects/templates'),
-					icon: TemplateIcon,
-					accessSurfaceId: 'route.projects.templates'
-				},
-				{
-					title: m.variables_title(),
-					url: resolve('/(app)/projects/variables'),
-					icon: VariableIcon,
-					accessSurfaceId: 'route.projects.variables'
-				}
-			]
+			accessSurfaceId: 'route.projects'
 		},
+		{
+			title: m.templates_title(),
+			url: resolve('/(app)/projects/templates'),
+			icon: TemplateIcon,
+			accessSurfaceId: 'route.projects.templates'
+		},
+		{
+			title: m.variables_title(),
+			url: resolve('/(app)/projects/variables'),
+			icon: VariableIcon,
+			accessSurfaceId: 'route.projects.variables'
+		}
+	],
+	configurationItems: [
 		{
 			title: m.git_repositories_title(),
 			url: resolve('/(app)/gitops/repositories'),
@@ -367,6 +369,24 @@ for (const parent of navigationItems.adminItems) {
 	}
 }
 
+const manualReleaseAdminPaths = [
+	resolve('/(app)/settings/storage'),
+	resolve('/(app)/system/authentication'),
+	resolve('/(app)/system/users'),
+	resolve('/(app)/system/roles'),
+	resolve('/(app)/system/api-keys'),
+	resolve('/(app)/system/managed-storage'),
+	resolve('/(app)/system/backups'),
+	resolve('/(app)/system/diagnostics')
+];
+
+export function showInReleaseNavigation(url: string): boolean {
+	if (!settingsStore.current?.manualStackRelease) return true;
+	const path = url.split('?')[0] ?? url;
+	const isAdminChild = path.startsWith('/system/') || path.startsWith('/settings/');
+	return !isAdminChild || manualReleaseAdminPaths.some((allowed) => path === allowed || path.startsWith(allowed + '/'));
+}
+
 export function filterByPermissions(
 	items: NavigationItem[] | undefined,
 	user: User | null,
@@ -376,6 +396,7 @@ export function filterByPermissions(
 	if (!user || !userHasAnyAccess(user)) return [];
 	const out: NavigationItem[] = [];
 	for (const item of items) {
+		if (!showInReleaseNavigation(item.url)) continue;
 		if (!canSeeItem(item, user, accessManifest)) {
 			if (item.items && (!item.requiredFeature || hasShownFeature(item.requiredFeature))) {
 				out.push(...filterByPermissions(item.items, user, accessManifest));
@@ -423,6 +444,15 @@ export function getNavigationTitleForPath(pathname: string, exact = false): stri
 	return title;
 }
 
+export function isNavigationItemActive(path: string, itemUrl: string): boolean {
+	if (path === itemUrl) return true;
+	if (!path.startsWith(itemUrl + '/')) return false;
+	if (itemUrl === resolve('/(app)/projects')) {
+		return !navigationItems.deployItems.some(({ url }) => url !== itemUrl && (path === url || path.startsWith(url + '/')));
+	}
+	return true;
+}
+
 export function getSettingsSubpageUrlsInNavOrder(): string[] {
 	const entry = navigationItems.adminItems.find((item) => item.url === resolve('/(app)/settings'));
 	return entry?.items?.map((item) => item.url) ?? [];
@@ -431,6 +461,7 @@ export function getSettingsSubpageUrlsInNavOrder(): string[] {
 const defaultMobilePinnedItems: NavigationItem[] = [
 	...navigationItems.overviewItems,
 	...navigationItems.deployItems,
+	...navigationItems.configurationItems,
 	...navigationItems.resourceItems
 ].filter((item) =>
 	[resolve('/(app)/dashboard'), resolve('/(app)/projects'), resolve('/(app)/containers'), resolve('/(app)/images')].includes(
@@ -463,6 +494,7 @@ export function getLandingPageNavItems(): NavigationItem[] {
 	return [
 		...navigationItems.overviewItems,
 		...navigationItems.deployItems,
+		...navigationItems.configurationItems,
 		...navigationItems.resourceItems,
 		...navigationItems.adminItems.filter((item) => !item.items)
 	];
@@ -480,7 +512,12 @@ export function getAvailableMobileNavItems(options?: {
 	accessManifest?: PermissionsManifest | null;
 }): NavigationItem[] {
 	const flatItems: NavigationItem[] = [];
-	flatItems.push(...navigationItems.overviewItems, ...navigationItems.deployItems, ...navigationItems.resourceItems);
+	flatItems.push(
+		...navigationItems.overviewItems,
+		...navigationItems.deployItems,
+		...navigationItems.configurationItems,
+		...navigationItems.resourceItems
+	);
 
 	const swarmItems = getSwarmNavigationItems(options?.swarmEnabled);
 	if (swarmItems.length > 0) {

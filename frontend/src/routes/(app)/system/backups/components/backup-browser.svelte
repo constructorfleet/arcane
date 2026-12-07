@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { createQuery } from '@tanstack/svelte-query';
 
@@ -12,6 +13,7 @@
 	import { gitOpsSyncService } from '#lib/services/gitops-sync-service.js';
 	import { systemBackupService } from '#lib/services/system-backup-service.js';
 	import { volumeBackupService } from '#lib/services/volume-backup-service.js';
+	import settingsStore from '#lib/stores/config-store.svelte.js';
 	import { LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
 	import type { BackupFileEntry } from '#lib/types/backup.js';
 	import type { Paginated } from '#lib/types/base.js';
@@ -19,6 +21,8 @@
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import type { WorkspaceFileEntry } from '#lib/types/workspace.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
+	import { hasPermission } from '#lib/utils/auth.js';
+	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	let {
 		id,
@@ -80,6 +84,54 @@
 		};
 	}
 
+	let showRestore = $state(false);
+	let restoreName = $state('');
+	let restoring = $state(false);
+	let restoreError = $state('');
+	const canRestore = $derived.by(() => {
+		if (!revision || !sync.data || settingsStore.readOnly || !hasPermission('gitops:backup', environmentId)) return false;
+		const target = sync.data.targetType;
+		if (target === 'swarm_stack' || target === 'swarm_service') {
+			return (
+				hasPermission('swarm-stacks:create', environmentId) &&
+				(target !== 'swarm_service' || hasPermission('swarm-services:create', environmentId))
+			);
+		}
+		return environmentId === LOCAL_DOCKER_ENVIRONMENT_ID && hasPermission('projects:create', environmentId);
+	});
+
+	async function restoreCopy() {
+		const name = restoreName.trim();
+		if (!revision || !canRestore || !name || restoring) return;
+		restoring = true;
+		restoreError = '';
+		const result = await tryCatch(gitOpsSyncService.restoreBackupCopy(environmentId, id, { name, revision }));
+		restoring = false;
+		if (result.error !== null) {
+			restoreError = extractApiErrorMessage(result.error);
+			return;
+		}
+		const restored = result.data;
+		const query = new URLSearchParams({ env: environmentId, prev: page.url.pathname + page.url.search });
+		switch (restored.kind) {
+			case 'stack':
+				query.set('tab', 'compose');
+				await goto(`${resolve('/(app)/swarm/stacks/[name]', { name: restored.name })}?${query}`, { refreshAll: true });
+				break;
+			case 'service':
+				query.set('fromStack', restored.name);
+				query.set('serviceSource', '1');
+				await goto(`${resolve('/(app)/swarm/services/source')}?${query}`, { refreshAll: true });
+				break;
+			case 'compose':
+				if (restored.id) {
+					query.set('tab', 'compose');
+					await goto(`${resolve('/(app)/projects/[projectId]', { projectId: restored.id })}?${query}`, { refreshAll: true });
+				}
+				break;
+		}
+	}
+
 	const files = createQuery(() => {
 		const limit = request.pagination?.limit || 20;
 		const options = {
@@ -131,6 +183,38 @@
 
 <ResourceDetailLayout {backUrl} title={m.browse_backup_files()} icon={BackupIcon}>
 	{#if revision}<p class="text-sm text-muted-foreground">{m.backup_revision_label({ revision: revision.slice(0, 12) })}</p>{/if}
+	{#if canRestore}
+		{#if showRestore}
+			<form
+				class="max-w-md space-y-3"
+				onsubmit={(event) => {
+					event.preventDefault();
+					void restoreCopy();
+				}}
+			>
+				<TextInputWithLabel
+					id="resource-backup-restore-name"
+					label={m.restore_as_name()}
+					value={restoreName}
+					onChange={(value) => (restoreName = value)}
+					error={restoreError || undefined}
+				/>
+				<div class="flex gap-2">
+					<ArcaneButton action="cancel" onclick={() => (showRestore = false)} disabled={restoring} />
+					<ArcaneButton
+						action="confirm"
+						customLabel={m.restore_saved_copy()}
+						type="submit"
+						loading={restoring}
+						disabled={restoring || !restoreName.trim()}
+					/>
+				</div>
+			</form>
+		{:else}
+			<ArcaneButton action="create" customLabel={m.restore_as_copy()} onclick={() => (showRestore = true)} />
+		{/if}
+	{/if}
+
 	{#if needsLocalKey && (!recoveryKeyStored || files.isError)}
 		<form
 			class="flex items-end gap-2"
@@ -141,6 +225,7 @@
 			}}
 		>
 			<TextInputWithLabel
+				id="backup-browser-recovery-key"
 				value={recoveryKey}
 				onChange={(value) => (recoveryKey = value)}
 				label={m.system_backups_recovery_key()}

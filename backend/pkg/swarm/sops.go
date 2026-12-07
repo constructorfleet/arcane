@@ -2,6 +2,7 @@ package swarm
 
 import (
 	"bytes"
+	"context"
 	stdjson "encoding/json/v2"
 	"errors"
 	"path/filepath"
@@ -15,8 +16,21 @@ import (
 	"github.com/getsops/sops/v3/cmd/sops/formats"
 	"github.com/getsops/sops/v3/config"
 	"github.com/getsops/sops/v3/decrypt"
+	"github.com/getsops/sops/v3/keyservice"
 	"github.com/getsops/sops/v3/stores/json"
 	"github.com/getsops/sops/v3/version"
+)
+
+type (
+	// SourceAgeIdentity keeps an import key local to this request.
+	SourceAgeIdentity struct {
+		identities age.ParsedIdentities
+	}
+
+	importAgeKeyService struct {
+		identity *SourceAgeIdentity
+		keyservice.Server
+	}
 )
 
 // Decrypt only the bytes that will go to Docker. The saved and cloned files stay encrypted.
@@ -117,4 +131,49 @@ func EncryptSourceSecret(data []byte, filename, recipients string) ([]byte, erro
 		return nil, errors.New("SOPS could not write the encrypted secret")
 	}
 	return encrypted, nil
+}
+
+func ParseSourceAgeIdentity(secret string) (*SourceAgeIdentity, error) {
+	if len(secret) > 8192 {
+		return nil, errors.New("the SOPS age identity is too long")
+	}
+	identity := &SourceAgeIdentity{}
+	if err := identity.identities.Import(secret); err != nil || len(identity.identities) == 0 {
+		return nil, errors.New("provide a valid SOPS age identity")
+	}
+	return identity, nil
+}
+
+func (s importAgeKeyService) Decrypt(_ context.Context, request *keyservice.DecryptRequest) (*keyservice.DecryptResponse, error) {
+	key := request.GetKey().GetAgeKey()
+	if key == nil {
+		return nil, errors.New("the supplied identity can decrypt age keys")
+	}
+	master := &age.MasterKey{Recipient: key.Recipient, EncryptedKey: string(request.GetCiphertext())}
+	s.identity.identities.ApplyToMasterKey(master)
+	plaintext, err := master.Decrypt()
+	if err != nil {
+		return nil, err
+	}
+	return &keyservice.DecryptResponse{Plaintext: plaintext}, nil
+}
+
+func (identity *SourceAgeIdentity) Decrypt(data []byte, filename string) ([]byte, error) {
+	format := encryptedSourceFormat(data, filename)
+	if format == "" {
+		return nil, errors.New("the file is not a SOPS envelope")
+	}
+	store := common.StoreForFormat(formats.FormatFromString(format), config.NewStoresConfig())
+	tree, err := store.LoadEncryptedFile(data)
+	if err != nil {
+		return nil, err
+	}
+	_, err = common.DecryptTree(common.DecryptTreeOpts{
+		Tree: &tree, Cipher: aes.NewCipher(),
+		KeyServices: []keyservice.KeyServiceClient{keyservice.NewCustomLocalClient(importAgeKeyService{identity: identity})},
+	})
+	if err != nil {
+		return nil, err
+	}
+	return store.EmitPlainFile(tree.Branches)
 }

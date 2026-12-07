@@ -47,13 +47,14 @@ test('Projects imports an editable Git copy without requesting a sync or a deplo
 	const menuItem = page.getByRole('menuitem', { name: 'Import Compose from Git', exact: true });
 	if (await menuItem.isVisible()) await menuItem.click();
 	else await action.click();
-	const dialog = page.getByRole('dialog', { name: 'Import Compose from Git' });
-	await dialog.getByRole('combobox', { name: 'Git Repository' }).click();
+	await expect(page).toHaveURL(/\/gitops\/repositories\/import/);
+	await page.getByRole('combobox', { name: 'Git Repository' }).click();
 	await page.getByRole('option', { name: 'Fixture repository' }).click();
-	await dialog.getByRole('button', { name: 'Find Compose files', exact: true }).click();
-	await dialog.getByRole('button', { name: 'copy/compose.yaml', exact: true }).click();
-	await expect(dialog.getByRole('textbox', { name: 'Project name' })).toHaveValue('copy');
-	await dialog.getByRole('button', { name: 'Import Compose from Git', exact: true }).click();
+	await page.getByRole('button', { name: 'Find Compose files', exact: true }).click();
+	await expect(page.getByRole('textbox', { name: 'Project name' })).toHaveValue('copy');
+	await page.getByRole('button', { name: 'Actions for copy/compose.yaml', exact: true }).click();
+	await page.getByRole('menuitem', { name: 'Onboard', exact: true }).click();
+	await page.getByRole('link', { name: 'Imported · copy', exact: true }).click();
 	await expect(page).toHaveURL(new RegExp(`/projects/${contractProject.id}.*tab=compose`));
 	expect(submitted).toEqual({
 		repositoryId: 'fixture-repo',

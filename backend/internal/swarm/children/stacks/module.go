@@ -12,6 +12,11 @@ import (
 
 func RegisterRoutes(api huma.API, h *Handler) {
 	handlerutil.RegisterSecured(api,
+		handlerutil.Operation("reconcile-swarm-stack-import", http.MethodPost, "/agents/{id}/swarm/stacks/{name}/source/reconcile",
+			"Reconcile a stack import", "Review or save a repository bundle without deploying it", "Swarm"),
+		authz.PermSwarmStacksCreate, h.ReconcileStackImport,
+	)
+	handlerutil.RegisterSecured(api,
 		handlerutil.Operation("get-managed-swarm-storage", http.MethodGet, "/agents/{id}/swarm/managed-storage",
 			"Get managed storage", "List saved workload bundles and their storage backend", "Swarm"),
 		authz.PermSwarmStacksRead, h.ManagedStorage,

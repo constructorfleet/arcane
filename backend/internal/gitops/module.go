@@ -52,6 +52,14 @@ func RegisterGitOpsSyncs(api huma.API, syncService *GitOpsSyncService) {
 
 	handlerutil.RegisterSecured(
 		api,
+		handlerutil.Operation("reviewGitStackSource", http.MethodPost, "/agents/{id}/gitops/stack-source/review",
+			"Review a Swarm stack bundle", "Compare a repository bundle with managed and observed stack state", "GitOps Syncs"),
+		authz.PermSwarmStacksCreate,
+		h.ReviewImportedStack,
+	)
+
+	handlerutil.RegisterSecured(
+		api,
 		handlerutil.Operation("importGitStackSource", http.MethodPost, "/agents/{id}/gitops/stack-source",
 			"Import a Swarm stack source", "Save a SwarmCD Git bundle without deploying it", "GitOps Syncs"),
 		authz.PermSwarmStacksCreate,
@@ -200,6 +208,19 @@ func RegisterGitOpsSyncs(api huma.API, syncService *GitOpsSyncService) {
 		},
 		authz.PermGitOpsRead,
 		h.BackupRevision,
+	)
+	handlerutil.RegisterSecured(
+		api,
+		huma.Operation{
+			OperationID: "restoreGitOpsBackupCopy",
+			Method:      http.MethodPost,
+			Path:        syncPath + "/backup/restore",
+			Summary:     "Restore a Git backup to a new saved workload",
+			Tags:        []string{"GitOps Syncs"},
+			Metadata:    map[string]any{authz.MetaPermissionConditions: authz.GitOpsSyncModeConditions},
+		},
+		authz.PermGitOpsRead,
+		h.RestoreBackupCopy,
 	)
 	handlerutil.RegisterSecured(
 		api,

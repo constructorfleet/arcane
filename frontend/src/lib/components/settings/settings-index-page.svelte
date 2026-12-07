@@ -4,7 +4,7 @@
 
 	import CategoryIndexPage from '#lib/components/category-index-page.svelte';
 	import type { CategoryGroup, NormalizedCategory } from '#lib/components/category-index-page.types.js';
-	import { filterByPermissions, navigationItems } from '#lib/config/navigation-config.js';
+	import { filterByPermissions, navigationItems, showInReleaseNavigation } from '#lib/config/navigation-config.js';
 	import { useCategorySearch } from '#lib/hooks/use-category-search.svelte.js';
 	import {
 		SettingsIcon,
@@ -162,7 +162,7 @@
 	});
 
 	function isAccessibleCategory(category: Category) {
-		if (!category.url.startsWith(`${rootUrl}/`)) return false;
+		if (!category.url.startsWith(`${rootUrl}/`) || !showInReleaseNavigation(category.url)) return false;
 		if (!permissionsManifest?.accessSurfaces?.length) return true;
 		return canReachAccessSurfaceUrl(permissionsManifest, category.url, user);
 	}

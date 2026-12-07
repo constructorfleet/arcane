@@ -288,6 +288,9 @@ func mapSwarmServiceError(err error, fallback string) error {
 	if errors.Is(err, common.ErrSwarmManagerRequired) {
 		return huma.Error403Forbidden("Swarm manager access required")
 	}
+	if errors.Is(err, common.ErrForbidden) {
+		return huma.Error403Forbidden(err.Error())
+	}
 	if errors.Is(err, common.ErrBadRequest) {
 		return huma.Error400BadRequest(err.Error())
 	}

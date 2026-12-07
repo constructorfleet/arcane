@@ -53,6 +53,25 @@ import { tryCatch } from '#lib/utils/try-catch.js';
 
 import BaseAPIService, { APIError, type APIRequestConfig } from './api-service';
 
+export type StackGitImportRequest = {
+	repositoryId: string;
+	branch: string;
+	composePath: string;
+	stackName: string;
+	serviceSource?: boolean;
+	revision?: string;
+	reviewRevision?: string;
+	sopsAgeIdentity?: string;
+};
+
+export type StackGitImportReview = {
+	revision: string;
+	match: 'new' | 'observed' | 'saved';
+	observed: boolean;
+	differences: string[];
+	outstanding: string[];
+};
+
 class SwarmService extends BaseAPIService {
 	async getServices(
 		options: SearchPaginationSortRequest | undefined,
@@ -268,7 +287,7 @@ class SwarmService extends BaseAPIService {
 	async getObservedStackCompose(
 		name: string,
 		environmentId: string,
-		options?: { serviceId?: string; adoptConfigs?: boolean; serviceSource?: boolean }
+		options?: { serviceId?: string; adoptConfigs?: boolean; recoverConfigs?: boolean; serviceSource?: boolean }
 	): Promise<{ composeContent: string; ownedConfigs?: Record<string, SwarmSyncFile> }> {
 		return this.handleResponse(
 			this.api.get(`/agents/${environmentId}/swarm/stacks/${encodeURIComponent(name)}/observed-compose`, {
@@ -290,17 +309,11 @@ class SwarmService extends BaseAPIService {
 		return this.handleResponse(this.api.get(`/agents/${environmentId}/swarm/managed-storage`));
 	}
 
-	async importStackSource(
-		environmentId: string,
-		request: {
-			repositoryId: string;
-			branch: string;
-			composePath: string;
-			stackName: string;
-			serviceSource?: boolean;
-			revision?: string;
-		}
-	): Promise<SwarmStackSource> {
+	async reviewImportedStack(environmentId: string, request: StackGitImportRequest): Promise<StackGitImportReview> {
+		return this.handleResponse(this.api.post(`/agents/${environmentId}/gitops/stack-source/review`, request));
+	}
+
+	async importStackSource(environmentId: string, request: StackGitImportRequest): Promise<SwarmStackSource> {
 		return this.handleResponse(this.api.post(`/agents/${environmentId}/gitops/stack-source`, request));
 	}
 

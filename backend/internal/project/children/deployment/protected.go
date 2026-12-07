@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
+	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -18,8 +20,8 @@ import (
 	libswarm "getarcane.dev/arcane/v3/pkg/swarm"
 )
 
-// PrepareProjectDeployment resolves protected inputs only on the ephemeral Compose model.
-// Compose injects inline content into the container without creating a plaintext source file.
+// PrepareProjectDeployment materializes protected backing files for host bind mounts.
+// The durable Compose source continues to reference the encrypted files.
 func PrepareProjectDeployment(projectPath string) projects.PrepareProjectFunc {
 	return func(ctx context.Context, project *composetypes.Project) error {
 		if err := resolveProtectedProjectFiles(ctx, acfs.Root{Path: projectPath}, project); err != nil {
@@ -37,9 +39,6 @@ func resolveProtectedProjectFiles(ctx context.Context, root acfs.Root, project *
 			return fmt.Errorf("secret %q: %w", key, err)
 		}
 		if revision != "" {
-			// Compose skips the bind mount for environment-backed secrets. Its
-			// injector uses Content first, so no variable contains the plaintext.
-			value.Environment = "HIVEMIND_PROTECTED_FILE"
 			project.Secrets[key] = composetypes.SecretConfig(value)
 			secretRevisions[key] = revision
 		}
@@ -70,9 +69,6 @@ func resolveProtectedProjectFiles(ctx context.Context, root acfs.Root, project *
 		if len(revisions) == 0 {
 			continue
 		}
-		if service.ReadOnly {
-			return fmt.Errorf("service %q cannot receive protected files in a read-only container", key)
-		}
 		// Compose hashes service configuration to decide which containers to recreate.
 		// Use ciphertext revisions so this label cannot be used to guess the plaintext.
 		slices.Sort(revisions)
@@ -90,14 +86,14 @@ func resolveProtectedProjectFile(ctx context.Context, root acfs.Root, source com
 	if source.File == "" || source.External {
 		return source, "", nil
 	}
-	path, err := root.LogicalPath(source.File)
+	logical, err := root.LogicalPath(source.File)
 	if errors.Is(err, acfs.ErrOutsideRoot) {
 		return source, "", nil
 	}
 	if err != nil {
 		return source, "", err
 	}
-	encrypted, err := root.ReadFile(ctx, path)
+	encrypted, err := root.ReadFile(ctx, logical)
 	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, fs.ErrPermission) || errors.Is(err, acfs.ErrOutsideRoot) {
 		return source, "", nil
 	}
@@ -112,10 +108,18 @@ func resolveProtectedProjectFile(ctx context.Context, root acfs.Root, source com
 	if !libswarm.IsEncryptedSourceFile(encrypted, source.File) {
 		return source, "", nil
 	}
-	if len(plaintext) == 0 {
-		return source, "", errors.New("cannot inject an empty protected file into Docker Compose")
+
+	revision := kit.SHA256Hex(encrypted)
+	// A new ciphertext revision gets a new pathname. Existing containers can
+	// restart with the source inode for their current revision until replaced.
+	staged := path.Join("/", projects.ProjectRuntimeDirectory, revision, path.Base(logical))
+	if mkdirErr := root.MkdirAll(ctx, path.Dir(staged), 0o700); mkdirErr != nil {
+		return source, "", mkdirErr
 	}
-	source.File = ""
-	source.Content = string(plaintext)
-	return source, kit.SHA256Hex(encrypted), nil
+	if writeErr := root.Write(ctx, staged, plaintext, acfs.WriteOptions{Mode: 0o444, Exclusive: true}); writeErr != nil &&
+		!errors.Is(writeErr, acfs.ErrAlreadyExists) {
+		return source, "", writeErr
+	}
+	source.File = filepath.Join(root.Path, filepath.FromSlash(strings.TrimPrefix(staged, "/")))
+	return source, revision, nil
 }

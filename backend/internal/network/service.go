@@ -711,6 +711,7 @@ func (s *NetworkService) buildNetworkPaginationConfig() pagination.Config[types.
 			},
 		},
 		FilterAccessors: []pagination.FilterAccessor[types.NetworkSummary]{
+			{Key: "networkIds", Fn: func(item types.NetworkSummary, identity string) bool { return item.ID == identity }},
 			{
 				Key: "inUse",
 				Fn: func(n types.NetworkSummary, filterValue string) bool {

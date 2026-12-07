@@ -48,6 +48,7 @@ export type Settings = {
 	vulnerabilityScanEnabled?: boolean;
 	featureVulnerabilityManagementEnabled?: boolean;
 	featureSwarmEnabled?: boolean;
+	manualStackRelease?: boolean;
 	vulnerabilityScanInterval?: number;
 	autoHealEnabled?: boolean;
 	autoHealExcludedContainers?: string;

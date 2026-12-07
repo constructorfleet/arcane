@@ -9,7 +9,7 @@ import type { SwarmStackSource } from '#lib/types/swarm.js';
 import type { SwarmKvKind, SwarmKvSummary } from '#lib/types/ui/swarm.js';
 import { extractApiErrorStatus } from '#lib/utils/api.js';
 import { hasPermission } from '#lib/utils/auth.js';
-import { stackResourceSource, stageStackSecretReplacement } from '#lib/utils/stack-resource-source.js';
+import { missingStackSecretPaths, stackResourceSource, stageStackSecretReplacement } from '#lib/utils/stack-resource-source.js';
 import { tryCatch } from '#lib/utils/try-catch.js';
 
 export type SwarmKvResource = {
@@ -180,12 +180,21 @@ async function swarmKvSourceAction(
 		!hasPermission(swarmKvResources[kind].permissions.update, environmentId)
 	)
 		return null;
-	const file = swarmKvSourceFile(source.data, kind, item);
-	if (file)
+	const name = item.spec.Labels?.['app.getarcane.swarm.resource.name'] ?? item.spec.Name;
+	const match = stackResourceSource(source.data, kind, name);
+	const relativePath = match?.relativePath;
+	if (
+		relativePath &&
+		(kind === 'secrets'
+			? relativePath.startsWith('secrets/') &&
+				(!!match?.resourceFile || missingStackSecretPaths(source.data).includes(relativePath))
+			: !!match?.resourceFile)
+	) {
 		return {
-			href: swarmKvWorkspaceHref(stack, environmentId, file.relativePath, kind, item.spec.Name, independent),
+			href: swarmKvWorkspaceHref(stack, environmentId, relativePath, kind, item.spec.Name, independent),
 			label: m.common_edit()
 		};
+	}
 	if (kind !== 'secrets' || !stageStackSecretReplacement(source.data, item.spec.Name)) return null;
 	query.set('fromStack', stack);
 	query.set('replaceSecret', item.spec.Name);
