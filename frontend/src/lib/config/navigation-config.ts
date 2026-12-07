@@ -136,6 +136,12 @@ export const navigationItems: NavigationSections = {
 			icon: GitBranchIcon,
 			shortcut: ['mod', 'g'],
 			accessSurfaceId: 'route.gitops.repositories'
+		},
+		{
+			title: m.managed_storage(),
+			url: resolve('/(app)/system/managed-storage'),
+			icon: FileTextIcon,
+			accessSurfaceId: 'route.system.managed-storage'
 		}
 	],
 	resourceItems: [
@@ -233,12 +239,6 @@ export const navigationItems: NavigationSections = {
 			accessSurfaceId: 'landing.settings',
 			items: [
 				{
-					title: m.storage_limits(),
-					url: resolve('/(app)/settings/storage'),
-					icon: VolumesIcon,
-					accessSurfaceId: 'settings.category.storage'
-				},
-				{
 					title: m.docker_title(),
 					url: resolve('/(app)/settings/docker'),
 					icon: DockerBrandIcon,
@@ -316,10 +316,10 @@ export const navigationItems: NavigationSections = {
 					accessSurfaceId: 'settings.category.notifications'
 				},
 				{
-					title: m.managed_storage(),
-					url: resolve('/(app)/system/managed-storage'),
-					icon: FileTextIcon,
-					accessSurfaceId: 'route.system.managed-storage'
+					title: m.system_limits(),
+					url: resolve('/(app)/system/limits'),
+					icon: SettingsIcon,
+					accessSurfaceId: 'settings.category.limits'
 				},
 				{
 					title: m.system_backups_title(),
@@ -370,7 +370,7 @@ for (const parent of navigationItems.adminItems) {
 }
 
 const manualReleaseAdminPaths = [
-	resolve('/(app)/settings/storage'),
+	resolve('/(app)/system/limits'),
 	resolve('/(app)/system/authentication'),
 	resolve('/(app)/system/users'),
 	resolve('/(app)/system/roles'),

@@ -29,7 +29,7 @@ HiveMind is a Docker management platform.
 
 ## Integrate inherited Arcane workflows
 
-Whenever HiveMind work overlaps an inherited Arcane workflow, resolve the overlap as part of that feature.
+For every change, inspect inherited Arcane pages, entry points, components, drawers, popups, and workflows touched by the work. Retire superseded surfaces in the same change and record any remaining overlap in the current cleanup checklist.
 
 1. Before editing, inventory every affected entry point, component, action, route, permission, setting, and storage or API flow. Trace both the new and inherited paths, including navigation, detail pages, dialogs, and deep links.
 2. Use shared HiveMind components and entry points for the same user intent. Build workflows on pages with links that preserve context and return navigation. Do not reuse inherited Arcane popups or plug inherited Arcane feature workflows into HiveMind features. Replace overlapping inherited workflows and retire their superseded entry points. Keep type-specific fields and runtime behavior inside the shared HiveMind workflow. Use the shared FileBrowser component from Managed Storage for every file-browsing workflow.

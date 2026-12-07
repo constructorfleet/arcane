@@ -764,6 +764,36 @@ or not HiveMind adds a global cluster selector.
       to join. Projects still run on selected Swarm nodes via standalone Compose
       when a workload needs features unavailable to Swarm services.
 
+### QA-STORAGE-01 · Split Storage & Limits
+
+- [x] Verify the new owner pages and links with the signed-in QA app. Keep the
+      old path as a redirect, preserving the selected environment. Remove the
+      combined form, Settings navigation item, search category, and Backups link
+      to the old page. Exercise a scoped save on each new page.
+
+| Settings                                             | Runtime use                                                                                                                                                                      | New location                        |
+| ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
+| Projects and templates directories                   | Compose project creation, discovery, and recovery use the project root. The template catalog reads and writes the template root.                                                 | Configuration → Managed Storage     |
+| Swarm bundle directory and SOPS age recipients       | Stack and service bundle storage resolves its filesystem or Git root. Secret writes use the configured public recipients.                                                        | Configuration → Managed Storage     |
+| Additional project directories and symlink following | Project discovery and the filesystem watcher read these on the selected host.                                                                                                    | Cluster → Host storage settings     |
+| Disk usage path                                      | The monitoring process reads this path for disk usage statistics.                                                                                                                | Cluster → Host storage settings     |
+| Image upload size                                    | The target enforces it when creating an upload session and loading an image.                                                                                                     | System → Limits                     |
+| Git file count, total bytes, and binary size         | The GitOps service still uses all three for one-time Stack, Service, and Compose Project imports. Existing Git backup code also retains its limit plumbing. Keep the saved keys. | System → Limits                     |
+| Unmanaged backup retention                           | System and volume backup cleanup jobs read it on their execution targets.                                                                                                        | System → Backups → Backup retention |
+
+The split retains the existing settings APIs and scope. The image upload
+and repository import caps remain configurable per execution target.
+
+The seven scoped acceptance checks failed on cf.123 before implementation.
+The updated build passed 92 Chromium checks across desktop and mobile in
+light and dark modes, including the surrounding backup and repository
+workflows. In the isolated QA Swarm on port 3012, the owner links, settings
+search, bookmark redirect, environment lock, and selected-target saves
+worked with the real API. The saved upload cap rejected an oversized image
+session. A repository review that succeeded at the default file cap was
+rejected at a cap of one. QA values were restored and the test repository
+was removed.
+
 ### System and Settings scope review
 
 Proposed for review. Cluster ownership follows the workload, its source, and

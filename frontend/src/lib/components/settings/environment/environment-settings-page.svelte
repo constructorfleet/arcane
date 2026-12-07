@@ -1,11 +1,13 @@
 <script lang="ts">
+	import type { ResolvedPathname } from '$app/types';
 	import type { Snippet } from 'svelte';
 
+	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import EnvironmentSettingsScopeBar from '#lib/components/settings/environment-settings-scope-bar.svelte';
 	import { EmptyState } from '#lib/components/states/index.js';
 	import { Spinner } from '#lib/components/ui/spinner/index.js';
 	import { useEnvironmentSettingsScope } from '#lib/hooks/use-environment-settings-scope.svelte.js';
-	import { ConnectionIcon } from '#lib/icons/index.js';
+	import { ArrowLeftIcon, ConnectionIcon } from '#lib/icons/index.js';
 	import { SettingsPageLayout } from '#lib/layouts/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { hasPermission } from '#lib/utils/auth.js';
@@ -17,12 +19,14 @@
 	let {
 		title,
 		description,
+		backHref,
 		keys,
 		permissions = [],
 		content
 	}: {
 		title: string;
 		description?: string;
+		backHref?: ResolvedPathname;
 		keys: (keyof EnvironmentSettingsValues)[];
 		permissions?: string[];
 		content: Snippet<[EnvironmentSettingsContent, ReturnType<typeof useEnvironmentSettingsScope>]>;
@@ -39,6 +43,9 @@
 <SettingsPageLayout {title} {description} showReadOnlyTag={readOnly}>
 	{#snippet mainContent()}
 		<div class="space-y-6">
+			{#if backHref}
+				<ArcaneButton action="base" tone="outline" href={backHref} icon={ArrowLeftIcon} customLabel={m.common_back()} />
+			{/if}
 			<EnvironmentSettingsScopeBar
 				selectedId={scope.selectedId}
 				environments={scope.environments}

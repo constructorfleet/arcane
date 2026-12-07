@@ -359,7 +359,21 @@
 	</RowActionsMenu>
 {/snippet}
 
-<ResourcePageLayout title={m.managed_storage()} subtitle={m.managed_storage_description()} actionButtons={[]} statCards={[]}>
+<ResourcePageLayout
+	title={m.managed_storage()}
+	subtitle={m.managed_storage_description()}
+	actionButtons={readableEnvironments('environment-settings:read').length
+		? [
+				{
+					id: 'storage-settings',
+					action: 'edit',
+					label: m.storage_settings_action(),
+					href: resolve('/(app)/system/managed-storage/settings')
+				}
+			]
+		: []}
+	statCards={[]}
+>
 	{#snippet mainContent()}
 		<div class="space-y-4">
 			{#if failure}<p role="alert">{extractApiErrorMessage(failure)}</p>{/if}

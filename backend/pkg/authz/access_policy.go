@@ -33,7 +33,6 @@ const (
 var (
 	accessSurfaces = []AccessSurface{
 		landingSurface("landing.settings", "/settings", "Settings", []string{
-			"settings.category.storage",
 			"settings.category.docker",
 			"settings.category.security",
 			"settings.category.timeouts",
@@ -54,6 +53,7 @@ var (
 			"settings.category.diagnostics",
 			"settings.category.branding",
 			"settings.category.connectivity",
+			"settings.category.limits",
 		}, 125),
 
 		routeSurface("route.projects", "/projects", "Projects", AccessScopeModeEnvPlusGlobal, []string{PermProjectsList, PermProjectsRead}, 30),
@@ -128,7 +128,10 @@ var (
 		settingsCategorySurface("diagnostics", "/system/diagnostics", "Diagnostics", AccessScopeModeGlobalOnly, []string{PermDiagnosticsRead}),
 		settingsCategorySurface("branding", "/system/branding", "Branding", AccessScopeModeGlobalOnly, []string{PermSettingsUpdate}),
 		settingsCategorySurface("connectivity", "/system/connectivity", "Connectivity", AccessScopeModeGlobalOnly, []string{PermSettingsUpdate}),
-		settingsCategorySurface("storage", "/settings/storage", "Storage & Limits", AccessScopeModeEnvPlusGlobal, []string{PermEnvironmentSettingsRead}),
+		settingsCategorySurface("managed-storage", "/system/managed-storage/settings", "Managed storage settings", AccessScopeModeEnvPlusGlobal, []string{PermEnvironmentSettingsRead}),
+		settingsCategorySurface("host-storage", "/swarm/cluster/hosts", "Host storage settings", AccessScopeModeEnvPlusGlobal, []string{PermEnvironmentSettingsRead}),
+		settingsCategorySurface("limits", "/system/limits", "Limits", AccessScopeModeEnvPlusGlobal, []string{PermEnvironmentSettingsRead}),
+		settingsCategorySurface("backup-retention", "/system/backups/retention", "Backup retention", AccessScopeModeEnvPlusGlobal, []string{PermEnvironmentSettingsRead}),
 		settingsCategorySurface("docker", "/settings/docker", "Docker", AccessScopeModeEnvPlusGlobal, []string{PermEnvironmentSettingsRead}),
 		settingsCategorySurface("security", "/settings/security", "Security", AccessScopeModeEnvPlusGlobal, []string{PermEnvironmentSettingsRead}),
 		settingsCategorySurface("timeouts", "/settings/timeouts", "Timeouts", AccessScopeModeEnvPlusGlobal, []string{PermEnvironmentSettingsRead}),

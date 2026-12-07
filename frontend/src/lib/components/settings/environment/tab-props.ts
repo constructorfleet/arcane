@@ -20,11 +20,6 @@ export interface BuildsTabProps extends LockableFormTabProps {
 	settings: ResolvedSettings;
 }
 
-export interface StorageTabProps extends LockableFormTabProps {
-	settings: ResolvedSettings;
-	environmentId?: string;
-}
-
 export interface DockerTabProps extends FormTabProps {
 	environmentId: string;
 }

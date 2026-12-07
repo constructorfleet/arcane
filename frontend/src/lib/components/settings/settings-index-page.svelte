@@ -89,9 +89,9 @@
 	};
 
 	const categoryMessages: Record<string, { title: () => string; description: () => string }> = {
-		storage: {
-			title: m.storage_limits,
-			description: m.settings_category_storage_description
+		limits: {
+			title: m.system_limits,
+			description: m.system_limits_description
 		},
 		docker: {
 			title: m.docker_title,

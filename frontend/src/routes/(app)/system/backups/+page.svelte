@@ -1015,8 +1015,12 @@
 				{Number(unmanagedBackupRetentionDays) > 0
 					? m.unmanaged_backup_retention_summary({ days: Number(unmanagedBackupRetentionDays) })
 					: m.unmanaged_backup_retention_disabled_summary()}
-				<a href={resolve('/(app)/settings/storage')} class="ml-1 text-primary-text hover:underline">{m.common_edit()}</a>
 			</p>
+		{/if}
+		{#if readableEnvironments('environment-settings:read').length}
+			<a href={resolve('/(app)/system/backups/retention')} class="text-sm font-medium text-primary-text hover:underline">
+				{m.backup_retention_settings()}
+			</a>
 		{/if}
 	</SettingsSection>
 {/snippet}

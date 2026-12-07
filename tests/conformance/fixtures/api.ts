@@ -70,6 +70,18 @@ const accessSurfaces: AccessSurface[] = routeResources.map(([id, path], index) =
 	fallbackOrder: index
 }));
 
+accessSurfaces.push({
+	id: 'settings.category.limits',
+	kind: 'settings-category',
+	url: '/system/limits',
+	label: 'Limits',
+	accessMode: 'permissions',
+	matchMode: 'any-of',
+	scopeMode: 'env-plus-global',
+	permissions: ['environment-settings:read'],
+	fallbackOrder: 0
+});
+
 const manifest: PermissionsManifest = { resources: [], accessSurfaces };
 
 const settings: SettingsSnapshot = {

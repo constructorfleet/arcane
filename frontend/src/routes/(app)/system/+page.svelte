@@ -36,16 +36,15 @@
 			urls: [resolve('/(app)/system/backups'), resolve('/(app)/system/backups/s3')]
 		},
 		{
-			id: 'managed-storage',
-			title: m.managed_storage(),
-			urls: [resolve('/(app)/system/managed-storage')]
+			id: 'limits',
+			title: m.system_limits(),
+			urls: [resolve('/(app)/system/limits')]
 		},
 		{ id: 'branding', title: m.branding(), urls: [resolve('/(app)/system/branding')] },
 		{ id: 'connectivity', title: m.connectivity(), urls: [resolve('/(app)/system/connectivity')] },
 		{ id: 'diagnostics', title: m.diagnostics(), urls: [resolve('/(app)/system/diagnostics')] }
 	]}
 	navOnlyDescriptions={{
-		[resolve('/(app)/system/managed-storage')]: m.managed_storage_description,
 		[resolve('/(app)/system/branding')]: m.branding_description,
 		[resolve('/(app)/system/connectivity')]: m.connectivity_description,
 		[resolve('/(app)/system/roles')]: m.roles_subtitle,

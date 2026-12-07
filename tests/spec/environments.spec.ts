@@ -333,10 +333,11 @@ test.describe('Settings', () => {
 			}
 		});
 
-		test('should update and save the follow project symlinks setting from Storage & Limits', async ({
+		test('should update and save the follow project symlinks setting from Cluster host settings', async ({
 			page
 		}) => {
-			await openLocalSettings(page, 'storage');
+			await page.goto(`/swarm/cluster/hosts?env=${LOCAL_ENV_ID}`);
+			await expect(page.getByText('Applying settings for', { exact: true })).toBeVisible();
 
 			const followProjectSymlinksSwitch = page.locator('#follow-project-symlinks');
 			await expect(followProjectSymlinksSwitch).toBeVisible();

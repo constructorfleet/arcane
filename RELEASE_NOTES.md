@@ -1,3 +1,9 @@
+# 3.0.1-cf.124
+
+- Move the settings from Storage & Limits to Managed Storage, Cluster host settings, System Limits, and Backups. Old Storage & Limits links open Managed Storage settings with their selected target.
+- Label repository import limits according to the current workflow. Preserve per-target settings and environment locks.
+- QA covered navigation, permissions, scoped saves, and enforcement of image upload and repository import caps.
+
 # 3.0.1-cf.123
 
 - Onboard running Swarm stacks without changing the running services. Copy readable configs into the saved bundle and resolve outstanding secrets in the stack editor.

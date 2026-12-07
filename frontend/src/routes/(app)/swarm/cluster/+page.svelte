@@ -75,6 +75,16 @@
 	}
 
 	const actionButtons: ActionButton[] = $derived([
+		...(readableEnvironments('environment-settings:read').length
+			? [
+					{
+						id: 'host-storage',
+						action: 'edit',
+						label: m.host_storage_settings(),
+						href: resolve('/(app)/swarm/cluster/hosts')
+					} satisfies ActionButton
+				]
+			: []),
 		{
 			id: 'refresh',
 			action: 'refresh',

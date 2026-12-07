@@ -143,11 +143,14 @@ func TestCanAccessSurfaceEvaluatesScopeModesAndLandingChildren(t *testing.T) {
 func TestCanAccessSurfaceGatesSettingsCategoriesByScope(t *testing.T) {
 	envSettingsPS := authz.NewPermissionSet()
 	envSettingsPS.AddEnv("env-a", authz.PermEnvironmentSettingsRead)
-	for _, category := range []string{"storage", "docker", "security", "timeouts", "tunnel", "activity", "build"} {
+	for _, category := range []string{"managed-storage", "host-storage", "limits", "backup-retention", "docker", "security", "timeouts", "tunnel", "activity", "build"} {
 		require.True(t, authz.CanAccessSurface(envSettingsPS, "settings.category."+category, "env-a"), category)
 		require.False(t, authz.CanAccessSurface(envSettingsPS, "settings.category."+category, "env-b"), category)
 	}
 	require.True(t, authz.CanAccessSurface(envSettingsPS, "landing.settings", "env-a"))
+	require.True(t, authz.CanAccessSurface(envSettingsPS, "landing.system", "env-a"))
+	require.False(t, authz.CanAccessSurface(envSettingsPS, "landing.system", "env-b"))
+	require.False(t, authz.CanAccessSurface(envSettingsPS, "settings.category.storage", "env-a"))
 	require.False(t, authz.CanAccessSurface(envSettingsPS, "settings.category.jobschedule", "env-a"))
 	envSettingsPS.AddEnv("env-a", authz.PermJobsList)
 	require.True(t, authz.CanAccessSurface(envSettingsPS, "settings.category.jobschedule", "env-a"))
