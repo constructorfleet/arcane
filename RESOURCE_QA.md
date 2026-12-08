@@ -492,6 +492,19 @@ Verification in the QA preview:
 
 ## Direct repository import
 
+- [x] **QA-IMPORT-02 — Filter SwarmCD stacks out of Project imports.**
+      A mixed Gitea fixture separated Stack and Project candidates. A
+      SwarmCD-only branch showed an empty Project list. Browser QA saved a
+      Project with its root environment file on both a local manager and a
+      control plane. A direct Project request for the SwarmCD stack returned
+      400 without saving a bundle.
+- [x] **QA-IMPORT-03 — Retire standalone service repository import.**
+      Services opens creation from scratch. A legacy import URL returns to
+      Services and the old discovery and import requests are rejected.
+      Browser QA reviewed and saved the Stack bundle with its backing config
+      without creating a running service. Desktop and mobile conformance
+      covered the repository configuration page and both import entry points.
+
 - [x] Open the shared import browser from Stacks, Services, and Projects.
       The import popup is retired. The existing repository Browse Stacks link
       uses the same browser and still supports bulk stack onboarding.
@@ -736,6 +749,8 @@ direct links. Navigation visibility is independent of authorization.
       cut. Confirm portability for retained external Docker objects.
 - [ ] Finish validating interpolated file paths in initial Project import,
       including Compose includes with their own environment and project root.
+      Also cover a referenced non-default env file such as `project.env`,
+      which discovery accepted but the save path rejected during cf.130 QA.
 - [ ] Complete full System restore and object-storage backup destination
       coverage. Finish selective restore and the remaining shared file browser
       entry points tracked by QA-BROWSER-01.
@@ -890,6 +905,10 @@ Deferred for a separate inventory and workflow review.
       actions. Record each entry point, what users do there, and any existing
       page that could host the workflow. Review the inventory and agree on which
       workflows should move to full pages before making changes.
+
+- [x] Move Git repository Add and Edit out of the drawer. Use a shared
+      configuration page from the list and repository details. Verify Save,
+      Back, repository uses, and direct-route permissions on desktop and mobile.
 
 ## Discovered Projects
 

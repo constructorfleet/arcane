@@ -42,7 +42,7 @@ class GitRepositoryService extends BaseAPIService {
 		id: string,
 		branch: string,
 		path?: string,
-		options?: { importKind?: 'stack' | 'service' | 'project'; revision?: string }
+		options?: { importKind?: 'stack' | 'project'; revision?: string }
 	): Promise<GitOpsBrowseResponse> {
 		const params = { branch, path, ...options };
 		return this.handleResponse(this.api.get(`/gitops/repositories/${id}/files`, { params, cache: 'no-store' }));

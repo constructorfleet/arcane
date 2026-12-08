@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { page } from '$app/state';
 	import { createQuery } from '@tanstack/svelte-query';
 	import { untrack } from 'svelte';
 
@@ -51,15 +50,7 @@
 		swarm.managers.some((env) => hasPermission('swarm-stacks:create', env.id) && hasPermission('swarm-services:create', env.id))
 	);
 	const actionButtons = $derived<ActionButton[]>([
-		...(canCreateService
-			? [
-					createComposeResourceAction(
-						'service',
-						hasPermission('git-repositories:read', ''),
-						page.url.searchParams.get('env') ?? undefined
-					)
-				]
-			: []),
+		...(canCreateService ? [createComposeResourceAction('service')] : []),
 		...createRefreshActionButtons({
 			refreshLabel: m.common_refresh(),
 			onRefresh: refresh,

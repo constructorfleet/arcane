@@ -1664,3 +1664,34 @@ func TestGitOpsBackup_BrowsesFilesAtSelectedRevision(t *testing.T) {
 	_, err = env.service.BrowseFiles(t.Context(), "0", syncRecord.ID, "..", revision)
 	require.ErrorContains(t, err, "within the backup directory")
 }
+
+func TestRepositoryImportRejectsStandaloneService(t *testing.T) {
+	fixture := setupGitOpsBackupTestService(t)
+	pushRemoteCommit(t, fixture.remote, fixture.repoURL, "Standalone service source", map[string]string{
+		"services/demo/compose.yml": "services: {app: {image: busybox}}\n",
+	})
+	request := types.GitStackSourceImportRequest{
+		RepositoryID: "repo-backup", Branch: "main", ComposePath: "services/demo/compose.yml",
+		StackName: "demo", ServiceSource: true,
+	}
+	_, err := fixture.service.ReviewImportedStack(t.Context(), "0", request)
+	require.ErrorIs(t, err, common.ErrBadRequest)
+	require.ErrorContains(t, err, "standalone services cannot be imported from a repository")
+	_, err = fixture.service.ImportStackSource(t.Context(), "0", request)
+	require.ErrorIs(t, err, common.ErrBadRequest)
+	require.ErrorContains(t, err, "standalone services cannot be imported from a repository")
+}
+
+func TestProjectRepositoryImportRejectsSwarmCDBundle(t *testing.T) {
+	fixture := setupGitOpsBackupTestService(t)
+	pushRemoteCommit(t, fixture.remote, fixture.repoURL, "Mixed workload sources", map[string]string{
+		"swarm-app/compose/compose.yml": "version: '3.8'\nservices: {app: {image: busybox}}\n",
+		"projects/demo/compose.yml":     "services: {app: {image: busybox}}\n",
+	})
+	request := types.GitComposeSourceImportRequest{
+		RepositoryID: "repo-backup", Branch: "main", ComposePath: "swarm-app/compose/compose.yml", ProjectName: "swarm-app",
+	}
+	_, err := fixture.service.ImportComposeSource(t.Context(), "0", request, types.SystemUser)
+	require.ErrorIs(t, err, common.ErrBadRequest)
+	require.NoDirExists(t, filepath.Join(fixture.projectsDir, "swarm-app"))
+}

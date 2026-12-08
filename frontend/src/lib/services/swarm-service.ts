@@ -59,7 +59,6 @@ export type StackGitImportRequest = {
 	branch: string;
 	composePath: string;
 	stackName: string;
-	serviceSource?: boolean;
 	revision?: string;
 	reviewRevision?: string;
 	sopsAgeIdentity?: string;

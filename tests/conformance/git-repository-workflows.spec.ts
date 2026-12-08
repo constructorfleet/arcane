@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 import { installResourcePageAPI, resourcePage } from './fixtures/api.js';
 import { contractProject } from './fixtures/node-projects.js';
@@ -493,13 +493,18 @@ test('a saved standalone service can deploy directly from the Services table', a
 	expect(api.mutations).toEqual([]);
 });
 
-test('operator can add, test, edit and remove a repository from the populated list', async ({
-	page
-}) => {
-	await installResourcePageAPI(page, {
-		responses: { '/gitops/repositories': resourcePage([repository]) }
-	});
-	let saved: typeof repository | undefined;
+async function installRepositoryAdministration(page: Page, populated = false) {
+	await installResourcePageAPI(page, { responses: {} });
+	let saved = populated
+		? {
+				...repository,
+				id: 'qa-source',
+				name: 'QA source',
+				url: 'https://git.example.test/qa-source.git',
+				authType: 'http',
+				hasToken: true
+			}
+		: undefined;
 	const actions: string[] = [];
 	await page.route('**/api/gitops/repositories**', async (route) => {
 		const request = route.request();
@@ -513,18 +518,21 @@ test('operator can add, test, edit and remove a repository from the populated li
 			const fields = request.postDataJSON();
 			expect(fields).toMatchObject({
 				name: 'QA source',
-				url: 'https://git.example.test/qa-source.git'
+				url: 'https://git.example.test/qa-source.git',
+				uses: ['import']
 			});
 			saved = { ...repository, ...fields, id: 'qa-source' };
 			actions.push('add');
 		} else if (pathname === '/api/gitops/repositories/qa-source') {
 			switch (request.method()) {
+				case 'GET':
+					break;
 				case 'POST':
 					expect(searchParams.get('action')).toBe('test');
 					actions.push('test');
 					break;
 				case 'PATCH':
-					expect(request.postDataJSON()).toMatchObject({ name: 'QA renamed source' });
+					expect(request.postDataJSON()).toEqual({ name: 'QA renamed source' });
 					saved = { ...saved!, ...request.postDataJSON() };
 					actions.push('edit');
 					break;
@@ -542,44 +550,96 @@ test('operator can add, test, edit and remove a repository from the populated li
 		}
 		await route.fulfill({ json: { success: true, data: saved ?? {} } });
 	});
+	return actions;
+}
 
+test('operator adds a repository and its use from the configuration page', async ({ page }) => {
+	const actions = await installRepositoryAdministration(page);
 	await page.goto('/gitops/repositories');
-	await expect(page.getByText(repository.name, { exact: true }).first()).toBeVisible();
 	await page.getByRole('button', { name: 'Add Repository', exact: true }).click();
-	const add = page.getByRole('dialog', { name: 'Add Git Repository' });
+	await expect(page).toHaveURL(/\/gitops\/repositories\/new/);
+	const add = page.getByRole('main');
+	await expect(add.getByRole('heading', { name: 'Add Git Repository', exact: true })).toBeVisible();
+	await expect(page.getByRole('dialog')).toHaveCount(0);
 	await add.getByRole('textbox', { name: 'Repository Name' }).fill('QA source');
 	await add
 		.getByRole('textbox', { name: 'Repository URL' })
 		.fill('https://git.example.test/qa-source.git');
-	await add.getByRole('button', { name: 'Add Repository', exact: true }).click();
-	await expect(add).toBeHidden();
+	await add.getByText('Import source', { exact: true }).click();
+	await add
+		.locator('[data-slot="resource-header-row"]')
+		.filter({ has: page.getByRole('heading', { name: 'Add Git Repository', exact: true }) })
+		.getByRole('button', { name: 'Add Repository', exact: true })
+		.click();
+	await expect(page).toHaveURL(/\/gitops\/repositories$/);
+	await expect(page.getByRole('link', { name: 'QA source', exact: true })).toBeVisible();
+	await expect(page.getByText('Import source', { exact: true })).toBeVisible();
+	expect(actions).toEqual(['add']);
+});
 
-	const actionsFor = (name: string) =>
-		page.getByRole('button', { name: 'Actions for ' + name, exact: true });
-	await actionsFor('QA source').click();
-	await page.getByRole('menuitem', { name: 'Test Connection', exact: true }).click();
-	await expect(page.getByText('Test passed: QA source', { exact: true })).toBeVisible();
-	await actionsFor('QA source').click();
+test('repository row opens configuration and saves only changed fields', async ({ page }) => {
+	const actions = await installRepositoryAdministration(page, true);
+	await page.goto('/gitops/repositories');
+	await page.getByRole('button', { name: 'Actions for QA source', exact: true }).click();
 	await page.getByRole('menuitem', { name: 'Edit', exact: true }).click();
-	const edit = page.getByRole('dialog', { name: 'Edit Git Repository' });
+	await expect(page).toHaveURL(/\/gitops\/repositories\/qa-source\/edit/);
+	const edit = page.getByRole('main');
+	await expect(page.getByRole('dialog')).toHaveCount(0);
 	await expect(edit.getByRole('textbox', { name: 'Repository URL' })).toHaveValue(
 		'https://git.example.test/qa-source.git'
 	);
+	const save = edit.getByRole('button', { name: 'Save Changes', exact: true });
+	await expect(save).toBeDisabled();
 	await edit.getByRole('textbox', { name: 'Repository Name' }).fill('QA renamed source');
-	await edit.getByRole('button', { name: 'Save Changes' }).click();
-	await expect(edit).toBeHidden();
-	await page.reload();
-	await actionsFor('QA renamed source').click();
+	await save.click();
+	await expect(page).toHaveURL(/\/gitops\/repositories$/);
+	await expect(page.getByRole('link', { name: 'QA renamed source', exact: true })).toBeVisible();
+	expect(actions).toEqual(['edit']);
+});
+
+test('operator tests and removes a saved repository from the list', async ({ page }) => {
+	const actions = await installRepositoryAdministration(page, true);
+	await page.goto('/gitops/repositories');
+	const menu = page.getByRole('button', { name: 'Actions for QA source', exact: true });
+	await menu.click();
+	await page.getByRole('menuitem', { name: 'Test Connection', exact: true }).click();
+	await expect(page.getByText('Test passed: QA source', { exact: true })).toBeVisible();
+	await menu.click();
 	await page.getByRole('menuitem', { name: 'Remove', exact: true }).click();
 	await page
 		.getByRole('dialog', { name: 'Remove Git Repository' })
 		.getByRole('button', { name: 'Remove', exact: true })
 		.click();
-	await expect(actionsFor('QA renamed source')).toHaveCount(0);
+	await expect(menu).toHaveCount(0);
 	await page.reload();
-	await expect(page.getByText(repository.name, { exact: true }).first()).toBeVisible();
-	await expect(actionsFor('QA renamed source')).toHaveCount(0);
-	expect(actions).toEqual(['add', 'test', 'edit', 'remove']);
+	await expect(page.getByRole('link', { name: repository.name, exact: true })).toBeVisible();
+	await expect(menu).toHaveCount(0);
+	expect(actions).toEqual(['test', 'remove']);
+});
+
+test('repository details link to configuration and Back preserves the details page', async ({
+	page,
+	isMobile
+}) => {
+	const api = await installResourcePageAPI(page, {
+		responses: {
+			'/gitops/repositories/fixture-repo': { success: true, data: repository }
+		}
+	});
+	await page.goto('/gitops/repositories/fixture-repo');
+	if (isMobile) {
+		await page.getByRole('button', { name: 'More actions', exact: true }).click();
+		await page.getByRole('menuitem', { name: 'Edit', exact: true }).click();
+	} else {
+		await page.getByRole('link', { name: 'Edit', exact: true }).click();
+	}
+	await expect(page).toHaveURL(/\/gitops\/repositories\/fixture-repo\/edit/);
+	await expect(page.getByRole('textbox', { name: 'Repository Name' })).toHaveValue(repository.name);
+	await page.getByRole('textbox', { name: 'Repository Name' }).fill('Unsaved name');
+	await page.getByRole('link', { name: /^Back(?: to .+)?$/ }).click();
+	await expect(page).toHaveURL(/\/gitops\/repositories\/fixture-repo$/);
+	await expect(page.getByRole('heading', { name: repository.name, exact: true })).toBeVisible();
+	expect(api.mutations).toEqual([]);
 });
 
 test('repository reader can view details without management or import actions', async ({
@@ -604,11 +664,24 @@ test('repository reader can view details without management or import actions', 
 	}
 	await page.getByRole('menuitem', { name: 'View Details', exact: true }).click();
 	await expect(page.getByRole('heading', { name: repository.name, exact: true })).toBeVisible();
+	await expect(page.getByRole('link', { name: 'Edit', exact: true })).toHaveCount(0);
 	await page.goto('/gitops/repositories/fixture-repo/stacks');
 	await expect(page.getByRole('heading', { name: /Fixture repository/ })).toBeVisible();
 	await expect(page.getByRole('combobox', { name: 'Branch', exact: true })).toHaveCount(0);
 	await expect(page.getByRole('button', { name: 'Import', exact: true })).toHaveCount(0);
 });
+
+for (const path of ['/gitops/repositories/new', '/gitops/repositories/fixture-repo/edit']) {
+	test(`read-only users cannot open ${path}`, async ({ page }) => {
+		const api = await installResourcePageAPI(page, {
+			permissions: ['git-repositories:list', 'git-repositories:read'],
+			responses: {}
+		});
+		await page.goto(path);
+		await expect(page.getByText('Access denied - 403', { exact: true })).toBeVisible();
+		expect(api.mutations).toEqual([]);
+	});
+}
 
 test('changing a resource backup schedule persists after reloading the page', async ({
 	page,

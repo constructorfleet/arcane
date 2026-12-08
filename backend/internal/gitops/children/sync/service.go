@@ -175,7 +175,7 @@ func verifyDiscoveryRevision(repoPath, revision string) error {
 }
 
 // ReadStackSource reads a pinned Git bundle without writing a managed source or modifying Docker.
-func (s *Service) ReadStackSource(ctx context.Context, sync *projectpkg.GitOpsSync, serviceSource bool, revision string) (*types.SwarmStackSource, error) {
+func (s *Service) ReadStackSource(ctx context.Context, sync *projectpkg.GitOpsSync, revision string) (*types.SwarmStackSource, error) {
 	composePath := swarmCDComposePath(sync)
 	if !filepath.IsLocal(sync.ComposePath) || filepath.ToSlash(filepath.Clean(sync.ComposePath)) != sync.ComposePath ||
 		(!strings.HasSuffix(sync.ComposePath, ".yml") && !strings.HasSuffix(sync.ComposePath, ".yaml")) {
@@ -198,11 +198,7 @@ func (s *Service) ReadStackSource(ctx context.Context, sync *projectpkg.GitOpsSy
 		return nil, err
 	}
 	defer func() { _ = checkout.Close() }()
-	kind := "stack"
-	if serviceSource {
-		kind = "service"
-	}
-	if validationErr := gitrepo.ValidateRepositorySource(ctx, checkout, sync.ComposePath, kind); validationErr != nil {
+	if validationErr := gitrepo.ValidateRepositorySource(ctx, checkout, sync.ComposePath, "stack"); validationErr != nil {
 		return nil, common.Classify(common.ErrBadRequest, fmt.Errorf("validate repository source: %w", validationErr))
 	}
 
@@ -212,14 +208,13 @@ func (s *Service) ReadStackSource(ctx context.Context, sync *projectpkg.GitOpsSy
 		if readErr != nil {
 			return nil, common.Classify(common.ErrBadRequest, fmt.Errorf("read stack bundle: %w", readErr))
 		}
-		source.ServiceSource = serviceSource
 		return &source, nil
 	}
 	files, err := s.walkAndParseSyncDirectory(ctx, sync, repoPath)
 	if err != nil {
 		return nil, fmt.Errorf("read stack bundle: %w", err)
 	}
-	source := types.SwarmStackSource{ComposePath: composePath, ServiceSource: serviceSource}
+	source := types.SwarmStackSource{ComposePath: composePath}
 	for _, file := range files {
 		if file.RelativePath == composePath {
 			source.ComposeContent = string(file.Content)

@@ -105,7 +105,8 @@ func (m *EnvironmentMiddleware) Handle(c *echo.Context, next echo.HandlerFunc) e
 	envID := cmp.Or(c.Param(m.paramName), pathEnvID)
 	if m.controlPlane && hasMarker && envID == m.localID {
 		suffix := strings.TrimPrefix(req.URL.Path, apiEnvironmentsPrefix+envID)
-		if suffix == "/settings" || strings.HasPrefix(suffix, "/settings/") {
+		if suffix == "/settings" || strings.HasPrefix(suffix, "/settings/") ||
+			(req.Method == http.MethodPost && suffix == "/gitops/compose-source") {
 			return next(c)
 		}
 		return writeProxyError(c, http.StatusNotFound, "the control plane has no local Docker agent")

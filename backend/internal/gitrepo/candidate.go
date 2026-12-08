@@ -36,12 +36,24 @@ type candidateDocuments struct {
 const maxComposeCandidateSize = 2 << 20
 
 func matchesImportLayout(entry, kind string) bool {
+	if kind != "project" && kind != "stack" {
+		return false
+	}
 	parts := strings.Split(path.Dir(entry), "/")
 	switch parts[0] {
 	case "stacks", "services", "projects":
 		return parts[0] == kind+"s" && len(parts) > 1
+	}
+	if kind == "stack" {
+		return parts[0] != "."
+	}
+	switch path.Base(entry) {
+	case "stack.yml", "stack.yaml":
+		return false
+	case "compose.yml", "compose.yaml":
+		return len(parts) < 2 || parts[len(parts)-1] != "compose"
 	default:
-		return kind != "stack" || parts[0] != "."
+		return true
 	}
 }
 
@@ -96,7 +108,7 @@ func ValidateRepositorySource(ctx context.Context, checkout *os.Root, entry, kin
 		}
 		break
 	}
-	if len(docs.services) == 0 || (kind == "service" && len(docs.services) != 1) {
+	if len(docs.services) == 0 {
 		return errors.New("unexpected number of services for the import type")
 	}
 	for name, hasSource := range docs.services {
@@ -157,14 +169,10 @@ func (docs *candidateDocuments) check(entry, dir string) error {
 			delete(definition, "env_file")
 		}
 	}
-	switch docs.kind {
-	case "project":
+	if docs.kind == "project" {
 		return docs.checkProject(config, services, dir)
-	case "service":
-		return docs.checkService(entry, config, services)
-	default:
-		return docs.checkSwarm(config)
 	}
+	return docs.checkSwarm(config)
 }
 
 func (docs *candidateDocuments) composeModel(entry string, config map[string]any) (map[string]any, error) {
@@ -179,29 +187,6 @@ func (docs *candidateDocuments) composeModel(entry string, config map[string]any
 		options.SkipNormalization = true
 		options.ResolvePaths = false
 	})
-}
-
-func (docs *candidateDocuments) checkService(entry string, config, services map[string]any) error {
-	if config["include"] != nil {
-		return errors.New("an independent service source cannot include other Compose files")
-	}
-	for _, service := range services {
-		if candidateMap(service)["extends"] != nil {
-			return errors.New("an independent service source cannot extend another Compose service")
-		}
-	}
-
-	model, err := docs.composeModel(entry, config)
-	if err != nil {
-		return err
-	}
-	for _, option := range swarmLoader.GetUnsupportedProperties(model) {
-		// HiveMind maps these settings to the Swarm service API directly.
-		if option != "restart" && option != "security_opt" {
-			return fmt.Errorf("unsupported Swarm service option: %s", option)
-		}
-	}
-	return nil
 }
 
 func (docs *candidateDocuments) checkProject(config, services map[string]any, dir string) error {

@@ -6,9 +6,11 @@
 	import { DetailSection, KeyValueCard, KeyValueGrid } from '#lib/components/resource-detail/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { GitBranchIcon, OverviewIcon, RelatedIcon } from '#lib/icons/index.js';
-	import { ResourceDetailLayout } from '#lib/layouts/index.js';
+	import { ResourceDetailLayout, type ActionButton } from '#lib/layouts/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { useRepositoryUses } from '#lib/query/repository-uses.svelte.js';
+	import { isInAppPath } from '#lib/utils/auth.js';
+	import { hasShownPermission } from '#lib/utils/environments.js';
 	import { previousResourcePath, resourceDetailHref } from '#lib/utils/resource-navigation.js';
 
 	import RepositoryFiles from '../components/repository-files.svelte';
@@ -32,28 +34,30 @@
 		url.searchParams.set('browse', 'files');
 		void goto(url);
 	}
+	const actions = $derived.by(() => {
+		const buttons: ActionButton[] = [];
+		const editHref = resourceDetailHref(resolve('/(app)/gitops/repositories/[id]/edit', { id: repository.id }));
+		if (hasShownPermission('git-repositories:update') && isInAppPath(editHref)) {
+			buttons.push({ id: 'edit', placement: 'secondary', action: 'edit', label: m.common_edit(), href: editHref });
+		}
+		if (repository.enabled) {
+			buttons.push({
+				id: 'browse-files',
+				placement: 'primary',
+				icon: GitBranchIcon,
+				action: 'base',
+				label: m.browse_files(),
+				onclick: browse
+			});
+		}
+		return buttons;
+	});
 </script>
 
 {#if page.url.searchParams.get('browse') === 'files' && repository.enabled}
 	<RepositoryFiles {repository} />
 {:else}
-	<ResourceDetailLayout
-		title={repository.name}
-		icon={GitBranchIcon}
-		{backUrl}
-		actions={repository.enabled
-			? [
-					{
-						id: 'browse-files',
-						placement: 'primary',
-						icon: GitBranchIcon,
-						action: 'base',
-						label: m.browse_files(),
-						onclick: browse
-					}
-				]
-			: []}
-	>
+	<ResourceDetailLayout title={repository.name} icon={GitBranchIcon} {backUrl} {actions}>
 		{#snippet badges()}
 			<Badge variant={repository.enabled ? 'green' : 'gray'}
 				>{repository.enabled ? m.common_enabled() : m.common_disabled()}</Badge

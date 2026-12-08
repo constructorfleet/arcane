@@ -39,6 +39,10 @@ func TestDiscoverImportCandidates(t *testing.T) {
 	for name, content := range map[string]string{
 		"stacks/swarmcd/compose/compose.yml":   "services: {app: {image: busybox}}\nsecrets: {token: {file: ../secrets/token}}",
 		"stacks/swarmcd/secrets/token":         "sops encrypted fixture",
+		"legacy-stack/compose/compose.yml":     "version: '3.8'\nservices: {app: {image: busybox}}",
+		"modern-stack/compose/compose.yaml":    "services: {app: {image: busybox}}",
+		"named-stack/stack.yml":                "version: '3.8'\nservices: {app: {image: busybox}}",
+		"projects/nested/compose/compose.yml":  "services: {app: {image: busybox}}",
 		"flat/compose.yml":                     "version: '3.8'\nservices: {app: {image: busybox, deploy: {replicas: '${REPLICAS}'}}}\nconfigs: {settings: {file: ../shared/settings.txt}}",
 		"flat/.env":                            "REPLICAS=2\n",
 		"shared/settings.txt":                  "config fixture",
@@ -62,9 +66,9 @@ func TestDiscoverImportCandidates(t *testing.T) {
 		require.NoError(t, os.WriteFile(file, []byte(content), 0o600))
 	}
 	checks := map[string][]string{
-		"stack":   {"flat/compose.yml", "stacks/swarmcd/compose/compose.yml"},
-		"service": {"compose.yml", "flat/compose.yml", "old/compose.yml", "services/app/compose.yml", "services/modern/compose.yml"},
-		"project": {"compose.yml", "devices/compose.yml", "old/compose.yml", "projects/local-include/compose.yml", "projects/web/compose.yml"},
+		"stack":   {"flat/compose.yml", "legacy-stack/compose/compose.yml", "modern-stack/compose/compose.yaml", "named-stack/stack.yml", "stacks/swarmcd/compose/compose.yml"},
+		"service": {},
+		"project": {"compose.yml", "devices/compose.yml", "old/compose.yml", "projects/local-include/compose.yml", "projects/nested/compose/compose.yml", "projects/web/compose.yml"},
 	}
 	for kind, expected := range checks {
 		t.Run(kind, func(t *testing.T) {

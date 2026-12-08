@@ -45,7 +45,6 @@
 		repositories,
 		selectedIds = $bindable(),
 		requestOptions = $bindable(),
-		onEditRepository,
 		storageRepositoryIds,
 		backupRepositoryIds,
 		checkingRepositoryUses
@@ -53,7 +52,6 @@
 		repositories: Paginated<GitRepository>;
 		selectedIds: string[];
 		requestOptions: SearchPaginationSortRequest;
-		onEditRepository: (repository: GitRepository) => void;
 		storageRepositoryIds: ReadonlySet<string>;
 		backupRepositoryIds: ReadonlySet<string>;
 		checkingRepositoryUses: boolean;
@@ -317,7 +315,9 @@
 		</IfPermitted>
 
 		<IfPermitted perm="git-repositories:update">
-			<DropdownMenu.Item onclick={() => onEditRepository(item)}>
+			<DropdownMenu.Item
+				onclick={() => goto(resourceDetailHref(resolve('/(app)/gitops/repositories/[id]/edit', { id: item.id })))}
+			>
 				<PencilIcon class="size-4" />
 				{m.common_edit()}
 			</DropdownMenu.Item>

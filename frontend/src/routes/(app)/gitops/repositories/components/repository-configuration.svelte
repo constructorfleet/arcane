@@ -1,39 +1,62 @@
 <script lang="ts">
+	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
+	import { createMutation, useQueryClient } from '@tanstack/svelte-query';
 	import { untrack } from 'svelte';
+	import { toast } from 'svelte-sonner';
 	import { z } from 'zod/v4';
 
 	import FormInput from '#lib/components/form/form-input.svelte';
 	import SwitchWithLabel from '#lib/components/form/labeled-switch.svelte';
-	import SheetFooterActions from '#lib/components/sheets/sheet-footer-actions.svelte';
 	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
-	import * as ResponsiveDialog from '#lib/components/ui/responsive-dialog/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
+	import { GitBranchIcon } from '#lib/icons/index.js';
+	import { ResourceDetailLayout } from '#lib/layouts/index.js';
 	import { m } from '#lib/paraglide/messages.js';
+	import { queryKeys } from '#lib/query/query-keys.js';
+	import { gitRepositoryService } from '#lib/services/git-repository-service.js';
 	import type { GitRepository, GitRepositoryUse } from '#lib/types/gitops.js';
 	import type { GitRepositoryCreate, GitRepositoryUpdate } from '#lib/types/ui/gitops.js';
+	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { changedFields } from '#lib/utils/payload.js';
+	import { previousResourcePath } from '#lib/utils/resource-navigation.js';
 	import { createForm, preventDefault } from '#lib/utils/settings.svelte.js';
 
-	type GitRepositoryFormProps = {
-		open: boolean;
-		clearToken?: boolean;
-		clearSshKey?: boolean;
-		clearSigningKey?: boolean;
-		repositoryToEdit: GitRepository | null;
-		onSubmit: (detail: { repository: GitRepositoryCreate | GitRepositoryUpdate; isEditMode: boolean }) => void;
-		isLoading: boolean;
-	};
+	let { repositoryToEdit = null }: { repositoryToEdit?: GitRepository | null } = $props();
 
-	let {
-		open = $bindable(false),
-		clearToken = $bindable(false),
-		clearSshKey = $bindable(false),
-		clearSigningKey = $bindable(false),
-		repositoryToEdit = $bindable(),
-		onSubmit,
-		isLoading
-	}: GitRepositoryFormProps = $props();
+	let clearToken = $state(false);
+	let clearSshKey = $state(false);
+	let clearSigningKey = $state(false);
+	let formElement = $state<HTMLFormElement>();
+	const queryClient = useQueryClient();
+	const backUrl = $derived(
+		previousResourcePath(
+			page.url.href,
+			repositoryToEdit
+				? resolve('/(app)/gitops/repositories/[id]', { id: repositoryToEdit.id })
+				: resolve('/(app)/gitops/repositories')
+		)
+	);
+	const saveRepository = createMutation(() => ({
+		mutationFn: (payload: GitRepositoryCreate | GitRepositoryUpdate) =>
+			repositoryToEdit
+				? gitRepositoryService.updateRepository(repositoryToEdit.id, payload)
+				: gitRepositoryService.createRepository(payload as GitRepositoryCreate),
+		onSuccess: async () => {
+			toast.success(
+				repositoryToEdit
+					? m.common_update_success({ resource: m.resource_repository() })
+					: m.common_create_success({ resource: m.resource_repository() })
+			);
+			await queryClient.invalidateQueries({ queryKey: queryKeys.gitRepositories.all });
+			await goto(backUrl);
+		},
+		onError: (error) => {
+			toast.error(m.common_save_failed(), { description: extractApiErrorMessage(error) });
+		}
+	}));
 
 	type GitProvider = '' | 'github' | 'gitlab' | 'gitea' | 'bitbucket';
 
@@ -158,12 +181,7 @@
 		};
 	}
 
-	function handleSubmit() {
-		const data = form.validate();
-		if (tokenNeedsAttention && inputs.token) inputs.token.error = m.git_repository_token_url_change();
-		if (sshKeyNeedsAttention && inputs.sshKey) inputs.sshKey.error = m.git_repository_ssh_key_url_change();
-		if (!data || tokenNeedsAttention || sshKeyNeedsAttention) return;
-
+	function getPayload(data: z.infer<typeof formSchema>): GitRepositoryCreate | GitRepositoryUpdate {
 		const fields = repositoryFields(data, selectedAuthType.value, selectedSshHostKeyVerification.value);
 		const payload: GitRepositoryCreate | GitRepositoryUpdate = isEditMode
 			? changedFields(repositoryFields(formData, formData.authType, formData.sshHostKeyVerification), fields)
@@ -182,26 +200,39 @@
 			if (data.signingKeyPassphrase) payload.signingKeyPassphrase = data.signingKeyPassphrase;
 		}
 
-		onSubmit({ repository: payload, isEditMode });
+		return payload;
 	}
 
-	function handleOpenChange(newOpenState: boolean) {
-		clearToken = false;
-		clearSshKey = false;
-		clearSigningKey = false;
-		open = newOpenState;
+	const canSave = $derived(!isEditMode || Object.keys(getPayload(form.data())).length > 0);
+
+	function handleSubmit() {
+		if (saveRepository.isPending || !canSave) return;
+		const data = form.validate();
+		if (tokenNeedsAttention && inputs.token) inputs.token.error = m.git_repository_token_url_change();
+		if (sshKeyNeedsAttention && inputs.sshKey) inputs.sshKey.error = m.git_repository_ssh_key_url_change();
+		if (!data || tokenNeedsAttention || sshKeyNeedsAttention) return;
+		saveRepository.mutate(getPayload(data));
 	}
 </script>
 
-<ResponsiveDialog.Root
-	bind:open
-	onOpenChange={handleOpenChange}
-	variant="sheet"
-	title={isEditMode ? m.git_repository_edit_title() : m.git_repository_add_title()}
-	description={isEditMode ? m.common_edit_description() : m.common_add_description()}
-	contentClass="sm:max-w-md"
+<ResourceDetailLayout
+	title={repositoryToEdit?.name ?? m.git_repository_add_title()}
+	icon={GitBranchIcon}
+	{backUrl}
+	actions={[
+		{
+			id: 'save',
+			action: isEditMode ? 'save' : 'create',
+			placement: 'primary',
+			label: isEditMode ? m.common_save_changes() : m.common_add_button({ resource: m.resource_repository_cap() }),
+			onclick: () => formElement?.requestSubmit(),
+			loading: saveRepository.isPending,
+			disabled: saveRepository.isPending || !canSave
+		}
+	]}
 >
-	<form id="git-repository-form" onsubmit={preventDefault(handleSubmit)} class="grid gap-4 py-6">
+	<form bind:this={formElement} onsubmit={preventDefault(handleSubmit)} class="grid max-w-3xl gap-5 border-t pt-5">
+		<button type="submit" hidden disabled={saveRepository.isPending || !canSave}>{m.common_save_changes()}</button>
 		<FormInput label={m.git_repository_name()} type="text" placeholder={m.common_name_placeholder()} bind:input={inputs.name} />
 
 		<FormInput
@@ -401,17 +432,4 @@
 			bind:checked={inputs.enabled.value}
 		/>
 	</form>
-
-	{#snippet footer()}
-		<SheetFooterActions
-			onCancel={() => handleOpenChange(false)}
-			bind:open
-			cancelDisabled={isLoading}
-			submitAction={isEditMode ? 'save' : 'create'}
-			submitForm="git-repository-form"
-			submitDisabled={isLoading}
-			submitLoading={isLoading}
-			submitLabel={isEditMode ? m.common_save_changes() : m.common_add_button({ resource: m.resource_repository_cap() })}
-		/>
-	{/snippet}
-</ResponsiveDialog.Root>
+</ResourceDetailLayout>

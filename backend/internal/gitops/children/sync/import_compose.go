@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 
 	"getarcane.dev/arcane/v3/internal/common"
+	"getarcane.dev/arcane/v3/internal/gitrepo"
 	projectpkg "getarcane.dev/arcane/v3/internal/project"
 	"getarcane.dev/types/v3"
 )
@@ -17,8 +19,7 @@ func (s *Service) ImportComposeSource(ctx context.Context, target *projectpkg.Gi
 		return nil, common.Classify(common.ErrBadRequest, errors.New("select a repository-relative Compose file"))
 	}
 
-	// SwarmCD bundles keep files and secrets beside the compose directory.
-	// Preserve that directory layout when loading one as standalone Compose.
+	// Keep the layout when a repository explicitly places a nested bundle in projects/.
 	entry := filepath.Base(target.ComposePath)
 	if strings.HasSuffix("/"+target.ComposePath, "/"+types.SwarmCDComposePath) {
 		target.TargetType = "swarm_stack"
@@ -35,6 +36,15 @@ func (s *Service) ImportComposeSource(ctx context.Context, target *projectpkg.Gi
 	defer s.repoService.Discard(context.WithoutCancel(ctx), repoPath)
 	if revisionErr := verifyDiscoveryRevision(repoPath, revision); revisionErr != nil {
 		return nil, revisionErr
+	}
+
+	checkout, err := os.OpenRoot(repoPath)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = checkout.Close() }()
+	if validationErr := gitrepo.ValidateRepositorySource(ctx, checkout, target.ComposePath, "project"); validationErr != nil {
+		return nil, common.Classify(common.ErrBadRequest, fmt.Errorf("validate project repository source: %w", validationErr))
 	}
 
 	files, err := s.walkAndParseSyncDirectory(ctx, target, repoPath)

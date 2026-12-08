@@ -940,6 +940,9 @@ func (s *GitOpsSyncService) ImportComposeSource(ctx context.Context, environment
 }
 
 func (s *GitOpsSyncService) readImportedStack(ctx context.Context, environmentID string, req types.GitStackSourceImportRequest) (*types.SwarmStackSource, error) {
+	if req.ServiceSource {
+		return nil, common.Classify(common.ErrBadRequest, errors.New("standalone services cannot be imported from a repository"))
+	}
 	ctx, cancel := context.WithTimeout(ctx, defaultGitSyncTimeout)
 	defer cancel()
 	repository, err := s.repoService.GetRepositoryByID(ctx, req.RepositoryID)
@@ -955,7 +958,7 @@ func (s *GitOpsSyncService) readImportedStack(ctx context.Context, environmentID
 		ProjectName: strings.TrimSpace(req.StackName), Branch: strings.TrimSpace(req.Branch),
 		ComposePath: strings.TrimSpace(req.ComposePath), TargetType: "swarm_stack", SyncDirectory: true,
 		MaxSyncFiles: maxFiles, MaxSyncTotalSize: maxSize, MaxSyncBinarySize: maxBinary,
-	}, req.ServiceSource, req.Revision)
+	}, req.Revision)
 }
 
 func (s *GitOpsSyncService) ReviewImportedStack(ctx context.Context, environmentID string, req types.GitStackSourceImportRequest) (*types.StackImportReview, error) {

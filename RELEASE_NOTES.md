@@ -1,3 +1,10 @@
+# 3.0.1-cf.130
+
+- Open Add Repository and Edit on a shared repository configuration page. Return to the originating list or details page after saving.
+- Keep repository uses and authentication in the same form. Verify the direct links respect create and update permissions.
+- Filter SwarmCD stack bundles out of Project repository imports. Projects can save repository imports on a control plane without a local Docker agent.
+- Remove repository import from standalone Services. Existing service import links return to Services.
+
 # 3.0.1-cf.129
 
 - Show standalone Compose projects discovered on connected hosts in the Projects inventory before onboarding.

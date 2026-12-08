@@ -6,13 +6,13 @@ import { m } from '#lib/paraglide/messages.js';
 
 import { repositoryImportHref, resourceDetailHref } from './resource-navigation.js';
 
-type ComposeResourceKind = Parameters<typeof repositoryImportHref>[0];
+type ComposeResourceKind = Parameters<typeof repositoryImportHref>[0] | 'service';
 
 export function composeResourceLabel(kind: ComposeResourceKind): string {
 	return { stack: m.swarm_stack, service: m.swarm_service, compose: m.project }[kind]();
 }
 
-export function createComposeResourceAction(kind: ComposeResourceKind, canImport: boolean, env?: string): ActionButton {
+export function createComposeResourceAction(kind: ComposeResourceKind, canImport = false, env?: string): ActionButton {
 	const resource = composeResourceLabel(kind);
 	const editor = {
 		stack: '/(app)/swarm/stacks/new',
@@ -30,7 +30,7 @@ export function createComposeResourceAction(kind: ComposeResourceKind, canImport
 				label: m.create_from_scratch(),
 				onclick: () => goto(resourceDetailHref(resolve(editor[kind])))
 			},
-			...(canImport
+			...(canImport && kind !== 'service'
 				? [
 						{
 							id: 'import',

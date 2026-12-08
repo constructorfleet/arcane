@@ -302,9 +302,6 @@ func (h *GitOpsSyncHandler) ReviewImportedStack(ctx context.Context, input *Impo
 	if !permissions.Allows(authz.PermGitReposRead, "") {
 		return nil, huma.Error403Forbidden("permission denied: " + authz.PermGitReposRead)
 	}
-	if input.Body.ServiceSource && !permissions.Allows(authz.PermSwarmServicesCreate, input.EnvironmentID) {
-		return nil, huma.Error403Forbidden("permission denied: " + authz.PermSwarmServicesCreate)
-	}
 	review, err := h.syncService.ReviewImportedStack(ctx, input.EnvironmentID, input.Body)
 	if err != nil {
 		apiErr := common.ToAPIError(err)
@@ -319,9 +316,6 @@ func (h *GitOpsSyncHandler) ImportStackSource(ctx context.Context, input *Import
 	permissions, _ := middleware.PermissionsFromContext(ctx)
 	if !permissions.Allows(authz.PermGitReposRead, "") {
 		return nil, huma.Error403Forbidden("permission denied: " + authz.PermGitReposRead)
-	}
-	if input.Body.ServiceSource && !permissions.Allows(authz.PermSwarmServicesCreate, input.EnvironmentID) {
-		return nil, huma.Error403Forbidden("permission denied: " + authz.PermSwarmServicesCreate)
 	}
 
 	source, err := h.syncService.ImportStackSource(ctx, input.EnvironmentID, input.Body)

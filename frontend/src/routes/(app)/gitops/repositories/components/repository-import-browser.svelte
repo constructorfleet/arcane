@@ -14,7 +14,7 @@
 	import { swarmEnvironmentsQueryOptions } from '#lib/components/swarm/swarm-environments.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
-	import { ArrowLeftIcon, ProjectsIcon, ServicesIcon, StacksIcon } from '#lib/icons/index.js';
+	import { ArrowLeftIcon, ProjectsIcon, StacksIcon } from '#lib/icons/index.js';
 	import { ResourcePageLayout, type ActionButton } from '#lib/layouts/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { gitRepositoryListQuery } from '#lib/query/git-repositories.js';
@@ -41,7 +41,7 @@
 		loadError
 	}: {
 		id: string;
-		kind?: 'stack' | 'service' | 'compose';
+		kind?: 'stack' | 'compose';
 		chooseRepository?: boolean;
 		initialRepository?: GitRepository;
 		branchOptions: GitBranchesResponse['branches'];
@@ -71,9 +71,7 @@
 		...swarmEnvironmentsQueryOptions('swarm-stacks:create'),
 		enabled: kind !== 'compose'
 	}));
-	const environments = $derived(
-		(managerQuery.data?.managers ?? []).filter(({ id }) => kind !== 'service' || hasPermission('swarm-services:create', id))
-	);
+	const environments = $derived(managerQuery.data?.managers ?? []);
 	let target = $state(untrack(() => page.url.searchParams.get('env') ?? ''));
 	const env = $derived(
 		kind === 'compose' ? '0' : environments.some(({ id }) => id === target) ? target : (environments[0]?.id ?? '')
@@ -85,20 +83,14 @@
 			branchOptions[0]?.name ||
 			''
 	);
-	const nameLabel = $derived(
-		kind === 'compose'
-			? m.compose_import_project_name()
-			: kind === 'service'
-				? m.swarm_service_import_name()
-				: m.swarm_stack_import_stack_name()
-	);
+	const nameLabel = $derived(kind === 'compose' ? m.compose_import_project_name() : m.swarm_stack_import_stack_name());
 	const resource = $derived(composeResourceLabel(kind));
-	const resourceIcon = $derived({ stack: StacksIcon, service: ServicesIcon, compose: ProjectsIcon }[kind]);
-	const importTitle = $derived({ stack: m.import_stacks, service: m.import_services, compose: m.import_projects }[kind]());
+	const resourceIcon = $derived({ stack: StacksIcon, compose: ProjectsIcon }[kind]);
+	const importTitle = $derived({ stack: m.import_stacks, compose: m.import_projects }[kind]());
 	const reviewLabels = $derived({
 		saved: m.git_stack_review_saved,
-		observed: kind === 'service' ? m.git_service_review_existing : m.git_stack_review_existing,
-		new: kind === 'service' ? m.git_service_review_new : m.git_stack_review_new
+		observed: m.git_stack_review_existing,
+		new: m.git_stack_review_new
 	});
 	const title = $derived(
 		!chooseRepository && repository ? m.git_repository_stacks_title({ repository: repository.name }) : importTitle
@@ -152,7 +144,7 @@
 		queryFn: () => swarmService.getManagedStorage(env),
 		enabled: kind !== 'compose' && !!env && readableEnvironments('swarm-stacks:read').some(({ id }) => id === env)
 	}));
-	const used = $derived(new Set((kind === 'service' ? storage.data?.services : storage.data?.stacks) ?? []));
+	const used = $derived(new Set(storage.data?.stacks ?? []));
 	const badNames = $derived.by(() => {
 		const counts = new Map<string, number>();
 		for (const entry of entries) {
@@ -203,7 +195,7 @@
 		refetchOnWindowFocus: false,
 		refetchOnReconnect: false
 	}));
-	const sourceDirectories = new Map<string, typeof kind>([
+	const sourceDirectories = new Map<string, string>([
 		['stacks', 'stack'],
 		['services', 'service'],
 		['projects', 'compose']
@@ -219,7 +211,7 @@
 		const resultKey = `${sourceBranch}:${discovery.dataUpdatedAt}`;
 		if (appliedDiscovery === resultKey) return;
 		appliedDiscovery = resultKey;
-		entries = result.files.flatMap(({ path, composeServiceCount }) => {
+		entries = result.files.flatMap(({ path }) => {
 			const segments = path.split('/');
 			segments.pop();
 			const declaredKind = sourceDirectories.get(segments[0] ?? '');
@@ -229,7 +221,6 @@
 			}
 			if (segments.length > 1 && segments.at(-1) === 'compose') segments.pop();
 			if (kind === 'stack' && !segments.length) return [];
-			if (kind === 'service' && composeServiceCount !== undefined && composeServiceCount !== 1) return [];
 			const sourceName = segments.at(-1) || repositoryName;
 			const name = sourceName
 				.toLowerCase()
@@ -333,8 +324,7 @@
 							...(review?.request ?? request),
 							...(review ? { reviewRevision: review.review.revision } : {}),
 							...(review && reviewedIdentity ? { sopsAgeIdentity: reviewedIdentity } : {}),
-							stackName: entry.name,
-							...(kind === 'service' ? { serviceSource: true } : {})
+							stackName: entry.name
 						});
 						entry.needsSopsKey = saved.files?.some((file) => file.needsSopsKey);
 					}
@@ -366,7 +356,6 @@
 					branch,
 					composePath: entry.path,
 					stackName: entry.name,
-					...(kind === 'service' ? { serviceSource: true } : {}),
 					...(revision ? { revision } : {})
 				};
 				try {
@@ -398,11 +387,6 @@
 
 	function savedPath(entry: ImportEntry) {
 		const query = new URLSearchParams({ env: entry.savedEnv ?? env });
-		if (kind === 'service') {
-			query.set('fromStack', entry.name);
-			query.set('serviceSource', '1');
-			return resourceDetailHref(`${resolve('/(app)/swarm/services/source')}?${query}`);
-		}
 		query.set('tab', 'compose');
 		const path =
 			kind === 'compose' && entry.savedProjectId

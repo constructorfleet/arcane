@@ -1,34 +1,25 @@
 <script lang="ts">
-	import { createMutation, createQuery, useQueryClient } from '@tanstack/svelte-query';
+	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
+	import { createQuery } from '@tanstack/svelte-query';
 	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
-	import GitRepositoryFormSheet from '#lib/components/sheets/git-repository-sheet.svelte';
 	import { ResourcePageLayout, type ActionButton } from '#lib/layouts/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { gitRepositoryListQuery } from '#lib/query/git-repositories.js';
-	import { queryKeys } from '#lib/query/query-keys.js';
 	import { useRepositoryUses } from '#lib/query/repository-uses.svelte.js';
-	import { gitRepositoryService } from '#lib/services/git-repository-service.js';
-	import type { GitRepository } from '#lib/types/gitops.js';
-	import type { GitRepositoryCreate, GitRepositoryUpdate } from '#lib/types/ui/gitops.js';
-	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
+	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasShownPermission } from '#lib/utils/environments.js';
 	import { ResourceListPageState } from '#lib/utils/resource-list-page.svelte.js';
+	import { resourceDetailHref } from '#lib/utils/resource-navigation.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	import RepositoryTable from './components/repository-table.svelte';
 
 	let { data } = $props();
-	const queryClient = useQueryClient();
 
 	const pageState = new ResourceListPageState(untrack(() => data.repositoryRequestOptions));
-	let isRepositoryDialogOpen = $state(false);
-	let repositorySession = $state(0);
-	let clearToken = $state(false);
-	let clearSshKey = $state(false);
-	let clearSigningKey = $state(false);
-	let repositoryToEdit = $state<GitRepository | null>(null);
 	let isRefreshing = $state(false);
 	const repositoriesQuery = createQuery(() => ({
 		...gitRepositoryListQuery(pageState.requestOptions),
@@ -37,34 +28,6 @@
 	const repositories = $derived(repositoriesQuery.data ?? data.repositories);
 
 	const repositoryUses = useRepositoryUses();
-
-	const saveRepositoryMutation = createMutation(() => ({
-		mutationFn: ({
-			repository,
-			target
-		}: {
-			repository: GitRepositoryCreate | GitRepositoryUpdate;
-			target: GitRepository | null;
-		}) =>
-			target
-				? gitRepositoryService.updateRepository(target.id, repository as GitRepositoryUpdate)
-				: gitRepositoryService.createRepository(repository as GitRepositoryCreate),
-		onSuccess: async (_result, { target }) => {
-			toast.success(
-				target
-					? m.common_update_success({ resource: m.resource_repository() })
-					: m.common_create_success({ resource: m.resource_repository() })
-			);
-			await queryClient.invalidateQueries({ queryKey: queryKeys.gitRepositories.all });
-			clearToken = false;
-			clearSshKey = false;
-			clearSigningKey = false;
-			isRepositoryDialogOpen = false;
-		},
-		onError: (error) => {
-			toast.error(m.common_save_failed(), { description: extractApiErrorMessage(error) });
-		}
-	}));
 
 	async function refreshRepositories() {
 		isRefreshing = true;
@@ -78,34 +41,6 @@
 		});
 	}
 
-	function openCreateRepositoryDialog() {
-		repositoryToEdit = null;
-		clearToken = false;
-		clearSshKey = false;
-		clearSigningKey = false;
-		repositorySession += 1;
-		isRepositoryDialogOpen = true;
-	}
-
-	function openEditRepositoryDialog(repository: GitRepository) {
-		repositoryToEdit = repository;
-		clearToken = false;
-		clearSshKey = false;
-		clearSigningKey = false;
-		repositorySession += 1;
-		isRepositoryDialogOpen = true;
-	}
-
-	function handleRepositoryDialogSubmit({
-		repository,
-		isEditMode
-	}: {
-		repository: GitRepositoryCreate | GitRepositoryUpdate;
-		isEditMode: boolean;
-	}) {
-		saveRepositoryMutation.mutate({ repository, target: isEditMode && repositoryToEdit?.id ? repositoryToEdit : null });
-	}
-
 	const canCreateRepository = $derived(hasShownPermission('git-repositories:create'));
 
 	const actionButtons: ActionButton[] = $derived.by(() => {
@@ -116,7 +51,7 @@
 				action: 'create',
 				placement: 'primary',
 				label: m.common_add_button({ resource: m.resource_repository_cap() }),
-				onclick: openCreateRepositoryDialog
+				onclick: () => goto(resourceDetailHref(resolve('/(app)/gitops/repositories/new')))
 			});
 		}
 		buttons.push({
@@ -139,26 +74,9 @@
 			{repositories}
 			bind:selectedIds={pageState.selectedIds}
 			bind:requestOptions={pageState.requestOptions}
-			onEditRepository={openEditRepositoryDialog}
 			storageRepositoryIds={repositoryUses.storageRepositoryIds}
 			backupRepositoryIds={repositoryUses.backupRepositoryIds}
 			checkingRepositoryUses={repositoryUses.pending}
 		/>
-	{/snippet}
-
-	{#snippet additionalContent()}
-		{#if repositorySession > 0}
-			{#key repositorySession}
-				<GitRepositoryFormSheet
-					bind:clearToken
-					bind:clearSshKey
-					bind:clearSigningKey
-					bind:open={isRepositoryDialogOpen}
-					bind:repositoryToEdit
-					onSubmit={handleRepositoryDialogSubmit}
-					isLoading={saveRepositoryMutation.isPending}
-				/>
-			{/key}
-		{/if}
 	{/snippet}
 </ResourcePageLayout>

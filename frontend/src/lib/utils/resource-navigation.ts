@@ -19,7 +19,7 @@ export function resourceTableHref(href: string, tablePage: number | undefined): 
 	return contextualResourceHref(href, source.href);
 }
 
-export function repositoryImportHref(kind: 'stack' | 'service' | 'compose', environmentId?: string): string {
+export function repositoryImportHref(kind: 'stack' | 'compose', environmentId?: string): string {
 	const query = new URLSearchParams({ kind });
 	if (environmentId) query.set('env', environmentId);
 	return resourceDetailHref(`${resolve('/(app)/gitops/repositories/import')}?${query}`);

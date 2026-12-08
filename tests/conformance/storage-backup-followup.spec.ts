@@ -53,13 +53,19 @@ test('a declared repository use is saved and displayed before it is referenced',
 	});
 	await page.goto('/gitops/repositories');
 	await page.getByRole('button', { name: 'Add Repository', exact: true }).click();
-	const dialog = page.getByRole('dialog', { name: 'Add Git Repository' });
-	await dialog.getByRole('textbox', { name: 'Repository Name' }).fill('New source');
-	await dialog
+	await expect(page).toHaveURL(/\/gitops\/repositories\/new/);
+	const config = page.getByRole('main');
+	await config.getByRole('textbox', { name: 'Repository Name' }).fill('New source');
+	await config
 		.getByRole('textbox', { name: 'Repository URL' })
 		.fill('https://git.example.test/new.git');
-	await dialog.getByRole('checkbox', { name: 'Import source', exact: true }).check();
-	await dialog.getByRole('button', { name: 'Add Repository', exact: true }).click();
+	await config.getByText('Import source', { exact: true }).click();
+	await config
+		.locator('[data-slot="resource-header-row"]')
+		.filter({ has: page.getByRole('heading', { name: 'Add Git Repository', exact: true }) })
+		.getByRole('button', { name: 'Add Repository', exact: true })
+		.click();
+	await expect(page).toHaveURL(/\/gitops\/repositories$/);
 	await page.reload();
 	await expect(
 		page.getByRole('button', { name: 'Actions for New source', exact: true })
@@ -68,7 +74,30 @@ test('a declared repository use is saved and displayed before it is referenced',
 	await expect(page.getByText('Backup destination', { exact: true })).toBeVisible();
 });
 
-for (const kind of ['stack', 'service', 'compose'] as const) {
+test('Services can be created from scratch and old service import links return to Services', async ({
+	page
+}) => {
+	const api = await installResourcePageAPI(page, {
+		responses: { '/swarm/services': resourcePage([]) }
+	});
+	await page.goto('/swarm/services?env=manager-a');
+	await page.getByRole('button', { name: 'New Service', exact: true }).click();
+	await expect(
+		page.getByRole('menuitem', { name: 'Create from scratch', exact: true })
+	).toBeVisible();
+	await expect(
+		page.getByRole('menuitem', { name: 'Import from repository', exact: true })
+	).toHaveCount(0);
+	await page.getByRole('menuitem', { name: 'Create from scratch', exact: true }).click();
+	await expect(page).toHaveURL(/\/swarm\/services\/source/);
+	await page.goto('/gitops/repositories/import?kind=service&repository=source&env=manager-a');
+	await expect(page).toHaveURL(/\/swarm\/services\?env=manager-a/);
+	expect(
+		api.requests.filter(({ path }) => path.startsWith('/gitops/repositories/source'))
+	).toHaveLength(0);
+});
+
+for (const kind of ['stack', 'compose'] as const) {
 	test(`${kind} create menu discovers named resources from the repository automatically`, async ({
 		page
 	}) => {
@@ -166,15 +195,10 @@ for (const kind of ['stack', 'service', 'compose'] as const) {
 			});
 		});
 		const list = kind === 'compose' ? '/projects' : `/swarm/${kind}s?env=manager-a`;
-		const resource = { stack: 'Stack', service: 'Service', compose: 'Project' }[kind];
+		const resource = { stack: 'Stack', compose: 'Project' }[kind];
 		const create = `New ${resource}`;
 		const importLabel = 'Import from repository';
-		const scratch =
-			kind === 'compose'
-				? '/projects/new'
-				: kind === 'service'
-					? '/swarm/services/source'
-					: '/swarm/stacks/new';
+		const scratch = kind === 'compose' ? '/projects/new' : '/swarm/stacks/new';
 		await page.goto(list);
 		await page.getByRole('button', { name: create, exact: true }).click();
 		await page.getByRole('menuitem', { name: 'Create from scratch', exact: true }).click();
@@ -195,7 +219,7 @@ for (const kind of ['stack', 'service', 'compose'] as const) {
 		await page.getByRole('option', { name: 'Import repo' }).click();
 		await expect(
 			page.getByRole('heading', {
-				name: `Import ${{ stack: 'stacks', service: 'services', compose: 'projects' }[kind]}`,
+				name: `Import ${{ stack: 'stacks', compose: 'projects' }[kind]}`,
 				exact: true
 			})
 		).toBeVisible();
@@ -206,7 +230,7 @@ for (const kind of ['stack', 'service', 'compose'] as const) {
 			).toHaveCount(candidate === kind ? 1 : 0);
 		}
 		await expect(page.getByRole('button', { name: 'Actions for multi', exact: true })).toHaveCount(
-			kind === 'service' ? 0 : 1
+			1
 		);
 		await expect(
 			page.getByRole('button', { name: 'Actions for Import repo', exact: true })
@@ -230,8 +254,7 @@ for (const kind of ['stack', 'service', 'compose'] as const) {
 		}
 
 		const row = page.getByRole('row').filter({ hasText: 'demo/compose.yml' });
-		const name =
-			kind === 'stack' ? 'Stack name' : kind === 'service' ? 'Service name' : 'Project name';
+		const name = kind === 'stack' ? 'Stack name' : 'Project name';
 		await expect(row.getByRole('textbox', { name, exact: true })).toHaveValue('demo');
 		const importButton = page.getByRole('button', { name: 'Import', exact: true });
 		const selectAll = page.getByRole('checkbox', { name: 'Select all', exact: true });
@@ -256,8 +279,7 @@ for (const kind of ['stack', 'service', 'compose'] as const) {
 					branch: 'main',
 					composePath: 'demo/compose.yml',
 					revision: 'a'.repeat(40),
-					stackName: 'demo',
-					...(kind === 'service' ? { serviceSource: true } : {})
+					stackName: 'demo'
 				}),
 				expect.objectContaining({ stackName: 'other', composePath: 'other/compose.yml' })
 			]);
@@ -267,11 +289,7 @@ for (const kind of ['stack', 'service', 'compose'] as const) {
 		}
 		await row.getByRole('link', { name: /Imported.*demo/ }).click();
 		await expect(page).toHaveURL(
-			kind === 'compose'
-				? /\/projects\/project-contract/
-				: kind === 'service'
-					? /\/swarm\/services\/source.*fromStack=demo/
-					: /\/swarm\/stacks\/demo/
+			kind === 'compose' ? /\/projects\/project-contract/ : /\/swarm\/stacks\/demo/
 		);
 		expect(saves).toEqual([
 			expect.objectContaining({
@@ -279,8 +297,7 @@ for (const kind of ['stack', 'service', 'compose'] as const) {
 				branch: 'main',
 				composePath: 'demo/compose.yml',
 				revision: 'a'.repeat(40),
-				...(kind === 'compose' ? { projectName: 'demo' } : { stackName: 'demo', reviewRevision }),
-				...(kind === 'service' ? { serviceSource: true } : {})
+				...(kind === 'compose' ? { projectName: 'demo' } : { stackName: 'demo', reviewRevision })
 			}),
 			expect.objectContaining({ composePath: 'other/compose.yml' })
 		]);

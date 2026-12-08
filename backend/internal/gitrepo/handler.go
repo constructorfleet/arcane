@@ -55,7 +55,7 @@ type (
 		Branch      string `query:"branch" doc:"Branch to browse"`
 		Path        string `query:"path" doc:"Path within repository (optional)"`
 		Revision    string `query:"revision" doc:"Expected branch revision (optional)"`
-		ImportKind  string `query:"importKind" enum:"stack,service,project" doc:"Filter to candidates compatible with this import workflow"`
+		ImportKind  string `query:"importKind" enum:"stack,project" doc:"Filter to candidates compatible with this import workflow"`
 		ComposeOnly bool   `query:"composeOnly" doc:"Find Compose entry files in the branch"`
 	}
 

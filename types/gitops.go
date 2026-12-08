@@ -13,7 +13,7 @@ type (
 		Revision        string `json:"revision,omitempty" pattern:"^[a-f0-9]{40}$"`
 		ReviewRevision  string `json:"reviewRevision,omitempty" pattern:"^[a-f0-9]{64}$"`
 		SOPSAgeIdentity string `json:"sopsAgeIdentity,omitempty" writeOnly:"true"`
-		ServiceSource   bool   `json:"serviceSource,omitempty"`
+		ServiceSource   bool   `json:"serviceSource,omitempty" doc:"Standalone service repository import is retired. Omit this field."`
 	}
 
 	StackImportReview struct {

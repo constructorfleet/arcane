@@ -5,7 +5,7 @@
 
 	let { data }: import('./$types').PageProps = $props();
 	const requestedKind = $derived(page.url.searchParams.get('kind'));
-	const kind = $derived(requestedKind === 'compose' || requestedKind === 'service' ? requestedKind : 'stack');
+	const kind = $derived(requestedKind === 'compose' ? 'compose' : 'stack');
 </script>
 
 {#key `${data.id}:${kind}`}

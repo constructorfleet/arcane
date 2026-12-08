@@ -685,3 +685,17 @@ func TestControlPlaneRejectsLocalEngineRequests(t *testing.T) {
 		})
 	}
 }
+
+func TestControlPlaneRoutesProjectImportToManager(t *testing.T) {
+	e := echo.New()
+	response := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodPost, "/api/agents/0/gitops/compose-source", http.NoBody)
+	middleware := &EnvironmentMiddleware{controlPlane: true, localID: "0", paramName: "id"}
+	called := false
+	require.NoError(t, middleware.Handle(e.NewContext(request, response), func(c *echo.Context) error {
+		called = true
+		return c.NoContent(http.StatusNoContent)
+	}))
+	assert.True(t, called)
+	assert.Equal(t, http.StatusNoContent, response.Code)
+}
