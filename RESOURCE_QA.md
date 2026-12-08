@@ -676,6 +676,11 @@ semantic diffing and project host matching still need their own coverage.
       referenced the pre-existing names. Editing a recovery copy changes the
       saved bundle. To change the external object itself, provision a new object
       name and update the workload's Compose reference.
+- [x] Recreated an external config, a SOPS-backed external secret, and an
+      external overlay in an isolated Swarm using Docker and SOPS. Native
+      stack deployment mounted the expected data and attached the overlay.
+      The saved ciphertext remained intact. The recovery order is documented
+      in [SWARM-FORK.md](SWARM-FORK.md#recover-external-swarm-objects-before-deploying-their-consumers).
 - [ ] Extend shared-input discovery during adoption, including accepting a
       missing shared secret once and selecting its consuming bindings. Verify
       cross-agent operation and document recovery order for external objects.
@@ -747,10 +752,16 @@ direct links. Navigation visibility is independent of authorization.
       deploy host, including an already saved or ambiguous match. Keep the
       shared values and local overrides work separate from the manual stack
       cut. Confirm portability for retained external Docker objects.
-- [ ] Finish validating interpolated file paths in initial Project import,
-      including Compose includes with their own environment and project root.
-      Also cover a referenced non-default env file such as `project.env`,
-      which discovery accepted but the save path rejected during cf.130 QA.
+- [x] Validate scoped Compose includes during Project repository discovery
+      and import. Acceptance tests cover explicit and default include
+      environment files, variable precedence, a shared project directory for
+      included overrides, and a backing-file path that escapes the bundle.
+      Browser QA saved the included source on a socketless control plane.
+      Native Docker Compose loaded that bundle and passed the expected value
+      from the interpolated environment file to a disposable container.
+- [ ] Handle repository files whose names collide with reserved HiveMind
+      workspace paths. Discovery accepted a referenced root-level
+      `project.env` during cf.130 QA, while saving rejected that filename.
 - [ ] Complete full System restore and object-storage backup destination
       coverage. Finish selective restore and the remaining shared file browser
       entry points tracked by QA-BROWSER-01.

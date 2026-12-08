@@ -82,3 +82,38 @@ func TestDiscoverImportCandidates(t *testing.T) {
 		})
 	}
 }
+
+func TestProjectRepositoryDiscoveryUsesComposeIncludeEnvironment(t *testing.T) {
+	root := t.TempDir()
+	files := map[string]string{
+		"projects/scoped/compose.yml": `include:
+  - path: [source/app.yml, overrides/extra.yml]
+    project_directory: runtime
+    env_file: [parameters/defaults.env, parameters/extra.env]
+  - path: sibling/compose-part.yml
+`,
+		"projects/scoped/.env":                     "RUN_ENV=chosen.env\n",
+		"projects/scoped/parameters/defaults.env":  "RUN_ENV=wrong.env\nPREFIX=shared\n",
+		"projects/scoped/parameters/extra.env":     "EXTRA_ENV=${PREFIX}.env\n",
+		"projects/scoped/source/app.yml":           "services: {app: {image: busybox, env_file: ['${RUN_ENV:?}']}}\n",
+		"projects/scoped/overrides/extra.yml":      "services: {app: {env_file: ['${EXTRA_ENV:?}']}}\n",
+		"projects/scoped/runtime/chosen.env":       "RUN=1\n",
+		"projects/scoped/runtime/shared.env":       "EXTRA=1\n",
+		"projects/scoped/sibling/.env":             "EXTRA_ENV=sibling.env\n",
+		"projects/scoped/sibling/sibling.env":      "SIBLING=1\n",
+		"projects/scoped/sibling/compose-part.yml": "services: {sibling: {image: busybox, env_file: ['${EXTRA_ENV:?}']}}\n",
+		"projects/escape/compose.yml":              "include: [nested/compose-part.yml]\n",
+		"projects/escape/nested/.env":              "BACKING=../../scoped/runtime/chosen.env\n",
+		"projects/escape/nested/compose-part.yml":  "services: {app: {image: busybox, env_file: ['${BACKING:?}']}}\n",
+	}
+	for name, content := range files {
+		file := filepath.Join(root, name)
+		require.NoError(t, os.MkdirAll(filepath.Dir(file), 0o700))
+		require.NoError(t, os.WriteFile(file, []byte(content), 0o600))
+	}
+
+	candidates, err := discoverComposeFiles(t.Context(), root, "project")
+	require.NoError(t, err)
+	require.Len(t, candidates, 1)
+	require.Equal(t, "projects/scoped/compose.yml", candidates[0].Path)
+}

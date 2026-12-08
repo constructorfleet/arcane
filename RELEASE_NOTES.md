@@ -1,3 +1,8 @@
+# 3.0.1-cf.131
+
+- Resolve a Compose Project include’s own environment and working directory during repository discovery and import. Keep include and backing file paths inside the repository source.
+- Document native recovery order for shared Swarm overlays and external configs and secrets using the recovery copies in saved bundles.
+
 # 3.0.1-cf.130
 
 - Open Add Repository and Edit on a shared repository configuration page. Return to the originating list or details page after saving.

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -24,7 +25,6 @@ import (
 type candidateDocuments struct {
 	ctx       context.Context
 	root      *os.Root
-	env       projects.EnvMap
 	services  map[string]bool
 	active    map[string]bool
 	kind      string
@@ -92,10 +92,10 @@ func ValidateRepositorySource(ctx context.Context, checkout *os.Root, entry, kin
 	}
 
 	docs := &candidateDocuments{
-		ctx: ctx, root: root, kind: kind, env: env, services: map[string]bool{}, active: map[string]bool{},
+		ctx: ctx, root: root, kind: kind, services: map[string]bool{}, active: map[string]bool{},
 		flatSwarm: !canonicalBundle && kind != "project",
 	}
-	if checkErr := docs.check(entry, dir); checkErr != nil {
+	if checkErr := docs.check(entry, dir, env); checkErr != nil {
 		return checkErr
 	}
 	for _, basename := range []string{"compose.override.yaml", "compose.override.yml", "docker-compose.override.yml", "docker-compose.override.yaml"} {
@@ -103,7 +103,7 @@ func ValidateRepositorySource(ctx context.Context, checkout *os.Root, entry, kin
 		if _, statErr := candidateFileInfo(root, override); errors.Is(statErr, fs.ErrNotExist) {
 			continue
 		}
-		if checkErr := docs.check(override, dir); checkErr != nil {
+		if checkErr := docs.check(override, dir, env); checkErr != nil {
 			return checkErr
 		}
 		break
@@ -119,7 +119,7 @@ func ValidateRepositorySource(ctx context.Context, checkout *os.Root, entry, kin
 	return nil
 }
 
-func (docs *candidateDocuments) check(entry, dir string) error {
+func (docs *candidateDocuments) check(entry, dir string, env projects.EnvMap) error {
 	if err := docs.ctx.Err(); err != nil {
 		return err
 	}
@@ -138,7 +138,7 @@ func (docs *candidateDocuments) check(entry, dir string) error {
 		return err
 	}
 	if docs.kind == "project" {
-		config, err = docs.composeModel(entry, config)
+		config, err = docs.composeModel(entry, config, env)
 		if err != nil {
 			return err
 		}
@@ -170,15 +170,15 @@ func (docs *candidateDocuments) check(entry, dir string) error {
 		}
 	}
 	if docs.kind == "project" {
-		return docs.checkProject(config, services, dir)
+		return docs.checkProject(config, services, dir, env)
 	}
-	return docs.checkSwarm(config)
+	return docs.checkSwarm(config, env)
 }
 
-func (docs *candidateDocuments) composeModel(entry string, config map[string]any) (map[string]any, error) {
+func (docs *candidateDocuments) composeModel(entry string, config map[string]any, env projects.EnvMap) (map[string]any, error) {
 	return composeLoader.LoadModelWithContext(docs.ctx, composeTypes.ConfigDetails{
 		ConfigFiles: []composeTypes.ConfigFile{{Filename: entry, Config: config}},
-		Environment: docs.env,
+		Environment: env,
 		WorkingDir:  docs.root.Name(),
 	}, func(options *composeLoader.Options) {
 		options.SetProjectName("repository-import", true)
@@ -189,30 +189,14 @@ func (docs *candidateDocuments) composeModel(entry string, config map[string]any
 	})
 }
 
-func (docs *candidateDocuments) checkProject(config, services map[string]any, dir string) error {
+func (docs *candidateDocuments) checkProject(config, services map[string]any, dir string, env projects.EnvMap) error {
 	for _, item := range candidateList(config["include"]) {
 		values := candidateMap(item)
 		if values == nil {
 			values = map[string]any{"path": item}
 		}
-		for _, name := range candidateList(values["path"]) {
-			included, err := docs.file(dir, name, false)
-			if err != nil {
-				return err
-			}
-			includeDir := path.Dir(included)
-			if specified, ok := values["project_directory"]; ok {
-				includeDir, err = candidatePath(dir, specified)
-				if err != nil {
-					return err
-				}
-			}
-			if envErr := docs.envFiles(dir, values["env_file"]); envErr != nil {
-				return envErr
-			}
-			if checkErr := docs.check(included, includeDir); checkErr != nil {
-				return checkErr
-			}
+		if err := docs.checkInclude(dir, values, env); err != nil {
+			return err
 		}
 	}
 	for _, service := range services {
@@ -221,7 +205,7 @@ func (docs *candidateDocuments) checkProject(config, services map[string]any, di
 			if err != nil {
 				return err
 			}
-			if checkErr := docs.check(extended, dir); checkErr != nil {
+			if checkErr := docs.check(extended, dir, env); checkErr != nil {
 				return checkErr
 			}
 		}
@@ -229,7 +213,83 @@ func (docs *candidateDocuments) checkProject(config, services map[string]any, di
 	return nil
 }
 
-func (docs *candidateDocuments) checkSwarm(config map[string]any) error {
+func (docs *candidateDocuments) checkInclude(dir string, values map[string]any, parentEnv projects.EnvMap) error {
+	names := candidateList(values["path"])
+	entries := make([]string, 0, len(names))
+	for _, name := range names {
+		entry, err := docs.file(dir, name, false)
+		if err != nil {
+			return err
+		}
+		entries = append(entries, entry)
+	}
+	if len(entries) == 0 {
+		return nil
+	}
+
+	// Compose loads an include's base and override files with one project directory.
+	projectDir := path.Dir(entries[0])
+	if specified, exists := values["project_directory"]; exists {
+		resolved, err := candidatePath(dir, specified)
+		if err != nil {
+			return err
+		}
+		projectDir = resolved
+	}
+	env, err := docs.includeEnvironment(dir, projectDir, candidateList(values["env_file"]), parentEnv)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if checkErr := docs.check(entry, projectDir, env); checkErr != nil {
+			return checkErr
+		}
+	}
+	return nil
+}
+
+func (docs *candidateDocuments) includeEnvironment(dir, projectDir string, paths []any, parentEnv projects.EnvMap) (projects.EnvMap, error) {
+	if len(paths) == 0 {
+		filename := path.Join(projectDir, ".env")
+		info, err := candidateFileInfo(docs.root, filename)
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			return parentEnv, nil
+		case err != nil:
+			return nil, err
+		case info.IsDir():
+			return parentEnv, nil
+		}
+		paths = []any{filename}
+		dir = "."
+	}
+
+	local := make(projects.EnvMap)
+	for _, value := range paths {
+		if filename, ok := value.(string); ok && filename == "/dev/null" {
+			continue
+		}
+		filename, err := docs.file(dir, value, false)
+		if err != nil {
+			return nil, err
+		}
+		content, err := readCandidateFile(docs.root, filename)
+		if err != nil {
+			return nil, err
+		}
+		lookup := maps.Clone(local)
+		maps.Copy(lookup, parentEnv)
+		parsed, err := projects.ParseProjectEnvContent(string(content), lookup)
+		if err != nil {
+			return nil, fmt.Errorf("read include environment %q: %w", filename, err)
+		}
+		maps.Copy(local, parsed)
+	}
+	maps.Copy(local, parentEnv)
+	return local, nil
+}
+
+func (docs *candidateDocuments) checkSwarm(config map[string]any, env projects.EnvMap) error {
 	version := swarmSchema.Version(config)
 	if _, explicit := config["version"]; !explicit && docs.version != "" {
 		version = docs.version
@@ -243,7 +303,7 @@ func (docs *candidateDocuments) checkSwarm(config map[string]any) error {
 	delete(config, "name")
 	_, err := swarmLoader.Load(swarmTypes.ConfigDetails{
 		Version: version, WorkingDir: docs.root.Name(),
-		ConfigFiles: []swarmTypes.ConfigFile{{Config: config}}, Environment: docs.env,
+		ConfigFiles: []swarmTypes.ConfigFile{{Config: config}}, Environment: env,
 	})
 	if err != nil {
 		return err

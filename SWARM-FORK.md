@@ -199,6 +199,39 @@ Protect values from logs, metrics, diffs, frontend caches, and Git. Standalone
 containers do not natively support Swarm secrets; offer a separately documented
 secret delivery mechanism rather than pretending they do.
 
+#### Recover external Swarm objects before deploying their consumers
+
+For an external Compose entry, use its explicit `name:` or its Compose key
+when no name is set. A shared-input binding can keep a recovery copy under
+`files/external/<name>` for configs or `secrets/external/<name>` for secrets.
+Docker inspection can supply a config's contents. Restore a missing secret
+from its SOPS recovery copy or obtain the value from the operator. Keep the age
+identity separate from the saved bundle.
+
+1. Bring up the Swarm and the registry access the stacks need to pull their
+   images. If a base stack owns a shared overlay, recover that stack first.
+   For an operator-owned overlay, recreate it under its external name using
+   its saved driver options, IPAM settings, and attachability.
+2. On a manager, create missing external configs and secrets using their exact
+   names. Use the recovery copy that matches the intended deployment if
+   consuming bundles contain differing copies. Leave a correct existing
+   object in place. For changed contents, create a new object name and update
+   the consuming Compose references.
+3. Deploy consumers from their saved Compose. Keep file-backed objects with
+   their owning bundles. Decrypt file-backed secrets only in a private
+   deployment copy and retain the encrypted bundle for recovery.
+
+For a config and an extensionless binary-format SOPS secret, run these from
+the bundle root after configuring the recovery age identity. Check for
+existing objects before running either create command.
+
+```bash
+docker config create "$config_name" "files/external/$config_name"
+set -o pipefail
+sops decrypt --input-type binary --output-type binary "secrets/external/$secret_name" |
+  docker secret create "$secret_name" -
+```
+
 ### Direct and repository-managed stacks
 
 One deployment pipeline consumes an immutable bundle of Compose, config files,

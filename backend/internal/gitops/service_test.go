@@ -1695,3 +1695,27 @@ func TestProjectRepositoryImportRejectsSwarmCDBundle(t *testing.T) {
 	require.ErrorIs(t, err, common.ErrBadRequest)
 	require.NoDirExists(t, filepath.Join(fixture.projectsDir, "swarm-app"))
 }
+
+func TestProjectRepositoryImportSavesIncludeWithLocalBackingFiles(t *testing.T) {
+	fixture := setupGitOpsBackupTestService(t)
+	pushRemoteCommit(t, fixture.remote, fixture.repoURL, "Project with isolated include environment", map[string]string{
+		"projects/demo/compose.yml": `include:
+  - path: component/source.yml
+    project_directory: runtime
+    env_file: variables/include.env
+`,
+		"projects/demo/variables/include.env": "RUNTIME_ENV=app.env\n",
+		"projects/demo/component/source.yml":  "services: {app: {image: busybox, env_file: ['${RUNTIME_ENV:?}']}}\n",
+		"projects/demo/runtime/app.env":       "FIXTURE_VALUE=works\n",
+	})
+	request := types.GitComposeSourceImportRequest{
+		RepositoryID: "repo-backup", Branch: "main", ComposePath: "projects/demo/compose.yml", ProjectName: "repo-includes",
+	}
+	project, err := fixture.service.ImportComposeSource(t.Context(), "0", request, types.SystemUser)
+	require.NoError(t, err)
+	require.Equal(t, "repo-includes", project.Name)
+	root := filepath.Join(fixture.projectsDir, project.Name)
+	backing, err := os.ReadFile(filepath.Join(root, "runtime", "app.env"))
+	require.NoError(t, err)
+	require.Equal(t, "FIXTURE_VALUE=works\n", string(backing))
+}
