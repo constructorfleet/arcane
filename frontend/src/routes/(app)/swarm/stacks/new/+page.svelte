@@ -40,7 +40,7 @@
 	import { createComposeEditorSchema, submitComposeResourceForm, templateNameSlug } from '#lib/utils/compose-flow.js';
 	import { environmentHref } from '#lib/utils/environments.js';
 	import { changedFields } from '#lib/utils/payload.js';
-	import { resourceDetailHref, repositoryImportHref } from '#lib/utils/resource-navigation.js';
+	import { resourceDetailHref } from '#lib/utils/resource-navigation.js';
 	import { previousResourcePath } from '#lib/utils/resource-parent.js';
 	import { preventDefault, createForm } from '#lib/utils/settings.svelte.js';
 	import { stageObservedStackSecrets } from '#lib/utils/stack-resource-source.js';
@@ -623,7 +623,7 @@
 						variant="inline"
 						error={inputs.name.error ?? undefined}
 						originalValue={initialName}
-						placeholder={m.compose_project_name_placeholder()}
+						placeholder={data.serviceSource ? m.new_service_name_placeholder() : m.new_stack_name_placeholder()}
 						canEdit={!ui.saving}
 					/>
 				</ResourceHeaderIdentity>
@@ -651,14 +651,6 @@
 						title={m.common_remove()}
 						disabled={ui.saving || ui.deploying}
 						onclick={removeServiceSource}
-					/>
-				{/if}
-				{#if !isEditMode && !data.adoptedStackName && hasPermission('swarm-stacks:create', destinationId) && hasPermission('git-repositories:read', '') && (!data.serviceSource || hasPermission('swarm-services:create', destinationId))}
-					<ArcaneButton
-						action="pull"
-						{size}
-						customLabel={m.swarm_stack_import_git()}
-						href={repositoryImportHref(data.serviceSource ? 'service' : 'stack', destinationId)}
 					/>
 				{/if}
 				<ArcaneButton

@@ -1,3 +1,14 @@
+# 3.0.1-cf.126
+
+- Link configs and secrets in saved Swarm stacks and standalone services to shared inputs. A shared edit writes each inheriting bundle. A local override writes one bundle and can resume inheritance.
+- Track external Swarm config and secret names and keep recovery files in their owning bundles. External references continue to resolve the original named Docker objects on deploy.
+- Persist bindings in the database, protect shared secrets at rest, and write SOPS ciphertext to bundles. Failed writes remain pending and must be resolved before deploying the affected bundle.
+- Isolated QA verified propagation and overrides on filesystem and Git-backed storage, explicit deployment from saved inputs, and named external configs and secrets on both Swarm owner types.
+- Require the managed Git checkout’s upstream to match an enabled Git Repositories entry with the Managed storage use. The repository and its branch appear in Managed Storage.
+- Use Projects consistently in managed storage, repository imports, templates, backups, and container actions.
+- Use the same New menu for stacks, services, and projects. Repository imports discover named candidates automatically and allow individual or batch imports.
+- Filter repository candidates by workflow, Compose compatibility, and resolvable backing files. Stack imports accept the SwarmCD layout and named Compose directories that pass Docker’s v3 checks.
+
 # 3.0.1-cf.125
 
 - Move Cluster under Configuration. Separate fleet health in Overview from agent connectivity and Swarm membership in Hosts.

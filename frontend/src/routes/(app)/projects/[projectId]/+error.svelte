@@ -6,7 +6,7 @@
 </script>
 
 <ResourceErrorPage
-	fallbackTitle={m.common_load_failed({ resource: m.compose_workload() })}
+	fallbackTitle={m.common_load_failed({ resource: m.project() })}
 	backLabel={m.common_back_to({ resource: m.projects_title() })}
 	backHref={resolve('/(app)/projects')}
 />

@@ -101,33 +101,48 @@ test('repository discovery imports selected stacks from a single revision withou
 		await route.fulfill({ json: { success: true, data: { ...bundle, name: 'new-web' } } });
 	});
 	await page.goto('/gitops/repositories/fixture-repo/stacks?env=manager-a');
-	await page.getByRole('button', { name: 'Find Compose files' }).click();
-	await page.getByRole('textbox', { name: 'Stack name' }).first().fill('worker');
+	await page
+		.getByRole('row')
+		.filter({ hasText: 'existing/compose/compose.yaml' })
+		.getByRole('textbox', { name: 'Stack name' })
+		.fill('worker');
 	await expect(
 		page.getByText('Choose a unique name that is available in the destination.').first()
 	).toBeVisible();
-	await page.getByRole('textbox', { name: 'Stack name' }).first().fill('new-web');
-	await expect(page.getByRole('checkbox', { name: 'Select all', exact: true })).toHaveCount(0);
+	const selectAll = page.getByRole('checkbox', { name: 'Select all', exact: true });
+	await selectAll.check();
+	await expect(
+		page.getByRole('row').filter({ hasText: 'worker/compose.yml' }).getByRole('checkbox')
+	).toBeDisabled();
+	await expect(
+		page.getByRole('row').filter({ hasText: 'batch/compose.yml' }).getByRole('checkbox')
+	).toBeChecked();
+	await selectAll.uncheck();
+	await page
+		.getByRole('row')
+		.filter({ hasText: 'existing/compose/compose.yaml' })
+		.getByRole('textbox', { name: 'Stack name' })
+		.fill('new-web');
+	await expect(selectAll).toBeVisible();
 	await page
 		.getByRole('row')
 		.filter({ hasText: 'existing/compose/compose.yaml' })
 		.getByRole('checkbox')
 		.check();
-	await page.getByRole('button', { name: 'Onboard', exact: true }).click();
-	await page.getByRole('menuitem', { name: 'Onboard selected' }).click();
+	await page.getByRole('button', { name: 'Import', exact: true }).click();
 	expect(imported).toHaveLength(0);
-	await page.getByRole('button', { name: 'Save reviewed bundles' }).click();
+	await page.getByRole('button', { name: 'Import', exact: true }).click();
 	await expect(page.getByRole('link', { name: 'Imported · new-web' })).toBeVisible();
-	await page.getByRole('button', { name: 'Actions for worker/compose.yml' }).click();
-	await page.getByRole('menuitem', { name: 'Onboard', exact: true }).click();
-	await page.getByRole('button', { name: 'Save reviewed bundles' }).click();
+	await page.getByRole('button', { name: 'Actions for worker' }).click();
+	await page.getByRole('menuitem', { name: 'Import', exact: true }).click();
+	await page.getByRole('button', { name: 'Import', exact: true }).click();
 	await expect(page.getByRole('link', { name: 'Imported · worker' })).toBeVisible();
-	await page.getByRole('button', { name: 'Onboard', exact: true }).click();
-	await page.getByRole('menuitem', { name: 'Onboard all' }).click();
+	await selectAll.check();
+	await page.getByRole('button', { name: 'Import', exact: true }).click();
 	await expect(page.getByRole('dialog')).toHaveCount(0);
 	await expect(page.getByRole('heading', { name: 'Review repository bundles' })).toBeVisible();
 	expect(imported).toHaveLength(2);
-	await page.getByRole('button', { name: 'Save reviewed bundles' }).click();
+	await page.getByRole('button', { name: 'Import', exact: true }).click();
 	await expect(page.getByRole('link', { name: 'Imported · batch' })).toBeVisible();
 	await page.getByRole('link', { name: 'Imported · new-web' }).click();
 	await expect(page).toHaveURL(/\/swarm\/stacks\/new-web\?env=manager-a&tab=compose/);
@@ -298,11 +313,11 @@ test('repository roles reflect configured saved storage and backup jobs', async 
 	await page.getByRole('button', { name: 'Actions for Unassigned repository' }).click();
 	await page.getByRole('menuitem', { name: 'Browse stacks' }).click();
 	await expect(page).toHaveURL(/\/gitops\/repositories\/source-only\/stacks/);
-	await expect(page.getByRole('button', { name: 'Find Compose files' })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Import', exact: true })).toBeVisible();
 	await page.goto('/gitops/repositories/fixture-repo/stacks');
 	await expect(page.getByRole('button', { name: 'Managed Storage' })).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Backups' })).toBeVisible();
-	await expect(page.getByRole('button', { name: 'Onboard', exact: true })).toHaveCount(0);
+	await expect(page.getByRole('button', { name: 'Import', exact: true })).toHaveCount(0);
 	await page.goto('/gitops');
 	await expect(page).toHaveURL(/\/system\/backups\?source=resources/);
 	await expect(page.getByRole('link', { name: 'Resources', exact: true })).toHaveAttribute(
@@ -329,9 +344,7 @@ test('repository roles reflect configured saved storage and backup jobs', async 
 	await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
-test('filesystem Compose workload files open read-only in the project workspace', async ({
-	page
-}) => {
+test('filesystem Project files open read-only in the project workspace', async ({ page }) => {
 	const project = { success: true, data: contractProject };
 	const entry = {
 		name: 'settings.txt',
@@ -369,10 +382,7 @@ test('filesystem Compose workload files open read-only in the project workspace'
 	});
 	await page.goto('/system/managed-storage?env=manager-a');
 	await expect(page.getByText('Filesystem', { exact: true }).first()).toBeVisible();
-	await page
-		.getByRole('button', { name: 'Actions for Compose workloads', exact: false })
-		.first()
-		.click();
+	await page.getByRole('button', { name: 'Actions for Projects', exact: false }).first().click();
 	await page.getByRole('menuitem', { name: 'Browse', exact: true }).click();
 	await page.getByText(contractProject.name, { exact: true }).click();
 	await page.getByText('settings.txt', { exact: true }).click();
@@ -587,8 +597,8 @@ test('repository reader can view details without management or import actions', 
 	await expect(page.getByRole('heading', { name: repository.name, exact: true })).toBeVisible();
 	await page.goto('/gitops/repositories/fixture-repo/stacks');
 	await expect(page.getByRole('heading', { name: /Fixture repository/ })).toBeVisible();
-	await expect(page.getByRole('button', { name: 'Find Compose files' })).toHaveCount(0);
-	await expect(page.getByRole('button', { name: 'Onboard', exact: true })).toHaveCount(0);
+	await expect(page.getByRole('combobox', { name: 'Branch', exact: true })).toHaveCount(0);
+	await expect(page.getByRole('button', { name: 'Import', exact: true })).toHaveCount(0);
 });
 
 test('changing a resource backup schedule persists after reloading the page', async ({

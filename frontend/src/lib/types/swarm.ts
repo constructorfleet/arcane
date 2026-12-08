@@ -499,3 +499,18 @@ export interface SwarmTaskSummary {
 	createdAt: string;
 	updatedAt: string;
 }
+
+export interface StackSharedInput {
+	key: string;
+	content?: string;
+	secret: boolean;
+	bindings?: {
+		stack: string;
+		path: string;
+		serviceSource?: boolean;
+		externalKey?: string;
+		externalName?: string;
+		overridden: boolean;
+		pending?: boolean;
+	}[];
+}

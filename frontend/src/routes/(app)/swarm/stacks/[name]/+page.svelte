@@ -11,6 +11,7 @@
 	import { KeyValueCard } from '#lib/components/resource-detail/index.js';
 	import ResourceHeaderIdentity from '#lib/components/resource-detail/resource-header-identity.svelte';
 	import StackContinuousDeployment from '#lib/components/swarm/stack-continuous-deployment.svelte';
+	import StackSharedInputs from '#lib/components/swarm/stack-shared-inputs.svelte';
 	import SwarmKvScopedPanel from '#lib/components/swarm/swarm-kv-scoped-panel.svelte';
 	import { type TabItem } from '#lib/components/tab-bar/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
@@ -64,7 +65,7 @@
 	}));
 	const stack = $derived(stackQuery.data ?? data.stack);
 
-	type StackTab = 'overview' | 'compose' | 'services' | 'tasks' | 'networks' | 'volumes' | 'secrets' | 'configs';
+	type StackTab = 'overview' | 'compose' | 'services' | 'tasks' | 'networks' | 'volumes' | 'secrets' | 'configs' | 'inputs';
 	const isLoading = $state({ refresh: false, remove: false, down: false, up: false });
 	const isMutating = $derived(isLoading.remove || isLoading.down || isLoading.up);
 
@@ -76,6 +77,9 @@
 	const tabItems = $derived<TabItem[]>([
 		{ value: 'overview', label: m.common_overview(), icon: OverviewIcon },
 		...(canViewSource ? [{ value: 'compose', label: m.compose(), icon: ConfigurationIcon }] : []),
+		...(sourceState === 'available' && canReadStackSource
+			? [{ value: 'inputs', label: m.stack_shared_inputs(), icon: ConfigsIcon }]
+			: []),
 		{ value: 'services', label: m.services(), icon: ServicesIcon },
 		{ value: 'tasks', label: m.tasks(), icon: TasksIcon },
 		...(hasPermission('networks:list', envId)
@@ -92,6 +96,7 @@
 	const urlTab = useUrlTab<StackTab>({
 		aliases: () => ({ config: 'compose', source: 'compose' }),
 		history: true,
+		ready: () => sourceState !== 'loading',
 		validTabs: () => tabItems.map((tab) => tab.value as StackTab),
 		defaultTab: () => 'overview'
 	});
@@ -469,6 +474,13 @@
 						showEnvironment={false}
 					/>
 				{:else}<p role="status">{tasksQuery.error?.message ?? m.common_loading()}</p>{/if}
+			</Tabs.Content>
+			<Tabs.Content value="inputs">
+				{#if sourceState === 'available' && selectedTab === 'inputs'}
+					{#key envId + ':' + stackName}
+						<StackSharedInputs environmentId={envId} stack={stackName} onSaved={() => refreshSource()} />
+					{/key}
+				{/if}
 			</Tabs.Content>
 			<Tabs.Content value="compose">
 				{#if sourceState === 'available' && source}

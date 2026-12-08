@@ -1,6 +1,4 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
-	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { createQuery } from '@tanstack/svelte-query';
 	import { untrack } from 'svelte';
@@ -13,9 +11,8 @@
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
-	import { createRefreshActionButtons } from '#lib/utils/resource-actions.js';
+	import { createComposeResourceAction, createRefreshActionButtons } from '#lib/utils/resource-actions.js';
 	import { ResourceListPageState } from '#lib/utils/resource-list-page.svelte.js';
-	import { repositoryImportHref, resourceDetailHref } from '#lib/utils/resource-navigation.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	import SwarmStacksTable from './components/stacks-table.svelte';
@@ -51,26 +48,20 @@
 	const canCreateStack = $derived(swarm.managers.some((env) => hasPermission('swarm-stacks:create', env.id)));
 
 	const actionButtons = $derived<ActionButton[]>([
+		...(canCreateStack
+			? [
+					createComposeResourceAction(
+						'stack',
+						hasPermission('git-repositories:read', ''),
+						page.url.searchParams.get('env') ?? undefined
+					)
+				]
+			: []),
 		...createRefreshActionButtons({
-			create: {
-				allowed: canCreateStack,
-				label: m.common_create_button({ resource: m.swarm_stack() }),
-				onclick: () => goto(resourceDetailHref(resolve('/(app)/swarm/stacks/new')))
-			},
 			refreshLabel: m.common_refresh(),
 			onRefresh: refresh,
 			refreshing: isRefreshing
-		}),
-		...(canCreateStack && hasPermission('git-repositories:read', '')
-			? [
-					{
-						id: 'import',
-						action: 'pull' as const,
-						label: m.swarm_stack_import_git(),
-						onclick: () => goto(repositoryImportHref('stack', page.url.searchParams.get('env') ?? undefined))
-					}
-				]
-			: [])
+		})
 	]);
 
 	const statCards: StatCardConfig[] = $derived([

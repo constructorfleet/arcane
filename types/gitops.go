@@ -168,10 +168,11 @@ type (
 	FileTreeNodeType string
 
 	FileTreeNode struct {
-		Name     string           `json:"name"`
-		Path     string           `json:"path"`
-		Type     FileTreeNodeType `json:"type"`
-		Children []FileTreeNode   `json:"children,omitempty"`
+		ComposeServiceCount *int             `json:"composeServiceCount,omitempty"`
+		Name                string           `json:"name"`
+		Path                string           `json:"path"`
+		Type                FileTreeNodeType `json:"type"`
+		Children            []FileTreeNode   `json:"children,omitempty"`
 
 		Size int64 `json:"size,omitempty"`
 	}

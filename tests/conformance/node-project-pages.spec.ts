@@ -282,7 +282,7 @@ test('Deploy and Configuration group their respective links on desktop and mobil
 	expect(api.mutations).toEqual([]);
 });
 
-test('Compose Workload details show its shared Containers table, Compose and separate Logs', async ({
+test('Project details show its shared Containers table, Compose and separate Logs', async ({
 	page,
 	isMobile
 }, testInfo) => {
@@ -567,7 +567,7 @@ for (const [resource, name, glyph] of [
 	});
 }
 
-test('a saved Compose workload has one clear deploy action in its editor', async ({ page }) => {
+test('a saved Project has one clear deploy action in its editor', async ({ page }) => {
 	const api = await installResourcePageAPI(page, { responses: responses() });
 	const operations: string[] = [];
 	let failSave = true;

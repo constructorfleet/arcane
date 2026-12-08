@@ -13,7 +13,7 @@ export function templateKindLabel(kind: TemplateKind = 'compose'): string {
 		case 'service':
 			return m.templates_kind_service();
 		default:
-			return m.templates_kind_compose();
+			return m.project();
 	}
 }
 

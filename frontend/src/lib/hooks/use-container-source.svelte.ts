@@ -58,7 +58,7 @@ export function useContainerSource(
 		if (projectId) {
 			if (!hasPermission('projects:read', env) || !hasPermission('projects:update', env)) return;
 			const href = resolve('/(app)/projects/[projectId]?tab=compose', { projectId });
-			return { label: m.edit_compose_workload(), href: environmentHref(href, env) };
+			return { label: m.edit_project(), href: environmentHref(href, env) };
 		}
 		if (
 			container.redeployDisabled ||
@@ -73,9 +73,9 @@ export function useContainerSource(
 			container.labels?.['com.docker.compose.project.working_dir'] &&
 			container.labels?.['com.docker.compose.project.config_files']
 		)
-			return { label: m.onboard_compose_workload(), href: undefined };
+			return { label: m.onboard_project(), href: undefined };
 		const query = new URLSearchParams({ fromContainers: container.id, fromEnv: env });
-		return { label: m.onboard_compose_workload(), href: `${resolve('/(app)/projects/new')}?${query}` };
+		return { label: m.onboard_project(), href: `${resolve('/(app)/projects/new')}?${query}` };
 	});
 
 	async function open() {

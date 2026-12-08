@@ -41,19 +41,15 @@ test('Projects imports an editable Git copy without requesting a sync or a deplo
 	});
 	await page.goto('/projects');
 	await expect(page.getByRole('heading', { name: 'Projects', exact: true })).toBeVisible();
-	const action = page.getByRole('button', { name: 'Import Compose from Git', exact: true });
-	if (!(await action.isVisible()))
-		await page.getByRole('button', { name: 'More actions', exact: true }).click();
-	const menuItem = page.getByRole('menuitem', { name: 'Import Compose from Git', exact: true });
-	if (await menuItem.isVisible()) await menuItem.click();
-	else await action.click();
+	await page.getByRole('button', { name: 'New Project', exact: true }).click();
+	await page.getByRole('menuitem', { name: 'Import from repository', exact: true }).click();
 	await expect(page).toHaveURL(/\/gitops\/repositories\/import/);
+	await expect(page.getByRole('heading', { name: 'Import projects', exact: true })).toBeVisible();
 	await page.getByRole('combobox', { name: 'Git Repository' }).click();
 	await page.getByRole('option', { name: 'Fixture repository' }).click();
-	await page.getByRole('button', { name: 'Find Compose files', exact: true }).click();
 	await expect(page.getByRole('textbox', { name: 'Project name' })).toHaveValue('copy');
-	await page.getByRole('button', { name: 'Actions for copy/compose.yaml', exact: true }).click();
-	await page.getByRole('menuitem', { name: 'Onboard', exact: true }).click();
+	await page.getByRole('button', { name: 'Actions for copy', exact: true }).click();
+	await page.getByRole('menuitem', { name: 'Import', exact: true }).click();
 	await page.getByRole('link', { name: 'Imported · copy', exact: true }).click();
 	await expect(page).toHaveURL(new RegExp(`/projects/${contractProject.id}.*tab=compose`));
 	expect(submitted).toEqual({
@@ -212,7 +208,7 @@ test('saving a service as a template captures only that service and leaves the s
 for (const kind of ['compose', 'stack', 'service'] as const) {
 	test(`using a ${kind} template opens the matching unsaved editor`, async ({ page }) => {
 		const kindLabel = {
-			compose: 'Compose workload',
+			compose: 'Project',
 			stack: 'Swarm stack',
 			service: 'Swarm service'
 		}[kind];
@@ -342,10 +338,10 @@ test('an adopted container opens its saved Compose editor from list and details'
 	});
 	await page.goto('/containers?env=manager-a');
 	await page.getByRole('button', { name: 'Actions for existing-container', exact: true }).click();
-	await expect(
-		page.getByRole('menuitem', { name: 'Onboard Compose workload…', exact: true })
-	).toHaveCount(0);
-	await page.getByRole('menuitem', { name: 'Edit Compose workload', exact: true }).click();
+	await expect(page.getByRole('menuitem', { name: 'Onboard Project…', exact: true })).toHaveCount(
+		0
+	);
+	await page.getByRole('menuitem', { name: 'Edit Project', exact: true }).click();
 	await expect(page).toHaveURL(/\/projects\/project-contract\?.*tab=compose/);
 	await expect(page.getByText('All changes saved', { exact: true })).toBeVisible();
 
@@ -353,7 +349,7 @@ test('an adopted container opens its saved Compose editor from list and details'
 	await expect(page.getByRole('tab', { name: 'Compose', exact: true })).toBeVisible();
 	await expect(page.getByRole('link', { name: contractProject.name, exact: true })).toBeVisible();
 	await page.getByRole('button', { name: 'More actions' }).click();
-	await page.getByRole('menuitem', { name: 'Edit Compose workload', exact: true }).click();
+	await page.getByRole('menuitem', { name: 'Edit Project', exact: true }).click();
 	await expect(page).toHaveURL(/\/projects\/project-contract\?.*tab=compose/);
 	expect(api.mutations).toEqual([]);
 });

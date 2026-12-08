@@ -320,7 +320,7 @@
 	const canReadStacks = $derived(hasPermission('swarm-stacks:read', environmentId));
 	const canReadServices = $derived(canReadStacks && hasPermission('swarm-services:read', environmentId));
 	const workloadTypeOptions = $derived([
-		{ value: 'project', label: m.compose_workload() },
+		{ value: 'project', label: m.project() },
 		...(canReadStacks ? [{ value: 'swarm_stack', label: m.swarm_stack() }] : []),
 		...(canReadServices ? [{ value: 'swarm_service', label: m.standalone_service() }] : [])
 	]);

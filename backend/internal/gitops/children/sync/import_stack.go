@@ -172,7 +172,7 @@ func (imp *flatStackImport) rewriteEnvFiles(ctx context.Context, env *yaml.Node)
 			}
 			return err
 		}
-		if item.Kind == yaml.MappingNode && (len(item.Content) == 2 || (len(item.Content) == 4 && required != nil && !optional)) {
+		if item.Kind == yaml.MappingNode && (len(item.Content) == 2 || (len(item.Content) == 4 && required != nil)) {
 			item = file
 		}
 		retained = append(retained, item)

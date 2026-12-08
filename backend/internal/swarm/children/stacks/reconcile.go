@@ -212,7 +212,7 @@ func mergeStackImportFields[V any](base, extra map[string]V) map[string]V {
 	for key, value := range extra {
 		before, oldMap := any(base[key]).(map[string]any)
 		after, newMap := any(value).(map[string]any)
-		if oldMap && newMap {
+		if oldMap && before != nil && newMap {
 			maps.Copy(before, after)
 		} else {
 			base[key] = value
@@ -246,6 +246,9 @@ func reviewStackImport(
 	}
 	if len(incoming.Services) == 0 {
 		return candidate, review, errors.New("the imported Compose has no services")
+	}
+	if candidate.ServiceSource && len(incoming.Services) != 1 {
+		return candidate, review, errors.New("an independent service source must define exactly one service")
 	}
 
 	var previous importCompose

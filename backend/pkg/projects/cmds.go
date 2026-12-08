@@ -177,7 +177,7 @@ func ComposeGenerate(ctx context.Context, dockerHost, projectName string, contai
 			continue
 		}
 		if len(inspected) != 1 || strings.EqualFold(candidate.Config.Labels[api.OneoffLabel], "true") {
-			return "", fmt.Errorf("onboard a Compose workload using one of its service containers: %w", errdefs.ErrInvalidArgument)
+			return "", fmt.Errorf("onboard a project using one of its service containers: %w", errdefs.ErrInvalidArgument)
 		}
 		projectName = name
 		filters := make(client.Filters).Add("label", api.ProjectLabel+"="+name)
@@ -191,7 +191,7 @@ func ComposeGenerate(ctx context.Context, dockerHost, projectName string, contai
 				continue
 			}
 			if member.Labels["com.docker.swarm.service.id"] != "" || member.Labels[types.SwarmStackNamespaceLabel] != "" {
-				return "", fmt.Errorf("the Compose workload contains a Swarm task: %w", errdefs.ErrInvalidArgument)
+				return "", fmt.Errorf("the project contains a Swarm task: %w", errdefs.ErrInvalidArgument)
 			}
 			result, inspectErr := engine.ContainerInspect(ctx, member.ID, client.ContainerInspectOptions{})
 			if inspectErr != nil {
@@ -204,7 +204,7 @@ func ComposeGenerate(ctx context.Context, dockerHost, projectName string, contai
 			inspected = append(inspected, result.Container)
 		}
 		if len(inspected) == 0 {
-			return "", fmt.Errorf("no containers remain in Compose workload %q: %w", name, errdefs.ErrNotFound)
+			return "", fmt.Errorf("no containers remain in project %q: %w", name, errdefs.ErrNotFound)
 		}
 	}
 	groups, err := groupObservedContainers(inspected)

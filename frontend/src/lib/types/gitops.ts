@@ -111,6 +111,7 @@ export interface FileTreeNode {
 	type: FileTreeNodeType;
 	size?: number;
 	children?: FileTreeNode[];
+	composeServiceCount?: number;
 }
 
 export interface GitOpsBrowseResponse {

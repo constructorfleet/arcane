@@ -11,6 +11,7 @@
 	import ResourceHeaderIdentity from '#lib/components/resource-detail/resource-header-identity.svelte';
 	import ResourceNotFound from '#lib/components/resource-not-found.svelte';
 	import ScaleServiceDialog, { type ServiceScaleTarget } from '#lib/components/swarm/scale-service-dialog.svelte';
+	import StackSharedInputs from '#lib/components/swarm/stack-shared-inputs.svelte';
 	import SwarmKvScopedPanel from '#lib/components/swarm/swarm-kv-scoped-panel.svelte';
 	import SwarmPlacement from '#lib/components/swarm/swarm-placement.svelte';
 	import { type TabItem } from '#lib/components/tab-bar/index.js';
@@ -280,8 +281,10 @@
 	]);
 	const canViewServiceLogs = $derived(hasPermission('swarm-services:logs', envId));
 
+	const canViewInputs = $derived(ownsSavedSource && hasPermission('swarm-stacks:read', envId));
 	const tabItems = $derived<TabItem[]>([
 		{ value: 'overview', label: m.common_overview(), icon: OverviewIcon },
+		...(canViewInputs ? [{ value: 'inputs', label: m.stack_shared_inputs(), icon: ConfigsIcon }] : []),
 		...(canViewServiceLogs ? [{ value: 'logs', label: m.common_logs(), icon: LogsIcon }] : []),
 		{ value: 'tasks', label: m.tasks(), icon: TasksIcon },
 		{ value: 'inspect', label: m.common_inspect(), icon: InspectIcon },
@@ -300,7 +303,7 @@
 		validTabs: () => tabItems.map((tab) => tab.value),
 		defaultTab: () => 'overview',
 		aliases: () => ({ config: 'inspect' }),
-		ready: () => !openingEdit
+		ready: () => !openingEdit && !sourceQuery.isLoading
 	});
 	const selectedTab = $derived(urlTab.value);
 
@@ -419,6 +422,17 @@
 				{/if}
 			</Tabs.Content>
 
+			<Tabs.Content value="inputs">
+				{#if canViewInputs && selectedTab === 'inputs'}
+					{#key envId + ':' + sourceStack}
+						<StackSharedInputs
+							environmentId={envId}
+							stack={sourceStack}
+							serviceSource={sourceQuery.data?.serviceSource ?? false}
+						/>
+					{/key}
+				{/if}
+			</Tabs.Content>
 			<Tabs.Content value="inspect">
 				{#key service.id}<RawInspect data={service} />{/key}
 			</Tabs.Content>

@@ -44,6 +44,13 @@ type (
 		Actor     types.Actor
 		Request   types.GitRepository
 	}
+
+	RepositoryBrowseOptions struct {
+		Branch      string
+		Path        string
+		ImportKind  string
+		ComposeOnly bool
+	}
 )
 
 const (
@@ -100,6 +107,14 @@ func (s *GitRepositoryService) GetRepositoryByName(ctx context.Context, name str
 }
 
 func (s *GitRepositoryService) FindEnabledRepositoryByURL(ctx context.Context, rawURL string) (*GitRepository, error) {
+	return s.findEnabledRepositoryByURL(ctx, rawURL, "")
+}
+
+func (s *GitRepositoryService) FindManagedStorageRepository(ctx context.Context, rawURL string) (*GitRepository, error) {
+	return s.findEnabledRepositoryByURL(ctx, rawURL, "storage")
+}
+
+func (s *GitRepositoryService) findEnabledRepositoryByURL(ctx context.Context, rawURL, use string) (*GitRepository, error) {
 	normalizedURL := contextsource.NormalizeGitBuildContextSourceForMatch(rawURL)
 	if normalizedURL == "" {
 		return nil, nil
@@ -120,13 +135,24 @@ func (s *GitRepositoryService) FindEnabledRepositoryByURL(ctx context.Context, r
 		return nil, fmt.Errorf("failed to list repositories: %w", err)
 	}
 
+	var match *GitRepository
 	for i := range repositories {
-		if contextsource.NormalizeGitBuildContextSourceForMatch(repositories[i].URL) == normalizedURL {
-			return new(repositories[i]), nil
+		repository := &repositories[i]
+		if contextsource.NormalizeGitBuildContextSourceForMatch(repository.URL) != normalizedURL {
+			continue
 		}
+		if use == "" {
+			return repository, nil
+		}
+		if !slices.Contains(repository.Uses, use) {
+			continue
+		}
+		if match != nil {
+			return nil, common.Classify(common.ErrConflict, errors.New("multiple enabled Managed storage repositories match the Git remote; keep one storage registration"))
+		}
+		match = repository
 	}
-
-	return nil, nil
+	return match, nil
 }
 
 func normalizeRepositoryUses(uses []string) ([]string, error) {
@@ -538,7 +564,7 @@ func (s *GitRepositoryService) ListBranches(ctx context.Context, id string) ([]t
 	return result, nil
 }
 
-func (s *GitRepositoryService) BrowseFiles(ctx context.Context, id, branch, path string, composeOnly bool) (*types.GitOpsBrowseResponse, error) {
+func (s *GitRepositoryService) BrowseFiles(ctx context.Context, id string, opts RepositoryBrowseOptions) (*types.GitOpsBrowseResponse, error) {
 	localSettings := s.settingsService.GetSettingsConfig()
 	ctx, cancel := context.WithTimeout(ctx, timeouts.GetDuration(localSettings.GitOperationTimeout.AsInt(), timeouts.DefaultGitOperation))
 	defer cancel()
@@ -553,7 +579,7 @@ func (s *GitRepositoryService) BrowseFiles(ctx context.Context, id, branch, path
 		return nil, err
 	}
 
-	repoPath, err := s.Clone(ctx, repository.URL, branch, authConfig, 1)
+	repoPath, err := s.Clone(ctx, repository.URL, opts.Branch, authConfig, 1)
 	if err != nil {
 		return nil, fmt.Errorf("failed to clone repository: %w", err)
 	}
@@ -561,7 +587,7 @@ func (s *GitRepositoryService) BrowseFiles(ctx context.Context, id, branch, path
 
 	var files []types.FileTreeNode
 	var revision string
-	if composeOnly {
+	if opts.ComposeOnly || opts.ImportKind != "" {
 		if !repository.Enabled {
 			return nil, common.Classify(common.ErrBadRequest, errors.New("git repository is disabled"))
 		}
@@ -574,16 +600,16 @@ func (s *GitRepositoryService) BrowseFiles(ctx context.Context, id, branch, path
 			return nil, headErr
 		}
 		revision = head.Hash().String()
-		files, err = discoverComposeFiles(ctx, repoPath)
+		files, err = discoverComposeFiles(ctx, repoPath, opts.ImportKind)
 	} else {
-		files, err = s.BrowseTree(ctx, repoPath, path)
+		files, err = s.BrowseTree(ctx, repoPath, opts.Path)
 	}
 	if err != nil {
 		return nil, err
 	}
 
 	return &types.GitOpsBrowseResponse{
-		Path:     path,
+		Path:     opts.Path,
 		Revision: revision,
 		Files:    files,
 	}, nil

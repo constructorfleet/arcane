@@ -69,6 +69,7 @@
 		pageItemCount,
 		restoreAllPageSize = true,
 		selectionDisabled = false,
+		canSelectRow,
 		selectAll = true,
 		loading = false,
 		compactEmpty = false,
@@ -112,6 +113,7 @@
 		pageItemCount?: number;
 		restoreAllPageSize?: boolean;
 		selectionDisabled?: boolean;
+		canSelectRow?: (item: TData) => boolean;
 		selectAll?: boolean;
 		loading?: boolean;
 		compactEmpty?: boolean;
@@ -393,7 +395,10 @@
 	}
 
 	function onToggleAll(checked: boolean, table: ArcaneTable<TData>) {
-		const pageIds = table.getRowModel().rows.map((r) => r.id);
+		const pageIds = table
+			.getRowModel()
+			.rows.filter((row) => row.getCanSelect())
+			.map((row) => row.id);
 		if (checked) {
 			const set = new Set([...(selectedIds ?? []), ...pageIds]);
 			selectedIds = Array.from(set);
@@ -407,6 +412,7 @@
 
 	function onToggleRow(checked: boolean, id: string, modifiers?: SelectionModifiers) {
 		const ids = orderedRowIds;
+		if (canSelectRow && !ids.includes(id)) return;
 		const orderKey = ids.join('\0');
 		const anchor =
 			modifiers?.shiftKey && rangeAnchor?.orderKey === orderKey && rangeAnchor.selection === selectedIds ? rangeAnchor : null;
@@ -432,7 +438,10 @@
 				id: 'select',
 				header: ({ table }) => {
 					if (!selectAll) return undefined;
-					const pageIds = table.getRowModel().rows.map((r) => r.id);
+					const pageIds = table
+						.getRowModel()
+						.rows.filter((row) => row.getCanSelect())
+						.map((row) => row.id);
 					const selectedSet = new Set(selectedIds ?? []);
 					const total = pageIds.length;
 					const selectedOnPage = pageIds.filter((id) => selectedSet.has(id)).length;
@@ -451,6 +460,7 @@
 					const id = row.id;
 					return renderComponent(TableCheckbox, {
 						checked: (selectedIds ?? []).includes(id),
+						disabled: !row.getCanSelect(),
 						onCheckedChange: (value, modifiers) => onToggleRow(!!value, id, modifiers),
 						'aria-label': m.common_select_row()
 					});
@@ -564,7 +574,8 @@
 			return columnsDef;
 		},
 		get enableRowSelection() {
-			return !selectionDisabled;
+			if (selectionDisabled) return false;
+			return canSelectRow ? ({ original }: { original: TData }) => canSelectRow?.(original) ?? true : true;
 		},
 		onRowSelectionChange: setRowSelection,
 		onSortingChange: (updater) => {
@@ -698,14 +709,22 @@
 
 	const orderedRowIds = $derived.by((): string[] => {
 		const groups = effectiveGroupedRows;
-		if (!groups || groups.length === 0) return table.getRowModel().rows.map((row) => row.id);
+		if (!groups || groups.length === 0)
+			return table
+				.getRowModel()
+				.rows.filter((row) => row.getCanSelect())
+				.map((row) => row.id);
 		return groups.flatMap((group) =>
-			(groupCollapsedState[group.groupName] ?? true) ? [] : getTableRowsForItems(rowIndex, group.items).map((row) => row.id)
+			(groupCollapsedState[group.groupName] ?? true)
+				? []
+				: getTableRowsForItems(rowIndex, group.items)
+						.filter((row) => row.getCanSelect())
+						.map((row) => row.id)
 		);
 	});
 
 	function getGroupSelectionState(groupItems: TData[]): GroupSelectionState {
-		const groupIds = groupItems.map((item) => rowKey(item));
+		const groupIds = groupItems.filter((item) => canSelectRow?.(item) ?? true).map((item) => rowKey(item));
 		const selectedCount = groupIds.filter((id) => selectedIdSet.has(id)).length;
 
 		if (selectedCount === 0) return 'none';
@@ -714,7 +733,7 @@
 	}
 
 	function onToggleGroupSelection(groupItems: TData[]) {
-		const groupIds = groupItems.map((item) => rowKey(item));
+		const groupIds = groupItems.filter((item) => canSelectRow?.(item) ?? true).map((item) => rowKey(item));
 		const state = getGroupSelectionState(groupItems);
 
 		if (state === 'all') {

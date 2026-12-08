@@ -642,23 +642,36 @@ The project and shared-value follow-ups below remain open. The repo review
 reports affected service fields and resource definitions. More elaborate
 semantic diffing and project host matching still need their own coverage.
 
-### Shared values and stack-local overrides
+### Shared inputs and local overrides
 
-- [ ] **Track references in the relational DB and materialize files in each
-      bundle.** Each consuming stack defines its own local Compose binding and
-      file path. A foreign key associates an inherited binding with its shared
-      item. Write a separate backing file into each bundle, using SOPS for
-      secrets. During adoption, read a shared config once or accept a shared
-      secret value once and use it for the selected bindings.
-- [ ] **Apply edits at the selected scope.** Editing the shared item updates
-      every saved bundle that references it. Editing a binding in one stack
-      creates or updates a local override for that stack only. Show inheritance
-      in the editor and provide **Use shared value** to resume it. Running
-      workloads receive saved changes on manual or timed redeploy.
-- [ ] **Preserve recovery for explicitly external Docker objects.** When
-      multiple workloads intentionally refer to one Docker object by name, keep
-      a recovery copy in managed storage so operators can recreate that object
-      before deploying its consumers.
+- [x] Persist the binding between a shared value and its backing file in a
+      managed stack or standalone Swarm service. Write the resolved bytes into
+      each bundle. Protect secret values in the database and use SOPS for the
+      saved secret files.
+- [x] Use the Shared inputs tab on a saved workload to edit a shared value,
+      choose a bundle path or external Compose key, save a local override,
+      resume inheritance, or detach a binding and keep its saved file.
+- [x] Verified that a shared save updated two inheriting stacks and preserved a
+      third stack’s override. Resuming inheritance restored the shared value.
+      Tested against the filesystem QA preview on port 3016 and a Git-backed
+      preview on port 3017. Verified the Git remote received the backing files,
+      saving alone did not create Docker services, and explicit deployment read
+      the updated bundle.
+- [x] Track the exact external config or secret name and keep a per-bundle
+      recovery copy for both stacks and standalone Swarm services. QA inspected
+      live Docker specs after explicit deployment and verified they still
+      referenced the pre-existing names. Editing a recovery copy changes the
+      saved bundle. To change the external object itself, provision a new object
+      name and update the workload's Compose reference.
+- [ ] Extend shared-input discovery during adoption, including accepting a
+      missing shared secret once and selecting its consuming bindings. Verify
+      cross-agent operation and document recovery order for external objects.
+
+- [x] Git-managed storage requires an enabled repository registration with
+      the Managed storage use. An unregistered remote, a disabled record, or
+      an import-only registration cannot open the managed storage inventory or
+      save a bundle. The QA checkout on port 3017 is registered and both
+      Git Repositories and Managed Storage show its repository association.
 
 ## Next live deployment review
 
@@ -877,3 +890,50 @@ Deferred for a separate inventory and workflow review.
       actions. Record each entry point, what users do there, and any existing
       page that could host the workflow. Review the inventory and agree on which
       workflows should move to full pages before making changes.
+
+## Projects terminology
+
+- [ ] Use Projects across managed storage, repository imports, templates,
+      backups, and container source actions. Verify the affected browser workflows.
+
+## Repository import entry points
+
+- [x] Use the same Create menu, automatic repository discovery, and type-specific
+      naming for stacks, services, and projects. Verify mixed repository candidates
+      and import from the browser through to the saved editor for all three types.
+      A mixed repository can declare a type with `stacks/<name>/`, `services/<name>/`,
+      or `projects/<name>/`, followed by the Compose file or `compose/compose.yaml`.
+      Legacy named directories are selected by the import entry point. A root Compose
+      file can be a project or an independent service. Independent service review
+      validates that the source defines exactly one service. Browser checks cover
+      switching branches, empty results, retrying failed scans, and writing the
+      selected revision to the intended resource without deploying. All 28 focused
+      checks passed in desktop and mobile Chromium, along with the Git import and
+      Swarm source Go tests.
+
+- [x] Prefilter import candidates by resource type, Docker Compose v3 compatibility
+      for stacks, and repository-local backing files. Backend fixtures verify
+      flat and SwarmCD bundles, older versions, unsupported options, missing
+      resources, and escaped paths. All 16 desktop and mobile browser checks
+      passed for typed repository discovery and import.
+
+- [x] Show New Stack, New Service, and New Project with concise Create from scratch
+      and Import from repository entries. Use Import for row and batch actions and
+      Select all for eligible rows across all three repository workflows. Desktop
+      and mobile browser checks passed. QA on port 3017 verified the menu and
+      selection controls against a real Git repository, including the stack and
+      service reviews.
+
+## Import lifecycle matrix
+
+- [x] Verified one selected row, two individually selected rows, and Select all
+      for stacks, standalone services, and Projects through the browser against
+      a real Git fixture. All nine cases passed, producing 18 bundles. Unselected
+      candidates were omitted and imports and saves left Docker unchanged.
+      Verified edited Compose on disk or in the managed Git repository, then
+      deployed through the UI and checked each workload's changed marker and
+      file-backed config at runtime. Projects retained SOPS ciphertext in their
+      bundles. The original QA daemon had no Project workspace mount, so Project
+      deployment was rerun with a separate QA Docker host sharing that workspace.
+      Removed the temporary workloads and bundles. Stack deletion needed a retry
+      after the first request timed out waiting for tasks to stop.

@@ -61,7 +61,7 @@ type (
 		Status          string `query:"status" doc:"Filter by state (running, exited, paused, restarting, created, dead, stopped, unhealthy)"`
 		ImageID         string `query:"imageId" doc:"Filter by exact local image ID"`
 		VolumeName      string `query:"volumeName" doc:"Filter by exact named volume attachment"`
-		ProjectID       string `query:"projectId" maxLength:"256" doc:"Filter to containers owned by a Compose workload on this environment"`
+		ProjectID       string `query:"projectId" maxLength:"256" doc:"Filter to containers owned by a project on this environment"`
 		Start           int    `query:"start" default:"0" doc:"Start index"`
 		Limit           int    `query:"limit" default:"20" doc:"Limit"`
 		IncludeInternal bool   `query:"includeInternal" default:"false" doc:"Include internal containers"`
@@ -165,7 +165,7 @@ func (h *ContainerHandler) ListContainers(ctx context.Context, input *ListContai
 
 	if input.ProjectID != "" {
 		if _, aggregate := httpx.EnvironmentScopeFromContext(ctx); aggregate {
-			return nil, huma.Error400BadRequest("Compose workload containers require a single environment")
+			return nil, huma.Error400BadRequest("Project containers require a single environment")
 		}
 		if permissions, _ := middleware.PermissionsFromContext(ctx); !permissions.Allows(authz.PermProjectsRead, input.EnvironmentID) {
 			return nil, huma.Error403Forbidden("permission denied: " + authz.PermProjectsRead)

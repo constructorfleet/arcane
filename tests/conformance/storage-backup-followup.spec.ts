@@ -68,7 +68,7 @@ test('a declared repository use is saved and displayed before it is referenced',
 });
 
 for (const kind of ['stack', 'service', 'compose'] as const) {
-	test(`${kind} import discovers files from declared import repositories before naming the destination`, async ({
+	test(`${kind} create menu discovers named resources from the repository automatically`, async ({
 		page
 	}) => {
 		const api = await installResourcePageAPI(page, {
@@ -78,7 +78,12 @@ for (const kind of ['stack', 'service', 'compose'] as const) {
 				'/swarm/services': resourcePage([]),
 				'/gitops/repositories/source/branches': {
 					success: true,
-					data: { branches: [{ name: 'main', isDefault: true }] }
+					data: {
+						branches: [
+							{ name: 'main', isDefault: true },
+							{ name: 'alternate', isDefault: false }
+						]
+					}
 				},
 				'/gitops/repositories/source/files': {
 					success: true,
@@ -86,7 +91,22 @@ for (const kind of ['stack', 'service', 'compose'] as const) {
 						revision: 'a'.repeat(40),
 						files: [
 							{ name: 'compose.yml', path: 'demo/compose.yml', type: 'file' },
-							{ name: 'compose.yml', path: 'other/compose.yml', type: 'file' }
+							{ name: 'compose.yml', path: 'other/compose.yml', type: 'file' },
+							{ name: 'compose.yml', path: 'stacks/stack-only/compose.yml', type: 'file' },
+							{
+								name: 'compose.yml',
+								path: 'services/service-only/compose.yml',
+								type: 'file',
+								composeServiceCount: 1
+							},
+							{ name: 'compose.yml', path: 'projects/project-only/compose.yml', type: 'file' },
+							{
+								name: 'compose.yml',
+								path: 'multi/compose.yml',
+								type: 'file',
+								composeServiceCount: 2
+							},
+							{ name: 'compose.yml', path: 'compose.yml', type: 'file', composeServiceCount: 1 }
 						]
 					}
 				},
@@ -103,6 +123,20 @@ for (const kind of ['stack', 'service', 'compose'] as const) {
 				},
 				'/swarm/stacks/demo/source': { success: true, data: { ...stackSource, name: 'demo' } }
 			}
+		});
+		let requestedKind: string | null = null;
+		let alternateRequests = 0;
+		await page.route('**/api/gitops/repositories/source/files?**', async (route) => {
+			const params = new URL(route.request().url()).searchParams;
+			requestedKind = params.get('importKind');
+			if (params.get('branch') !== 'alternate') return route.fallback();
+			alternateRequests++;
+			if (alternateRequests === 1) {
+				return route.fulfill({ status: 502, json: { message: 'Unable to read the branch' } });
+			}
+			return route.fulfill({
+				json: { success: true, data: { revision: 'c'.repeat(40), files: [] } }
+			});
 		});
 		const reviews: unknown[] = [];
 		const saves: unknown[] = [];
@@ -130,35 +164,88 @@ for (const kind of ['stack', 'service', 'compose'] as const) {
 				json: { success: true, data: { ...stackSource, id: contractProject.id, name: 'demo' } }
 			});
 		});
-		await page.goto(
+		const list = kind === 'compose' ? '/projects' : `/swarm/${kind}s?env=manager-a`;
+		const resource = { stack: 'Stack', service: 'Service', compose: 'Project' }[kind];
+		const create = `New ${resource}`;
+		const importLabel = 'Import from repository';
+		const scratch =
 			kind === 'compose'
-				? '/projects'
+				? '/projects/new'
 				: kind === 'service'
-					? '/swarm/services?env=manager-a'
-					: '/swarm/stacks?env=manager-a'
-		);
-		const action = page.getByRole('button', { name: 'Import Compose from Git', exact: true });
-		const more = page.getByRole('button', { name: 'More actions', exact: true });
-		await expect(action.or(more).first()).toBeVisible();
-		if (await action.isVisible()) await action.click();
-		else {
-			await page.getByRole('button', { name: 'More actions', exact: true }).click();
-			await page.getByRole('menuitem', { name: 'Import Compose from Git', exact: true }).click();
-		}
+					? '/swarm/services/source'
+					: '/swarm/stacks/new';
+		await page.goto(list);
+		await page.getByRole('button', { name: create, exact: true }).click();
+		await page.getByRole('menuitem', { name: 'Create from scratch', exact: true }).click();
+		await expect(page).toHaveURL(new RegExp(scratch));
+		await page.getByRole('button', { name: `My New ${resource}`, exact: true }).click();
+		await expect(page.getByPlaceholder(`My New ${resource}`)).toBeVisible();
+		await expect(
+			page.getByRole('link', { name: 'Import Compose from Git', exact: true })
+		).toHaveCount(0);
+		await page.goto(list);
+		await page.getByRole('button', { name: create, exact: true }).click();
+		await page.getByRole('menuitem', { name: importLabel, exact: true }).click();
 		await expect(page).toHaveURL(/\/gitops\/repositories\/import/);
 		await expect(page.getByRole('dialog')).toHaveCount(0);
 		await page.getByRole('combobox', { name: 'Git Repository' }).click();
 		await expect(page.getByRole('option', { name: 'Backup repo' })).toHaveCount(0);
 		await expect(page.getByRole('option', { name: 'Managed storage repo' })).toHaveCount(0);
 		await page.getByRole('option', { name: 'Import repo' }).click();
-		await page.getByRole('button', { name: 'Find Compose files', exact: true }).click();
+		await expect(
+			page.getByRole('heading', {
+				name: `Import ${{ stack: 'stacks', service: 'services', compose: 'projects' }[kind]}`,
+				exact: true
+			})
+		).toBeVisible();
+		const identities = { stack: 'stack-only', service: 'service-only', compose: 'project-only' };
+		for (const candidate of Object.keys(identities) as (keyof typeof identities)[]) {
+			await expect(
+				page.getByRole('button', { name: `Actions for ${identities[candidate]}`, exact: true })
+			).toHaveCount(candidate === kind ? 1 : 0);
+		}
+		await expect(page.getByRole('button', { name: 'Actions for multi', exact: true })).toHaveCount(
+			kind === 'service' ? 0 : 1
+		);
+		await expect(
+			page.getByRole('button', { name: 'Actions for Import repo', exact: true })
+		).toHaveCount(kind === 'stack' ? 0 : 1);
 		await expect(page.getByText('other/compose.yml', { exact: true })).toBeVisible();
+		expect(requestedKind).toBe(kind === 'compose' ? 'project' : kind);
+		if (kind === 'stack') {
+			await page.getByRole('combobox', { name: 'Branch', exact: true }).click();
+			await page.getByRole('option', { name: 'alternate', exact: true }).click();
+			await expect(page.getByRole('alert')).toContainText('Unable to read the branch');
+			await expect(page.getByRole('button', { name: 'Actions for demo', exact: true })).toHaveCount(
+				0
+			);
+			await page.getByRole('button', { name: 'Retry', exact: true }).click();
+			await expect(
+				page.getByText('No stacks found on this branch.', { exact: true })
+			).toBeVisible();
+			await page.getByRole('combobox', { name: 'Branch', exact: true }).click();
+			await page.getByRole('option', { name: 'main', exact: true }).click();
+			await expect(page.getByText('demo/compose.yml', { exact: true })).toBeVisible();
+		}
+
 		const row = page.getByRole('row').filter({ hasText: 'demo/compose.yml' });
 		const name =
 			kind === 'stack' ? 'Stack name' : kind === 'service' ? 'Service name' : 'Project name';
 		await expect(row.getByRole('textbox', { name, exact: true })).toHaveValue('demo');
-		await row.getByRole('button', { name: 'Actions for demo/compose.yml' }).click();
-		await page.getByRole('menuitem', { name: 'Onboard', exact: true }).click();
+		const importButton = page.getByRole('button', { name: 'Import', exact: true });
+		const selectAll = page.getByRole('checkbox', { name: 'Select all', exact: true });
+		await expect(importButton).toBeDisabled();
+		await selectAll.check();
+		await expect(selectAll).toBeChecked();
+		await selectAll.uncheck();
+		await expect(importButton).toBeDisabled();
+		await row.getByRole('checkbox', { name: 'Select row' }).check();
+		await page
+			.getByRole('row')
+			.filter({ hasText: 'other/compose.yml' })
+			.getByRole('checkbox', { name: 'Select row' })
+			.check();
+		await importButton.click();
 		if (kind !== 'compose') {
 			await expect(page.getByRole('heading', { name: 'Review repository bundles' })).toBeVisible();
 			expect(saves).toHaveLength(0);
@@ -170,9 +257,10 @@ for (const kind of ['stack', 'service', 'compose'] as const) {
 					revision: 'a'.repeat(40),
 					stackName: 'demo',
 					...(kind === 'service' ? { serviceSource: true } : {})
-				})
+				}),
+				expect.objectContaining({ stackName: 'other', composePath: 'other/compose.yml' })
 			]);
-			await page.getByRole('button', { name: 'Save reviewed bundles' }).click();
+			await page.getByRole('button', { name: 'Import', exact: true }).click();
 		} else {
 			expect(reviews).toHaveLength(0);
 		}
@@ -192,7 +280,8 @@ for (const kind of ['stack', 'service', 'compose'] as const) {
 				revision: 'a'.repeat(40),
 				...(kind === 'compose' ? { projectName: 'demo' } : { stackName: 'demo', reviewRevision }),
 				...(kind === 'service' ? { serviceSource: true } : {})
-			})
+			}),
+			expect.objectContaining({ composePath: 'other/compose.yml' })
 		]);
 		expect(api.mutations).toEqual([]);
 	});

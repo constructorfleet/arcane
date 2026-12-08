@@ -553,7 +553,7 @@
 		</DetailSection>{/if}
 	{#if project || quadletHref}<DetailSection title={m.linked_resources()}
 			><KeyValueGrid
-				>{#if project}<KeyValueCard label={m.compose_workload()} valueFormat="custom"
+				>{#if project}<KeyValueCard label={m.project()} valueFormat="custom"
 						><a
 							class="text-primary-text hover:underline"
 							href={resourceDetailHref(environmentHref(`/projects/${project.id}`, currentEnvId))}>{project.name}</a

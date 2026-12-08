@@ -28,6 +28,7 @@ import type {
 	SwarmStackRenderConfigRequest,
 	SwarmStackRenderConfigResponse,
 	SwarmStackSource,
+	StackSharedInput,
 	SwarmStackContinuousDeployment,
 	SwarmSyncFile,
 	SwarmUnlockKeyResponse,
@@ -251,6 +252,30 @@ class SwarmService extends BaseAPIService {
 	): Promise<SwarmStackContinuousDeployment> {
 		return this.handleResponse(
 			this.api.put(`/agents/${environmentId}/swarm/stacks/${encodeURIComponent(name)}/continuous-deployment`, policy)
+		);
+	}
+
+	async listStackInputs(environmentId: string): Promise<StackSharedInput[]> {
+		return this.handleResponse(this.api.get(`/agents/${environmentId}/swarm/stack-inputs`));
+	}
+
+	async saveStackInput(
+		environmentId: string,
+		request: { key: string; content: string; secret: boolean }
+	): Promise<StackSharedInput[]> {
+		return this.handleResponse(this.api.put(`/agents/${environmentId}/swarm/stack-inputs`, request));
+	}
+
+	async saveStackInputBinding(
+		environmentId: string,
+		stack: string,
+		request: { key: string; path?: string; externalKey?: string; override?: string; detach?: boolean },
+		serviceSource?: boolean
+	): Promise<void> {
+		await this.handleResponse(
+			this.api.put(`/agents/${environmentId}/swarm/stacks/${encodeURIComponent(stack)}/source/input`, request, {
+				params: { serviceSource }
+			})
 		);
 	}
 

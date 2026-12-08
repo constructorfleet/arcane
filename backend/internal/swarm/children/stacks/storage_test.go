@@ -15,6 +15,7 @@ import (
 	"github.com/go-git/go-git/v5/plumbing/object"
 	"github.com/stretchr/testify/require"
 
+	"getarcane.dev/arcane/v3/internal/gitrepo"
 	"getarcane.dev/arcane/v3/pkg/projects"
 	"getarcane.dev/types/v3"
 )
@@ -62,7 +63,8 @@ func TestGitSourceStoreCommitsBackingFilesAndChecksPublishedRevision(t *testing.
 	require.Equal(t, head.Hash().String(), published)
 }
 
-func TestManagedStoragePublishesStackAndServiceBundles(t *testing.T) {
+func newManagedGitCheckout(t *testing.T) (checkout, remoteURL string, remote *git.Repository) {
+	t.Helper()
 	ctx := t.Context()
 	seed := t.TempDir()
 	seedRepo, err := git.PlainInitWithOptions(seed, &git.PlainInitOptions{
@@ -94,19 +96,29 @@ func TestManagedStoragePublishesStackAndServiceBundles(t *testing.T) {
 		Env:  []string{"GIT_PROJECT_ROOT=" + upstreamRoot, "GIT_HTTP_EXPORT_ALL=1"},
 	})
 	t.Cleanup(server.Close)
-	remote, err := git.PlainOpen(upstream)
+	remote, err = git.PlainOpen(upstream)
 	require.NoError(t, err)
-	checkout := t.TempDir()
-	_, err = git.PlainClone(checkout, false, &git.CloneOptions{URL: server.URL + "/fixture.git"})
+	checkout = t.TempDir()
+	remoteURL = server.URL + "/fixture.git"
+	_, err = git.PlainClone(checkout, false, &git.CloneOptions{URL: remoteURL})
 	require.NoError(t, err)
+
+	return checkout, remoteURL, remote
+}
+
+func TestManagedStoragePublishesStackAndServiceBundles(t *testing.T) {
+	ctx := t.Context()
+	checkout, remoteURL, remote := newManagedGitCheckout(t)
 
 	t.Setenv("ARCANE_SWARM_STACK_SOURCES_DIRECTORY", checkout)
 	identity, err := age.GenerateX25519Identity()
 	require.NoError(t, err)
 	t.Setenv("ARCANE_SWARM_SOPS_AGE_RECIPIENTS", identity.Recipient().String())
-	cfg, err := newSettingsServiceForSwarmTest(t, ctx, setupSwarmServiceTestDB(t))
+	db := setupSwarmServiceTestDB(t)
+	require.NoError(t, db.AutoMigrate(&gitrepo.GitRepository{}))
+	cfg, err := newSettingsServiceForSwarmTest(t, ctx, db)
 	require.NoError(t, err)
-	svc := NewService(ServiceParams{SettingsService: cfg})
+	svc := NewService(ServiceParams{SettingsService: cfg, GitRepositories: gitrepo.NewGitRepositoryService(db, t.TempDir(), nil, cfg)})
 	const compose = "services:\n  app:\n    image: busybox:1.37\n"
 	const secret = "fixture private value"
 	source := types.SwarmStackSource{
@@ -117,6 +129,28 @@ func TestManagedStoragePublishesStackAndServiceBundles(t *testing.T) {
 			{RelativePath: "secrets/token", Content: []byte(secret)},
 		},
 	}
+
+	_, err = svc.CreateStackSource(ctx, "0", "qa-no-registration", source)
+	require.ErrorContains(t, err, "Managed storage")
+	require.NoDirExists(t, filepath.Join(checkout, "stacks", "qa-no-registration"))
+
+	record := gitrepo.GitRepository{Name: "Fixture", URL: remoteURL, AuthType: "none", Enabled: true, Uses: []string{"import"}}
+	require.NoError(t, db.Create(&record).Error)
+	_, err = svc.storageInventory(ctx, "0")
+	require.ErrorContains(t, err, "Managed storage")
+	require.NoError(t, db.Model(&record).Update("enabled", false).Error)
+	require.NoError(t, db.Model(&record).Updates(&gitrepo.GitRepository{Uses: []string{"storage"}}).Error)
+	_, err = svc.storageInventory(ctx, "0")
+	require.ErrorContains(t, err, "Managed storage")
+	require.NoError(t, db.Model(&record).Update("enabled", true).Error)
+	// An import registration for the same URL must not take precedence over the storage record.
+	importOnly := gitrepo.GitRepository{Name: "Import fixture", URL: remoteURL, AuthType: "none", Enabled: true, Uses: []string{"import"}}
+	require.NoError(t, db.Create(&importOnly).Error)
+
+	inventory, err := svc.storageInventory(ctx, "0")
+	require.NoError(t, err)
+	require.Equal(t, record.ID, inventory.RepositoryID)
+	require.Equal(t, "git", inventory.Backend)
 
 	_, err = svc.CreateStackSource(ctx, "0", "qa-stack", source)
 	require.NoError(t, err)

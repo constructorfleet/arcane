@@ -841,8 +841,8 @@ test('Compose editor saves a new stack under its name without deploying', async 
 	await page.goto('/swarm/stacks/new?env=manager-a');
 	const save = page.getByRole('button', { name: 'Save stack', exact: true }).last();
 	await expect(save).toBeDisabled();
-	await page.getByRole('button', { name: 'My New Project', exact: true }).click();
-	const name = page.getByPlaceholder('My New Project');
+	await page.getByRole('button', { name: 'My New Stack', exact: true }).click();
+	const name = page.getByPlaceholder('My New Stack');
 	await name.fill('observability');
 	await name.press('Enter');
 	const yaml = page.locator('.cm-content:visible').first();
@@ -1040,24 +1040,22 @@ test('Create stack imports from Git and opens the saved bundle', async ({ page }
 	);
 	await page.keyboard.press('Escape');
 	await page.keyboard.press('Escape');
-	await page.getByRole('button', { name: 'Create Stack', exact: true }).click();
-	await expect(page).toHaveURL(/\/swarm\/stacks\/new/);
-	await page.getByRole('link', { name: 'Import Compose from Git', exact: true }).click();
+	await page.getByRole('button', { name: 'New Stack', exact: true }).click();
+	await page.getByRole('menuitem', { name: 'Import from repository', exact: true }).click();
 	await expect(page).toHaveURL(/\/gitops\/repositories\/import/);
 	await page.getByRole('combobox', { name: 'Git Repository' }).click();
 	await page.getByRole('option', { name: 'Fixture repository' }).click();
-	await page.getByRole('button', { name: 'Find Compose files', exact: true }).click();
 	await expect(page.getByRole('textbox', { name: 'Stack name' })).toHaveValue('observability');
-	await page
-		.getByRole('button', { name: 'Actions for observability/compose/compose.yml', exact: true })
-		.click();
-	await page.getByRole('menuitem', { name: 'Onboard', exact: true }).click();
+	await page.getByRole('button', { name: 'Actions for observability', exact: true }).click();
+	await page.getByRole('menuitem', { name: 'Import', exact: true }).click();
 	await expect(page.getByText('Onboard existing stack', { exact: true })).toBeVisible();
 	await expect(page.getByText('prometheus: image', { exact: true })).toBeVisible();
 	await expect(page.getByText('secrets/password', { exact: true })).toBeVisible();
 	expect(requestedImport).toBeUndefined();
-	await page.getByRole('button', { name: 'Save reviewed bundles', exact: true }).click();
-	await page.getByRole('link', { name: 'Imported · observability', exact: true }).click();
+	await page.getByRole('button', { name: 'Import', exact: true }).click();
+	const savedStack = page.getByRole('link', { name: 'Imported · observability', exact: true });
+	await expect(savedStack).toBeVisible();
+	await savedStack.click();
 	await expect(page).toHaveURL(/\/swarm\/stacks\/observability\?.*tab=compose/);
 	await expect(page.getByRole('tab', { name: 'Source', exact: true })).toHaveCount(0);
 	await expect(page.getByRole('button', { name: 'Edit stack', exact: true })).toBeVisible();
@@ -1103,8 +1101,8 @@ test('Compose editor explains when the backend cannot save a new stack', async (
 		})
 	);
 	await page.goto('/swarm/stacks/new?env=manager-a');
-	await page.getByRole('button', { name: 'My New Project', exact: true }).click();
-	const name = page.getByPlaceholder('My New Project');
+	await page.getByRole('button', { name: 'My New Stack', exact: true }).click();
+	const name = page.getByPlaceholder('My New Stack');
 	await name.fill('qa-stack');
 	await name.press('Enter');
 	const yaml = page.locator('.cm-content:visible').first();

@@ -28,6 +28,7 @@ import (
 	kitfs "kit.getarcane.app/fs"
 
 	"getarcane.dev/arcane/v3/internal/common"
+	"getarcane.dev/arcane/v3/internal/database"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	"getarcane.dev/arcane/v3/internal/environment"
 	"getarcane.dev/arcane/v3/internal/gitrepo"
@@ -57,10 +58,12 @@ type (
 		paginateServices func(ctx context.Context, services []swarm.Service, params pagination.QueryParams) ([]types.SwarmServiceSummary, pagination.Response, error)
 		registryAuth     func(ctx context.Context, imageRef string) (string, error)
 		settingsService  *settings.SettingsService
+		db               *database.DB
 		sourceMu         sync.Mutex
 	}
 
 	ServiceParams struct {
+		DB               *database.DB
 		Environments     *environment.EnvironmentService
 		GitRepositories  *gitrepo.GitRepositoryService
 		KV               *kv.KVService
@@ -107,6 +110,7 @@ var (
 
 func NewService(p ServiceParams) *Service {
 	return &Service{
+		db:               p.DB,
 		environments:     p.Environments,
 		gitRepositories:  p.GitRepositories,
 		kv:               p.KV,
@@ -295,6 +299,10 @@ func (s *Service) applyStack(ctx context.Context, environmentID string, req type
 	stackName := strings.TrimSpace(req.Name)
 	if stackName == "" {
 		return nil, errors.New("stack name is required")
+	}
+
+	if err := s.checkInputBindings(ctx, environmentID, stackName, nil, nil); err != nil {
+		return nil, err
 	}
 
 	dockerClient, err := s.docker.GetClient(ctx)
@@ -1148,6 +1156,14 @@ func (s *Service) upsertStackSource(ctx context.Context, environmentID, stackNam
 		return err
 	}
 
+	previous, err := s.GetStackSource(ctx, environmentID, stackName)
+	if err != nil && !errors.Is(err, errdefs.ErrNotFound) {
+		return err
+	}
+	if bindingErr := s.checkInputBindings(ctx, environmentID, stackName, previous, source.Files); bindingErr != nil {
+		return bindingErr
+	}
+
 	syncFiles, err := s.stackSourceFiles(ctx, source, stackSourceDir)
 	if err != nil {
 		return err
@@ -1327,6 +1343,12 @@ func (s *Service) deleteStackSource(ctx context.Context, environmentID, stackNam
 	if saveErr := store.save(ctx, stackSourceDir, nil); saveErr != nil {
 		return saveErr
 	}
+	if s.db != nil {
+		if deleteErr := stackBindings(s.db.WithContext(ctx), environmentID, stackName, independentServiceSource(ctx)).Delete(&stackInputBinding{}).Error; deleteErr != nil {
+			return deleteErr
+		}
+	}
+
 	if s.kv != nil && !independentServiceSource(ctx) {
 		key := stackDeploymentKey(environmentID, stackName)
 		s.scheduler.RemoveJob(ctx, key)

@@ -90,3 +90,21 @@ func TestManualStackReleaseRejectsAndSkipsScheduledDeployments(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, types.RunStatusSkipped, outcome.Status)
 }
+
+func TestReviewRepositoryImportRequiresOneServiceForIndependentSource(t *testing.T) {
+	candidate := types.SwarmStackSource{
+		ComposePath:     types.SwarmCDComposePath,
+		ComposeContent:  "services: {web: {image: busybox}}",
+		OverrideContent: "services: {worker: {image: busybox}}",
+	}
+	_, _, err := reviewStackImport(candidate, nil, nil, nil)
+	require.NoError(t, err)
+
+	candidate.ServiceSource = true
+	_, _, err = reviewStackImport(candidate, nil, nil, nil)
+	require.ErrorContains(t, err, "exactly one service")
+
+	candidate.OverrideContent = ""
+	_, _, err = reviewStackImport(candidate, nil, nil, nil)
+	require.NoError(t, err)
+}

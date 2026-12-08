@@ -4,11 +4,11 @@ A source editor has a single primary save action. Saving source persists the sel
 resource's draft. Save as template opens its own dialog, names a reusable copy,
 and leaves both the source and Docker untouched.
 
-| Source editor    | Template type    | Use template opens            |
-| ---------------- | ---------------- | ----------------------------- |
-| Compose workload | Compose workload | New Compose workload          |
-| Swarm stack      | Swarm stack      | New Swarm stack               |
-| Swarm service    | Swarm service    | New independent Swarm service |
+| Source editor | Template type | Use template opens            |
+| ------------- | ------------- | ----------------------------- |
+| Project       | Project       | New Project                   |
+| Swarm stack   | Swarm stack   | New Swarm stack               |
+| Swarm service | Swarm service | New independent Swarm service |
 
 A service template captures the selected service and its Compose resources.
 Runtime adoption metadata is removed, so deploying an instance cannot attach
@@ -17,7 +17,7 @@ be captured from the stack editor as a stack template.
 
 Templates saved in HiveMind live in its template database. The type and optional
 workspace files are stored with Compose, override and environment content.
-Existing registry and folder templates continue to open as Compose workloads.
+Existing registry and folder templates continue to open as Projects.
 External Docker resources remain references. Protected files may be copied only
 in SOPS-encrypted form. Before use, the destination must provide any external
 resources and keys required by the source. Swarm and standalone Compose deployments decrypt protected files at runtime.

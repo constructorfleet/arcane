@@ -193,6 +193,18 @@ func (s *Service) ReadStackSource(ctx context.Context, sync *projectpkg.GitOpsSy
 	if revisionErr := verifyDiscoveryRevision(repoPath, revision); revisionErr != nil {
 		return nil, revisionErr
 	}
+	checkout, err := os.OpenRoot(repoPath)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = checkout.Close() }()
+	kind := "stack"
+	if serviceSource {
+		kind = "service"
+	}
+	if validationErr := gitrepo.ValidateRepositorySource(ctx, checkout, sync.ComposePath, kind); validationErr != nil {
+		return nil, common.Classify(common.ErrBadRequest, fmt.Errorf("validate repository source: %w", validationErr))
+	}
 
 	if composePath == "" {
 		maxFiles, maxBytes, _ := s.limits(ctx, sync)

@@ -17,6 +17,7 @@ import (
 	"github.com/go-git/go-git/v5/plumbing/object"
 	"github.com/go-git/go-git/v5/plumbing/transport"
 
+	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/pkg/projects"
 )
 
@@ -67,40 +68,41 @@ func (s *Service) sourceStore(ctx context.Context, environmentID string) (*gitSo
 	if err != nil {
 		return nil, err
 	}
-	store := &gitSourceStore{repo: repo, tree: tree, root: root, branch: head.Name()}
 	branch, err := repo.Branch(head.Name().Short())
-	if err == nil && branch.Remote != "." {
-		store.remote, store.upstream = branch.Remote, branch.Merge
+	if err != nil || branch.Remote == "" || branch.Remote == "." || !branch.Merge.IsBranch() {
+		return nil, common.Classify(common.ErrConflict, errors.New("managed Git storage requires a branch with a registered upstream remote"))
 	}
-	if store.remote != "" {
-		if !store.upstream.IsBranch() {
-			return nil, errors.New("managed Git storage requires a branch upstream")
-		}
-		if s.gitRepositories != nil {
-			remote, remoteErr := repo.Remote(store.remote)
-			if remoteErr != nil {
-				return nil, remoteErr
-			}
-			if urls := remote.Config().URLs; len(urls) == 1 {
-				record, recordErr := s.gitRepositories.FindEnabledRepositoryByURL(ctx, urls[0])
-				if recordErr != nil {
-					return nil, recordErr
-				}
-				if record != nil {
-					store.repositoryID = record.ID
-					auth, authErr := s.gitRepositories.GetAuthConfig(ctx, record)
-					if authErr != nil {
-						return nil, authErr
-					}
-					store.auth, err = s.gitRepositories.TransportAuth(ctx, urls[0], auth)
-					if err != nil {
-						return nil, err
-					}
-				}
-			}
-		}
+	remote, err := repo.Remote(branch.Remote)
+	if err != nil {
+		return nil, fmt.Errorf("read managed Git storage upstream: %w", err)
 	}
-	return store, nil
+	urls := remote.Config().URLs
+	if len(urls) != 1 {
+		return nil, common.Classify(common.ErrConflict, errors.New("managed Git storage requires exactly one upstream URL"))
+	}
+	missingRegistration := common.Classify(common.ErrConflict, errors.New("register the Git checkout's upstream as an enabled Git repository with the Managed storage use"))
+	if s.gitRepositories == nil {
+		return nil, missingRegistration
+	}
+	record, err := s.gitRepositories.FindManagedStorageRepository(ctx, urls[0])
+	if err != nil {
+		return nil, err
+	}
+	if record == nil {
+		return nil, missingRegistration
+	}
+	authConfig, err := s.gitRepositories.GetAuthConfig(ctx, record)
+	if err != nil {
+		return nil, err
+	}
+	auth, err := s.gitRepositories.TransportAuth(ctx, urls[0], authConfig)
+	if err != nil {
+		return nil, err
+	}
+	return &gitSourceStore{
+		repo: repo, tree: tree, root: root, branch: head.Name(),
+		remote: branch.Remote, upstream: branch.Merge, repositoryID: record.ID, auth: auth,
+	}, nil
 }
 
 func (s *gitSourceStore) refresh(ctx context.Context) error {

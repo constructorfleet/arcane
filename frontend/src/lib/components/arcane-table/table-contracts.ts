@@ -84,10 +84,15 @@ export const tableContracts = {
 		kind: 'record',
 		identity: { column: 'title', resource: 'event', icon: 'EventsIcon', navigation: 'none' }
 	},
-	'repository-stack-candidates': {
+	'repository-import-candidates': {
 		owner: 'routes/(app)/gitops/repositories/components/repository-import-browser.svelte',
 		kind: 'record',
-		identity: { column: 'path', resource: 'stack candidate', icon: 'StacksIcon', navigation: 'none' }
+		identity: {
+			column: 'sourceName',
+			resource: 'import candidate',
+			icon: ['StacksIcon', 'ServicesIcon', 'ProjectsIcon'],
+			navigation: 'none'
+		}
 	},
 	'gitops-repositories': {
 		owner: 'routes/(app)/gitops/repositories/components/repository-table.svelte',

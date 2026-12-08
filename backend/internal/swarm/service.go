@@ -31,6 +31,7 @@ import (
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
+	"getarcane.dev/arcane/v3/internal/database"
 	"getarcane.dev/arcane/v3/internal/docker"
 	"getarcane.dev/arcane/v3/internal/environment"
 	"getarcane.dev/arcane/v3/internal/gitrepo"
@@ -73,6 +74,7 @@ type (
 
 	SwarmServiceParams struct {
 		fx.In
+		DB              *database.DB
 		GitRepositories *gitrepo.GitRepositoryService
 		Scheduler       types.DynamicScheduler
 		Config          *config.Config
@@ -148,6 +150,7 @@ func NewSwarmService(p SwarmServiceParams) *SwarmService {
 		Tunnels:            p.Tunnels,
 	})
 	s.stacks = stacks.NewService(stacks.ServiceParams{
+		DB:               p.DB,
 		Environments:     p.EnvironmentService,
 		GitRepositories:  p.GitRepositories,
 		KV:               p.KVService,

@@ -139,7 +139,7 @@
 	function kindName(kind: Kind) {
 		if (kind === 'stack') return m.swarm_stacks_title();
 		if (kind === 'service') return m.services();
-		return m.compose_workloads();
+		return m.projects_title();
 	}
 
 	function browse(item: Location) {

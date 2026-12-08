@@ -30,7 +30,7 @@
 		settleAcrossEnvironments,
 		withFailedEnvironments
 	} from '#lib/utils/environments.js';
-	import { resourceDetailHref, repositoryImportHref } from '#lib/utils/resource-navigation.js';
+	import { createComposeResourceAction } from '#lib/utils/resource-actions.js';
 
 	import ProjectsTable from './components/projects-table.svelte';
 	import { fetchProjectTags } from './projects-table.helpers';
@@ -228,21 +228,8 @@
 	const actionButtons: ActionButton[] = $derived.by(() => {
 		const buttons: ActionButton[] = [];
 		if (canCreateProject) {
-			buttons.push({
-				id: 'create',
-				action: 'create',
-				placement: 'primary',
-				label: m.compose_create_project(),
-				onclick: () => goto(resourceDetailHref(resolve('/(app)/projects/new')))
-			});
-		}
-		if (canCreateProject && hasPermission('projects:create', '0') && hasPermission('git-repositories:read', '')) {
-			buttons.push({
-				id: 'import',
-				action: 'pull',
-				label: m.swarm_stack_import_git(),
-				onclick: () => goto(repositoryImportHref('compose', '0'))
-			});
+			const canImport = hasPermission('projects:create', '0') && hasPermission('git-repositories:read', '');
+			buttons.push(createComposeResourceAction('compose', canImport, '0'));
 		}
 		if (canDeployProject) {
 			buttons.push({
