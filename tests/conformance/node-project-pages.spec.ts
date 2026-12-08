@@ -169,6 +169,59 @@ test('actual Nodes route shows colored elected roles and curated node-scoped Tas
 	expect(api.mutations).toEqual([]);
 });
 
+test('node row Edit labels opens its Labels tab and saves to that node', async ({ page }) => {
+	await installResourcePageAPI(page, { responses: responses() });
+	const key = 'automation.managed.rule.0';
+	const changed = 'edited-label-value';
+	let labels = { ...contractNode.labels };
+	await page.route('**/api/agents/*/swarm/nodes/node-contract', async (route) => {
+		if (route.request().method() === 'PATCH') {
+			labels = route.request().postDataJSON().labels;
+		}
+		await route.fulfill({ json: { success: true, data: { ...contractNode, labels } } });
+	});
+
+	await page.goto('/swarm/nodes?env=manager-a');
+	await page
+		.getByRole('button', { name: `Actions for ${contractNode.hostname}`, exact: true })
+		.click();
+	const editLabels = page.getByRole('menuitem', { name: 'Edit labels', exact: true });
+	await expect(editLabels).toHaveAttribute('href', /tab=labels.*env=manager-a/);
+	await editLabels.click();
+	await expect(page.getByRole('tab', { name: 'Labels', exact: true })).toHaveAttribute(
+		'aria-selected',
+		'true'
+	);
+	await expect(page.getByText(`${key}=automation-label-value-0`, { exact: true })).toBeVisible();
+	await page.getByRole('button', { name: `Edit ${key}`, exact: true }).click();
+	const dialog = page.getByRole('dialog', { name: 'Edit label', exact: true });
+	await dialog.getByRole('textbox', { name: 'Value', exact: true }).fill(changed);
+	await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+	await expect(page.getByText(`${key}=${changed}`, { exact: true })).toBeVisible();
+	expect(labels).toEqual({ ...contractNode.labels, [key]: changed });
+	await page.getByRole('tab', { name: 'Overview', exact: true }).click();
+	await expect(page.getByText(`${key}=${changed}`, { exact: true })).toBeHidden();
+});
+
+test('node readers can view labels without editing them', async ({ page }) => {
+	await installResourcePageAPI(page, {
+		responses: responses(),
+		permissions: ['swarm:read', 'swarm-nodes:list', 'swarm-nodes:read']
+	});
+	await page.goto('/swarm/nodes?env=manager-a');
+	await page
+		.getByRole('button', { name: `Actions for ${contractNode.hostname}`, exact: true })
+		.click();
+	await expect(page.getByRole('menuitem', { name: 'Edit labels', exact: true })).toHaveCount(0);
+	await page.getByRole('menuitem', { name: 'View Details', exact: true }).click();
+	await page.getByRole('tab', { name: 'Labels', exact: true }).click();
+	await expect(page.getByText(/automation-label-value-0$/)).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Add Label', exact: true })).toHaveCount(0);
+	await expect(
+		page.getByRole('button', { name: 'Edit automation.managed.rule.0', exact: true })
+	).toHaveCount(0);
+});
+
 test('actual Tasks route keeps node plain, verifies visible containers and routes through curated actions', async ({
 	page,
 	isMobile

@@ -1,3 +1,8 @@
+# 3.0.1-cf.128
+
+- Give Swarm node labels a dedicated Labels tab and link to it from the node row’s Edit labels action.
+- Desktop and mobile browser checks covered editing and read-only access. Verified adding, editing, and removing a temporary label on the isolated QA Swarm node.
+
 # 3.0.1-cf.127
 
 - Share the file browser and editor across Managed Storage, Git repositories, backup browsing and restore pickers, image build context selection, and saved workload and template editors.

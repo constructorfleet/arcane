@@ -14,6 +14,7 @@
 		LayersIcon,
 		NodesIcon,
 		TasksIcon,
+		TagIcon,
 		OverviewIcon
 	} from '#lib/icons/index.js';
 	import TabbedPageLayout from '#lib/layouts/tabbed-page-layout.svelte';
@@ -46,6 +47,7 @@
 	);
 	const tabItems = $derived([
 		{ value: 'overview', label: m.common_overview(), icon: OverviewIcon },
+		{ value: 'labels', label: m.common_labels(), icon: TagIcon },
 		{ value: 'tasks', label: m.tasks(), icon: TasksIcon },
 		{ value: 'host', label: m.swarm_node_hardware_host(), icon: CpuIcon },
 		{ value: 'docker', label: m.engine(), icon: ContainersIcon },
@@ -109,6 +111,11 @@
 				</div>
 			</div>
 		</Tabs.Content>
+		<Tabs.Content value="labels" layout="panel">
+			<div class={contentClass}>
+				{#key `${data.envId}:${node.id}`}<NodeLabels {node} environmentId={data.envId} />{/key}
+			</div>
+		</Tabs.Content>
 		<Tabs.Content value="tasks" layout="table"
 			>{#if selectedTab === 'tasks'}<ScopedTasksPanel
 					environmentId={data.envId}
@@ -142,7 +149,6 @@
 				{:else}
 					{@render engineUnavailable()}
 				{/if}
-				{#key `${data.envId}:${node.id}`}<NodeLabels {node} environmentId={data.envId} />{/key}
 			</div>
 		</Tabs.Content>
 		<Tabs.Content value="resources" layout="table">

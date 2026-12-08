@@ -1099,3 +1099,10 @@ The updated build passed 64 backup and repository acceptance checks. The populat
 - [ ] Check link contrast on Stack Tasks in light mode. An additional axe scan
       flagged the linked service name in desktop and mobile fixtures. Confirm
       the styles in the affected themes before changing them.
+
+## Swarm node labels
+
+- [x] Move node labels from Engine to a dedicated Labels tab. Edit labels in the
+      node row links to that tab in the same manager scope. Desktop and mobile
+      checks covered read-only access and label editing. The QA preview added,
+      edited, and removed a temporary label on the isolated Swarm node.

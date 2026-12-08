@@ -24,6 +24,7 @@
 		ContainersIcon,
 		VolumesIcon,
 		TasksIcon,
+		TagIcon,
 		TrashIcon,
 		AgentConnectionIcon,
 		OverviewIcon
@@ -213,10 +214,10 @@
 		});
 	}
 
-	function nodeDetailsHref(node: NodeRow) {
+	function nodeDetailsHref(node: NodeRow, tab: 'overview' | 'labels' = 'overview') {
 		if (!hasPermission('swarm-nodes:read', node.environmentId)) return undefined;
 		return resourceTableHref(
-			environmentHref(resolve('/(app)/swarm/nodes/[nodeId]', { nodeId: node.id }) + '?tab=overview', node.environmentId),
+			environmentHref(resolve('/(app)/swarm/nodes/[nodeId]', { nodeId: node.id }) + `?tab=${tab}`, node.environmentId),
 			requestOptions.pagination?.page
 		);
 	}
@@ -457,6 +458,7 @@
 				href={detailsHref}
 				tabs={[
 					{ value: 'overview', label: m.common_overview(), icon: OverviewIcon },
+					{ value: 'labels', label: m.common_labels(), icon: TagIcon },
 					{ value: 'host', label: m.swarm_node_hardware_host(), icon: NodesIcon },
 					{ value: 'docker', label: m.engine(), icon: ContainersIcon },
 					{ value: 'agent', label: m.agent(), icon: AgentConnectionIcon },
@@ -473,6 +475,14 @@
 			/>
 		{/if}
 		{#if canUpdateNode(item)}
+			{@const labelsHref = nodeDetailsHref(item, 'labels')}
+			{#if labelsHref}
+				<DropdownMenu.Item>
+					{#snippet child({ props })}
+						<a {...props} href={labelsHref}><TagIcon class="size-4" />{m.edit_labels()}</a>
+					{/snippet}
+				</DropdownMenu.Item>
+			{/if}
 			<DropdownMenu.Item onclick={() => openAgentDialog(item)}>
 				<AgentConnectionIcon class="size-4" />
 				{getSwarmNodeAgentActionLabel(item.agent?.state)}

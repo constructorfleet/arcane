@@ -52,7 +52,7 @@
 	}
 </script>
 
-<section class="space-y-3 border-t border-border pt-4">
+<section class="space-y-3">
 	<div class="flex flex-wrap items-center justify-between gap-2">
 		<h2 class="text-sm font-semibold">{m.common_labels()}</h2>
 		{#if canEdit}

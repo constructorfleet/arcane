@@ -5143,5 +5143,6 @@
   "git_repository_no_services": "No standalone services found on this branch.",
   "git_repository_no_projects": "No projects found on this branch.",
   "git_service_review_existing": "Onboard existing service",
-  "git_service_review_new": "Import as new service"
+  "git_service_review_new": "Import as new service",
+  "edit_labels": "Edit labels"
 }
