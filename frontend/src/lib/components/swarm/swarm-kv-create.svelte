@@ -1,14 +1,13 @@
 <script lang="ts">
 	import { toast } from 'svelte-sonner';
 
+	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import CodePanel from '#lib/components/code-panel.svelte';
 	import EnvironmentDestinationSelect from '#lib/components/form/environment-destination-select.svelte';
 	import KeyValueEditor, { type KeyValueRow } from '#lib/components/form/key-value-editor.svelte';
 	import TextInputWithLabel from '#lib/components/form/text-input-with-label.svelte';
-	import SheetFooterActions from '#lib/components/sheets/sheet-footer-actions.svelte';
 	import { Label } from '#lib/components/ui/label/index.js';
-	import * as ResponsiveDialog from '#lib/components/ui/responsive-dialog/index.js';
-	import { Textarea } from '#lib/components/ui/textarea/index.js';
+	import { ResourceDetailLayout } from '#lib/layouts/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { swarmService } from '#lib/services/swarm-service.js';
 	import type { EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
@@ -20,14 +19,16 @@
 	import { tryCatch } from '#lib/utils/try-catch.js';
 	import { detectWorkspaceFileLanguage } from '#lib/utils/workspace-files.js';
 
+	import StackSecretEditor from './stack-secret-editor.svelte';
+
 	let {
-		open = $bindable(false),
+		backUrl,
 		resource,
 		environmentId = $bindable(),
 		environments,
 		onSaved
 	}: {
-		open: boolean;
+		backUrl: string;
 		resource: SwarmKvResource;
 		environmentId: string;
 		environments?: EnvironmentRef[];
@@ -43,6 +44,7 @@
 	let submitting = $state(false);
 
 	async function handleSubmit() {
+		if (!canManage || submitting) return;
 		const trimmedName = name.trim();
 		if (!trimmedName) {
 			toast.error(resource.nameRequired());
@@ -73,13 +75,7 @@
 	}
 </script>
 
-<ResponsiveDialog.Root
-	bind:open
-	variant="dialog"
-	title={resource.createLabel()}
-	description={resource.subtitle()}
-	contentClass="sm:max-w-150"
->
+<ResourceDetailLayout title={resource.createLabel()} icon={resource.icon} {backUrl} subtitle={resource.subtitle()}>
 	<form onsubmit={preventDefault(handleSubmit)} class="grid gap-4 py-6">
 		<EnvironmentDestinationSelect
 			bind:value={environmentId}
@@ -120,33 +116,19 @@
 				readOnly={submitting || !canManage}
 			/>
 		{:else}
-			<div class="space-y-2.5">
-				<Label for="swarm-kv-data">{m.value()}</Label>
-				<Textarea
-					id="swarm-kv-data"
-					rows={6}
-					mono
-					size="sm"
-					bind:value={data}
-					placeholder={m.swarm_secrets_data_placeholder()}
-					readonly={!canManage}
-					disabled={submitting}
-				/>
-				<p class="text-xs text-muted-foreground">{m.swarm_secrets_value_help()}</p>
+			<StackSecretEditor
+				label={m.value()}
+				revealLabel={m.enter_secret_value()}
+				filePath={name}
+				loadValue={async () => data}
+				onChange={canManage && !submitting ? (value) => (data = value) : undefined}
+			/>
+			<p class="text-xs text-muted-foreground">{m.swarm_secrets_value_help()}</p>
+		{/if}
+		{#if canManage}
+			<div class="flex justify-end">
+				<ArcaneButton action="create" type="submit" customLabel={resource.createLabel()} loading={submitting} />
 			</div>
 		{/if}
 	</form>
-
-	{#snippet footer()}
-		<SheetFooterActions
-			bind:open
-			cancelDisabled={submitting}
-			showSubmit={canManage}
-			submitAction="create"
-			onSubmit={handleSubmit}
-			submitDisabled={submitting}
-			submitLoading={submitting}
-			submitLabel={resource.createLabel()}
-		/>
-	{/snippet}
-</ResponsiveDialog.Root>
+</ResourceDetailLayout>

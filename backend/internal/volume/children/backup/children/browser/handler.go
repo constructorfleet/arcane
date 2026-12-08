@@ -31,6 +31,17 @@ type (
 		BackupID      string `path:"backupId" doc:"Backup ID"`
 	}
 
+	PreviewBackupFileOutput struct {
+		CacheControl string `header:"Cache-Control"`
+		Body         types.ApiResponse[types.BackupFilePreview]
+	}
+
+	PreviewBackupFileInput struct {
+		EnvironmentID string `path:"id" doc:"Environment ID"`
+		BackupID      string `path:"backupId" doc:"Backup ID"`
+		Path          string `query:"path" required:"true" doc:"File path relative to the backup root"`
+	}
+
 	BrowseBackupFilesInput struct {
 		EnvironmentID string `path:"id" doc:"Environment ID"`
 		BackupID      string `path:"backupId" doc:"Backup ID"`
@@ -88,5 +99,15 @@ func (h *Handler) BrowseBackupFiles(ctx context.Context, input *BrowseBackupFile
 	}
 	return &handlerutil.Page[types.BackupFileEntry]{Body: types.Paginated[types.BackupFileEntry]{
 		Success: true, Data: items, Pagination: handlerutil.PaginationResponse(page),
+	}}, nil
+}
+
+func (h *Handler) PreviewFile(ctx context.Context, input *PreviewBackupFileInput) (*PreviewBackupFileOutput, error) {
+	content, err := h.service.PreviewFile(ctx, input.BackupID, input.Path)
+	if err != nil {
+		return nil, huma.NewError(common.ToAPIError(err).HTTPStatus(), err.Error())
+	}
+	return &PreviewBackupFileOutput{CacheControl: "no-store", Body: types.ApiResponse[types.BackupFilePreview]{
+		Success: true, Data: types.BackupFilePreview{Content: content},
 	}}, nil
 }

@@ -38,6 +38,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/s3"
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
 	"getarcane.dev/arcane/v3/internal/scheduler/schedule"
+	"getarcane.dev/arcane/v3/pkg/backupbrowser"
 	"getarcane.dev/arcane/v3/pkg/rustic"
 	s3util "getarcane.dev/arcane/v3/pkg/s3"
 	"getarcane.dev/arcane/v3/pkg/selfcontainer"
@@ -352,7 +353,12 @@ func markSnapshotDirectories(files []string, longOutput string) ([]string, error
 }
 
 func (e *Engine) ReadSnapshotTextFile(ctx context.Context, dockerClient *client.Client, repository Repository, password, snapshotID, filePath string) (string, error) {
-	output, err := e.run(ctx, dockerClient, repository, password, []string{
+	unlock, err := e.lockRepository(ctx, repository.ID)
+	if err != nil {
+		return "", err
+	}
+	defer unlock()
+	output, err := e.runContainer(ctx, dockerClient, repository, password, backupbrowser.PreviewLimit, []string{
 		"dump", "--archive", "content", "--", snapshotID + ":/" + strings.TrimPrefix(filePath, "/"),
 	})
 	if err != nil {
@@ -497,7 +503,7 @@ func (e *Engine) ForgetSnapshots(ctx context.Context, dockerClient *client.Clien
 		return err
 	}
 	defer unlock()
-	output, err := e.runContainer(ctx, dockerClient, repository, password, []string{"snapshots", "--json"})
+	output, err := e.runContainer(ctx, dockerClient, repository, password, 0, []string{"snapshots", "--json"})
 	if err != nil && strings.Contains(err.Error(), rusticRepositoryMissingMessage) {
 		return nil
 	}
@@ -523,13 +529,13 @@ func (e *Engine) ForgetSnapshots(ctx context.Context, dockerClient *client.Clien
 		return nil
 	}
 	if len(listed) == 0 {
-		_, err = e.runContainer(ctx, dockerClient, repository, password, []string{"prune"})
+		_, err = e.runContainer(ctx, dockerClient, repository, password, 0, []string{"prune"})
 		return err
 	}
 	batches := slices.Collect(slices.Chunk(listed, DeletionBatchSize))
 	for i, batch := range batches {
 		command := slices.Concat([]string{"forget"}, kit.Ternary(i == len(batches)-1, []string{"--prune"}, nil), []string{"--"}, batch)
-		if _, err = e.runContainer(ctx, dockerClient, repository, password, command); err != nil {
+		if _, err = e.runContainer(ctx, dockerClient, repository, password, 0, command); err != nil {
 			return err
 		}
 	}
@@ -633,10 +639,18 @@ func (e *Engine) run(ctx context.Context, dockerClient *client.Client, repositor
 		return "", err
 	}
 	defer unlock()
-	return e.runContainer(ctx, dockerClient, repository, password, command, extraMounts...)
+	return e.runContainer(ctx, dockerClient, repository, password, 0, command, extraMounts...)
 }
 
-func (e *Engine) runContainer(ctx context.Context, dockerClient *client.Client, repository Repository, password string, command []string, extraMounts ...mount.Mount) (string, error) {
+func (e *Engine) runContainer(
+	ctx context.Context,
+	dockerClient *client.Client,
+	repository Repository,
+	password string,
+	rawOutputLimit int,
+	command []string,
+	extraMounts ...mount.Mount,
+) (string, error) {
 	if _, err := dockerClient.ImageInspect(ctx, rustic.DefaultImage); err != nil {
 		if pullErr := e.imageService.PullImage(ctx, rustic.DefaultImage, io.Discard, types.SystemUser, nil); pullErr != nil {
 			return "", fmt.Errorf("failed to pull official Rustic image: %w", pullErr)
@@ -657,6 +671,7 @@ func (e *Engine) runContainer(ctx context.Context, dockerClient *client.Client, 
 			}
 			return container.NetworkMode("container:" + arcane.ID)
 		}(),
+		rawOutputLimit,
 	)
 }
 

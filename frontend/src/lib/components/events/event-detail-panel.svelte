@@ -1,8 +1,7 @@
 <script lang="ts">
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
-	import * as CodeBlock from '#lib/components/ui/code-block/index.js';
+	import CodePanel from '#lib/components/code-panel.svelte';
 	import { CopyButton } from '#lib/components/ui/copy-button/index.js';
-	import { useHighlightedCode } from '#lib/hooks/use-highlighted-code.svelte.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { Event } from '#lib/types/event.js';
 
@@ -13,10 +12,6 @@
 	let showRawEvent = $state(false);
 
 	const eventJson = $derived(JSON.stringify(event, null, 2));
-	const eventJsonLines = useHighlightedCode(
-		() => eventJson,
-		() => 'json'
-	);
 	const metadataEntries = $derived(flattenMetadata(event.metadata ?? {}));
 	const hasMetadata = $derived(metadataEntries.length > 0);
 	const eventErrorMessage = $derived.by(() => {
@@ -74,14 +69,16 @@
 			</div>
 		</div>
 		{#if showRawEvent}
-			<div class="border-t border-border/50">
-				<CodeBlock.Root size="sm" variant="ghost">
-					<CodeBlock.Content class="max-h-80">
-						{#each eventJsonLines.current as line, index (index)}
-							<CodeBlock.Line code={line} />
-						{/each}
-					</CodeBlock.Content>
-				</CodeBlock.Root>
+			<div class="max-h-80 overflow-auto border-t border-border/50">
+				<CodePanel
+					title={m.events_metadata_title()}
+					value={eventJson}
+					language="json"
+					variant="plain"
+					statusBar={false}
+					autoHeight
+					readOnly
+				/>
 			</div>
 		{:else if hasMetadata}
 			<div class="max-h-80 overflow-auto border-t border-border/50">

@@ -87,6 +87,18 @@ type (
 		Body          types.RestoreSystemBackupFilesRequest
 	}
 
+	PreviewBackupFileOutput struct {
+		CacheControl string `header:"Cache-Control"`
+		Body         types.ApiResponse[types.BackupFilePreview]
+	}
+
+	PreviewBackupFileInput struct {
+		EnvironmentID string `path:"id" doc:"Environment ID"`
+		BackupID      string `path:"backupId" doc:"Backup ID"`
+		Path          string `query:"path" required:"true" doc:"File path relative to the backup root"`
+		Body          types.SystemBackupRecoveryKey
+	}
+
 	BrowseSystemBackupFilesInput struct {
 		EnvironmentID string `path:"id" doc:"Environment ID"`
 		ID            string `path:"backupId"`
@@ -357,4 +369,14 @@ func (h *Handler) Delete(ctx context.Context, input *DeleteSystemBackupInput) (*
 		return nil, huma.NewError(common.ToAPIError(err).HTTPStatus(), err.Error())
 	}
 	return handlerutil.MessageOutput("HiveMind system backup deleted successfully", activityID), nil
+}
+
+func (h *Handler) PreviewFile(ctx context.Context, input *PreviewBackupFileInput) (*PreviewBackupFileOutput, error) {
+	content, err := h.service.PreviewFile(ctx, input.BackupID, input.Body.RecoveryKey, input.Path)
+	if err != nil {
+		return nil, huma.NewError(common.ToAPIError(err).HTTPStatus(), err.Error())
+	}
+	return &PreviewBackupFileOutput{CacheControl: "no-store", Body: types.ApiResponse[types.BackupFilePreview]{
+		Success: true, Data: types.BackupFilePreview{Content: content},
+	}}, nil
 }

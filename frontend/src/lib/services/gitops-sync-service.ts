@@ -58,6 +58,12 @@ class GitOpsSyncService extends BaseAPIService {
 		return this.handleResponse(this.api.get(`/agents/${environmentId}/gitops/syncs/${syncId}/files`, { params }));
 	}
 
+	async readBackupFile(environmentId: string, syncId: string, path: string, revision?: string): Promise<{ content: string }> {
+		return this.handleResponse(
+			this.api.get(`/agents/${environmentId}/gitops/syncs/${syncId}/file`, { params: { path, revision }, cache: 'no-store' })
+		);
+	}
+
 	async previewBackup(environmentId: string, syncId: string): Promise<GitOpsBackupPreview> {
 		return this.handleResponse(this.api.get(`/agents/${environmentId}/gitops/syncs/${syncId}/backup/preview`));
 	}

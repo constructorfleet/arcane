@@ -54,8 +54,16 @@ type (
 		ID          string `path:"id" doc:"Repository ID"`
 		Branch      string `query:"branch" doc:"Branch to browse"`
 		Path        string `query:"path" doc:"Path within repository (optional)"`
+		Revision    string `query:"revision" doc:"Expected branch revision (optional)"`
 		ImportKind  string `query:"importKind" enum:"stack,service,project" doc:"Filter to candidates compatible with this import workflow"`
 		ComposeOnly bool   `query:"composeOnly" doc:"Find Compose entry files in the branch"`
+	}
+
+	ReadPreviewInput struct {
+		ID       string `path:"id" doc:"Repository ID"`
+		Branch   string `query:"branch" required:"true" doc:"Branch to browse"`
+		Revision string `query:"revision" required:"true" doc:"Expected branch revision"`
+		Path     string `query:"path" required:"true" doc:"File path within repository"`
 	}
 
 	SyncGitRepositoriesInput struct {
@@ -197,16 +205,29 @@ func (h *GitRepositoryHandler) BrowseFiles(ctx context.Context, input *BrowseFil
 	}
 
 	result, err := h.repoService.BrowseFiles(ctx, input.ID, RepositoryBrowseOptions{
-		Branch: input.Branch, Path: input.Path, ComposeOnly: input.ComposeOnly, ImportKind: input.ImportKind,
+		Branch: input.Branch, Path: input.Path, Revision: input.Revision, ComposeOnly: input.ComposeOnly, ImportKind: input.ImportKind,
 	})
 	if err != nil {
-		return nil, huma.Error400BadRequest("Failed to test git repository connection: " + err.Error())
+		return nil, huma.Error400BadRequest("Failed to browse repository: " + err.Error())
 	}
 
 	return &handlerutil.Out[types.GitOpsBrowseResponse]{
 		Body: types.ApiResponse[types.GitOpsBrowseResponse]{
 			Success: true,
 			Data:    *result,
+		},
+	}, nil
+}
+
+func (h *GitRepositoryHandler) ReadPreview(ctx context.Context, input *ReadPreviewInput) (*handlerutil.Out[types.GitRepositoryFilePreview], error) {
+	content, err := h.repoService.ReadPreview(ctx, input.ID, input.Branch, input.Revision, input.Path)
+	if err != nil {
+		return nil, huma.Error400BadRequest("Failed to preview repository file: " + err.Error())
+	}
+	return &handlerutil.Out[types.GitRepositoryFilePreview]{
+		Body: types.ApiResponse[types.GitRepositoryFilePreview]{
+			Success: true,
+			Data:    types.GitRepositoryFilePreview{Content: content},
 		},
 	}, nil
 }

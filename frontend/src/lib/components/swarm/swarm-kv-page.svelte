@@ -1,8 +1,9 @@
 <script lang="ts">
+	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { untrack } from 'svelte';
 
-	import SwarmKvFormDialog from '#lib/components/dialogs/swarm-kv-form-dialog.svelte';
 	import { swarmEnvironmentsQueryOptions, type SwarmEnvironments } from '#lib/components/swarm/swarm-environments.js';
 	import { ResourcePageLayout, type StatCardConfig } from '#lib/layouts/index.js';
 	import { m } from '#lib/paraglide/messages.js';
@@ -19,6 +20,7 @@
 	import type { SwarmKvResource } from '#lib/utils/swarm-kv.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
+	import SwarmKvCreate from './swarm-kv-create.svelte';
 	import SwarmKvTable from './swarm-kv-table.svelte';
 
 	let {
@@ -38,9 +40,23 @@
 	const swarm = $derived(swarmQuery.data ?? initialSwarm);
 
 	const pageState = new ResourceListPageState<SearchPaginationSortRequest>(untrack(() => initialRequestOptions));
-	let isDialogOpen = $state(false);
-	let dialogSession = $state(0);
+	const creating = $derived(page.url.searchParams.get('create') === '1');
 	let editEnvironmentId = $state('');
+	const backUrl = $derived.by(() => {
+		const url = new URL(page.url.href);
+		url.searchParams.delete('create');
+		return url.pathname + url.search;
+	});
+	const createAllowed = $derived(swarm.managers.some((env) => hasPermission(resource.permissions.create, env.id)));
+	$effect(() => {
+		if (creating && !editEnvironmentId) {
+			editEnvironmentId = destinationEnvironmentId(
+				page.url.searchParams.get('env') ?? '',
+				resource.permissions.create,
+				swarm.managers
+			);
+		}
+	});
 
 	const itemsQuery = createQuery(() => {
 		const scope = swarm.scope;
@@ -61,23 +77,23 @@
 		});
 	}
 
-	function openCreateDialog(environmentId: string) {
-		editEnvironmentId = environmentId;
-		dialogSession += 1;
-		isDialogOpen = true;
+	function openCreate() {
+		const url = new URL(page.url.href);
+		url.searchParams.set('create', '1');
+		void goto(url);
 	}
 
 	async function handleSaved() {
-		isDialogOpen = false;
 		await queryClient.invalidateQueries({ queryKey: queryKeys.swarm.listPrefix(swarm.scope, resource.kind) });
+		await goto(backUrl);
 	}
 
 	const actionButtons = $derived(
 		createRefreshActionButtons({
 			create: {
-				allowed: swarm.managers.some((env) => hasPermission(resource.permissions.create, env.id)),
+				allowed: createAllowed,
 				label: resource.createLabel(),
-				onclick: () => openCreateDialog(destinationEnvironmentId(editEnvironmentId, resource.permissions.create, swarm.managers))
+				onclick: openCreate
 			},
 			refreshLabel: m.common_refresh(),
 			onRefresh: refresh,
@@ -95,28 +111,24 @@
 	]);
 </script>
 
-<ResourcePageLayout title={resource.title()} subtitle={resource.subtitle()} {actionButtons} {statCards}>
-	{#snippet mainContent()}
-		<SwarmKvTable
-			{resource}
-			{items}
-			scope={swarm.scope}
-			bind:requestOptions={pageState.requestOptions}
-			onRetry={() => itemsQuery.refetch()}
-		/>
-	{/snippet}
-
-	{#snippet additionalContent()}
-		{#if dialogSession > 0}
-			{#key dialogSession}
-				<SwarmKvFormDialog
-					bind:open={isDialogOpen}
-					{resource}
-					bind:environmentId={editEnvironmentId}
-					environments={swarm.managers}
-					onSaved={handleSaved}
-				/>
-			{/key}
-		{/if}
-	{/snippet}
-</ResourcePageLayout>
+{#if creating && createAllowed}
+	<SwarmKvCreate
+		{backUrl}
+		{resource}
+		bind:environmentId={editEnvironmentId}
+		environments={swarm.managers}
+		onSaved={handleSaved}
+	/>
+{:else}
+	<ResourcePageLayout title={resource.title()} subtitle={resource.subtitle()} {actionButtons} {statCards}>
+		{#snippet mainContent()}
+			<SwarmKvTable
+				{resource}
+				{items}
+				scope={swarm.scope}
+				bind:requestOptions={pageState.requestOptions}
+				onRetry={() => itemsQuery.refetch()}
+			/>
+		{/snippet}
+	</ResourcePageLayout>
+{/if}

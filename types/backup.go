@@ -6,6 +6,10 @@ import (
 )
 
 type (
+	BackupFilePreview struct {
+		Content string `json:"content"`
+	}
+
 	BackupFileEntry struct {
 		Path        string `json:"path"`
 		Name        string `json:"name"`

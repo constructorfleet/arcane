@@ -7,7 +7,7 @@ import { containerInspect } from './fixtures/docker.js';
 import { contractProject } from './fixtures/node-projects.js';
 import { serviceInspect, stackSource } from './fixtures/swarm.js';
 
-test.use({ baseURL: 'http://127.0.0.1:4176' });
+test.use({ baseURL: process.env.HIVEMIND_ACCEPTANCE_URL || 'http://127.0.0.1:4176' });
 
 test('log playback preference is discoverable, enabled by default, and rolls back a failed save', async ({
 	page

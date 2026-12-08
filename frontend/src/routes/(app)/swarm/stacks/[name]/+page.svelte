@@ -6,10 +6,10 @@
 	import { toast } from 'svelte-sonner';
 
 	import { ActionButtonGroup } from '#lib/components/action-button-group/index.js';
-	import CodePanel from '#lib/components/code-panel.svelte';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import { KeyValueCard } from '#lib/components/resource-detail/index.js';
 	import ResourceHeaderIdentity from '#lib/components/resource-detail/resource-header-identity.svelte';
+	import SourceDocument from '#lib/components/resource-detail/source-document.svelte';
 	import StackContinuousDeployment from '#lib/components/swarm/stack-continuous-deployment.svelte';
 	import StackSharedInputs from '#lib/components/swarm/stack-shared-inputs.svelte';
 	import SwarmKvScopedPanel from '#lib/components/swarm/swarm-kv-scoped-panel.svelte';
@@ -487,33 +487,16 @@
 					{#if source.files?.some((file) => file.needsSopsKey)}
 						<p role="status" class="text-sm text-muted-foreground">{m.swarm_secret_needs_sops_key()}</p>
 					{/if}
-					<CodePanel
-						title={m.saved_compose()}
-						value={source.composeContent}
-						language="yaml"
-						validationMode="none"
-						autoHeight
-						readOnly
-					/>
+					<SourceDocument title={m.saved_compose()} value={source.composeContent} language="yaml" />
 					{#if source.overrideContent}
-						<CodePanel
-							title={m.compose_override_file()}
-							value={source.overrideContent}
-							language="yaml"
-							validationMode="none"
-							autoHeight
-							readOnly
-						/>
+						<SourceDocument title={m.compose_override_file()} value={source.overrideContent} language="yaml" />
 					{/if}
 				{:else if observedSource.data}
-					<p class="text-sm text-muted-foreground">{m.swarm_stack_observed_compose_description()}</p>
-					<CodePanel
+					<SourceDocument
+						description={m.swarm_stack_observed_compose_description()}
 						title={m.swarm_stack_observed_compose()}
 						value={observedSource.data.composeContent}
 						language="yaml"
-						validationMode="none"
-						autoHeight
-						readOnly
 					/>
 				{:else if sourceState === 'loading' || (sourceState === 'missing' && observedSource.isFetching)}
 					<p role="status">{m.swarm_stack_source_loading()}</p>

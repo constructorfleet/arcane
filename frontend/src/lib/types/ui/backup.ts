@@ -1,12 +1,4 @@
-import type {
-	BackupFileEntry,
-	BackupManagementType,
-	BackupStatus,
-	BackupTrigger,
-	S3Destination,
-	SystemBackupDestination
-} from '../backup';
-import type { Paginated } from '../base';
+import type { BackupManagementType, BackupStatus, BackupTrigger, S3Destination, SystemBackupDestination } from '../backup';
 import type { CreateRequest, UpdateRequest } from './pagination';
 
 export type BackupRun = {
@@ -54,12 +46,6 @@ export type BackupFileBrowseRequest = {
 	start?: number;
 	limit?: number;
 };
-
-export type BackupFileProvider = {
-	browse(request: BackupFileBrowseRequest): Promise<Paginated<BackupFileEntry>>;
-};
-
-export type BackupFileRootLoadState = 'loading' | 'ready' | 'error';
 
 export type S3DestinationWritable =
 	| 'name'

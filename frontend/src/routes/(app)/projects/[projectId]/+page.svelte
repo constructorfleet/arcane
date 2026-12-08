@@ -55,6 +55,7 @@
 		OverviewIcon,
 		ConfigurationIcon
 	} from '#lib/icons/index.js';
+	import ResourceDetailLayout from '#lib/layouts/resource-detail-layout.svelte';
 	import TabbedPageLayout from '#lib/layouts/tabbed-page-layout.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import { projectWorkspaceFolderQuery } from '#lib/query/projects.js';
@@ -136,6 +137,15 @@
 	const envId = $derived(data.envId);
 	const viewOnly = $derived(page.url.searchParams.get('viewOnly') === '1');
 	const storageFile = $derived(page.url.searchParams.get('workspaceFile'));
+	const focusedFrom = $derived(page.url.searchParams.get('focusedFrom'));
+	const focusedFile = $derived(focusedFrom === 'configs' || focusedFrom === 'secrets' ? storageFile : null);
+	const focusedBack = $derived.by(() => {
+		const url = new URL(page.url.href);
+		url.searchParams.delete('workspaceFile');
+		url.searchParams.delete('focusedFrom');
+		url.searchParams.set('tab', focusedFrom ?? 'compose');
+		return url.pathname + url.search;
+	});
 	const canUpdateProject = $derived(!viewOnly && hasPermission('projects:update', envId));
 	const canArchiveProject = $derived(hasPermission('projects:archive', envId));
 	const canListContainers = $derived(hasPermission('containers:list', envId));
@@ -739,6 +749,7 @@
 		const url = new URL((page.shallow?.url ?? page.url).href);
 		url.searchParams.set('tab', 'compose');
 		url.searchParams.set('workspaceFile', relativePath);
+		url.searchParams.set('focusedFrom', selectedTab);
 		layoutMode = 'tree';
 		projectWorkspaceFolders.reveal([relativePath]);
 		openFileTab(`file:${relativePath}`);
@@ -1925,7 +1936,7 @@
 				const file = await projectWorkspaceService.getWorkspaceFile(projectId, serverPath, envId, true);
 				return file.content ?? '';
 			}}
-			filePath={relativePath.startsWith('secrets/') ? undefined : relativePath}
+			filePath={relativePath}
 			label={relativePath.startsWith('secrets/') ? m.stack_secret_value() : m.swarm_configs_content_label()}
 			onChange={canEditProjectWorkspace && selectedProjectWorkspaceMetadata?.editable !== false
 				? (value) => (projectWorkspaceContents[relativePath] = value)
@@ -2386,7 +2397,39 @@
 	{/if}
 {/snippet}
 
-{#if project}
+{#if project && focusedFile}
+	<ResourceDetailLayout
+		title={workspaceFileBasename(focusedFile)}
+		icon={focusedFrom === 'secrets' ? SecretsIcon : ConfigsIcon}
+		backUrl={focusedBack}
+		actions={[
+			{
+				id: 'reset',
+				action: 'base',
+				label: m.common_reset(),
+				placement: 'secondary',
+				disabled: !hasChanges || isLoading.saving,
+				onclick: () => rebaseEditorDraft(project)
+			},
+			{
+				id: 'save',
+				action: 'save',
+				label: m.common_save(),
+				placement: 'primary',
+				disabled: !canSave,
+				loading: isLoading.saving,
+				onclick: () => void handleSaveChanges()
+			}
+		]}
+	>
+		<p role="status" class="text-sm text-muted-foreground">
+			{hasChanges ? m.common_unsaved_changes() : m.common_all_changes_saved()}
+		</p>
+		<div class="flex min-h-80 flex-col">
+			{@render workspaceFileEditor(focusedFile)}
+		</div>
+	</ResourceDetailLayout>
+{:else if project}
 	<TabbedPageLayout
 		{backUrl}
 		backLabel={m.common_back()}

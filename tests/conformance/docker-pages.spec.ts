@@ -16,7 +16,7 @@ import {
 } from './fixtures/docker.js';
 import { stackSource } from './fixtures/swarm.js';
 
-test.use({ baseURL: 'http://127.0.0.1:4176' });
+test.use({ baseURL: process.env.HIVEMIND_ACCEPTANCE_URL || 'http://127.0.0.1:4176' });
 
 function responses(): Record<string, unknown> {
 	const data = (data: unknown) => ({ success: true, data });
@@ -655,3 +655,39 @@ for (const [tab, name, glyph] of [
 		await expectIdentityRows(page, { names: [name], glyph });
 	});
 }
+
+test('Podman Inspect uses the read-only code window and masks environment values', async ({
+	page
+}) => {
+	const api = await installResourcePageAPI(page, {
+		responses: {
+			'/podman/status': {
+				success: true,
+				data: { detected: true, podCount: 1, rootless: true, quadletsSupported: false }
+			},
+			'/podman/pods/pod-fixture': {
+				success: true,
+				data: {
+					id: 'pod-fixture',
+					name: 'fixture-pod',
+					state: 'running',
+					created: '2026-12-01T00:00:00Z',
+					containers: [],
+					infraConfig: { Env: ['TOKEN=fixture-pod-token'] }
+				}
+			}
+		}
+	});
+	await page.goto('/podman/pods/pod-fixture?env=manager-a&tab=inspect');
+	const tab = page.getByRole('tabpanel', { name: 'Inspect' });
+	const editor = tab.getByRole('textbox', { name: 'Raw Inspect', exact: true });
+	await expect(editor).toContainText('fixture-pod');
+	await expect(editor).not.toBeEditable();
+	await expect(tab.getByRole('region', { name: 'Files', exact: true })).toHaveCount(0);
+	await expect(editor).toContainText('TOKEN=********');
+	await tab.getByRole('button', { name: 'Show', exact: true }).click();
+	await expect(editor).toContainText('TOKEN=fixture-pod-token');
+	await tab.getByRole('button', { name: 'Hide', exact: true }).click();
+	await expect(editor).not.toContainText('fixture-pod-token');
+	expect(api.mutations).toEqual([]);
+});

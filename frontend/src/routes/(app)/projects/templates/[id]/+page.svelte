@@ -11,14 +11,13 @@
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import IfPermitted from '#lib/components/if-permitted.svelte';
 	import { DetailSection, KeyValueCard, KeyValueGrid } from '#lib/components/resource-detail/index.js';
+	import SourceDocument from '#lib/components/resource-detail/source-document.svelte';
 	import { TabBar } from '#lib/components/tab-bar/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
-	import * as CodeBlock from '#lib/components/ui/code-block/index.js';
-	import { CopyButton } from '#lib/components/ui/copy-button/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { Spinner } from '#lib/components/ui/spinner/index.js';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
-	import { useHighlightedCode } from '#lib/hooks/use-highlighted-code.svelte.js';
+	import TemplateWorkspaceFiles from '#lib/components/workspace-editor/template-workspace-files.svelte';
 	import { useUrlTab } from '#lib/hooks/use-url-tab.svelte.js';
 	import {
 		EllipsisIcon,
@@ -95,15 +94,6 @@
 	});
 
 	afterNavigate(() => form.reset(formValues()));
-
-	const remoteComposeLines = useHighlightedCode(
-		() => data.templateData.content,
-		() => 'yaml'
-	);
-	const remoteEnvLines = useHighlightedCode(
-		() => data.templateData.envContent ?? '',
-		() => 'env'
-	);
 
 	const hasChanges = $derived(
 		form.inputs.name.value !== originalName ||
@@ -303,10 +293,10 @@
 	const urlTab = useUrlTab({
 		tabs: () => [
 			{ value: 'overview', label: m.common_overview(), icon: OverviewIcon },
-			{ value: 'compose', label: 'compose.yaml', icon: CodeIcon },
-			{ value: 'env', label: '.env', icon: FileTextIcon, visible: template.isRemote && !!data.templateData.envContent }
+			{ value: 'compose', label: 'compose.yaml', icon: CodeIcon }
 		],
 		defaultTab: () => 'overview',
+		aliases: () => ({ env: 'compose' }),
 		ready: () => true
 	});
 
@@ -385,6 +375,7 @@
 			>
 			<Tabs.Content value="compose" class="h-full min-h-0">
 				<TemplateEditorWorkspace
+					kind={template.kind ?? 'compose'}
 					embedded
 					toolbarActions={localTemplateActions}
 					bind:inputs={form.inputs}
@@ -484,36 +475,15 @@
 				</Tabs.Content>
 
 				<Tabs.Content value="compose">
-					<div class="h-screen-inset-15 min-h-80">
-						<CodeBlock.Root class="h-full">
-							<CodeBlock.Actions>
-								<CopyButton text={data.templateData.content} size="icon" class="size-7" />
-							</CodeBlock.Actions>
-							<CodeBlock.Content lineNumbers class="flex-1">
-								{#each remoteComposeLines.current as line, index (index)}
-									<CodeBlock.Line code={line} />
-								{/each}
-							</CodeBlock.Content>
-						</CodeBlock.Root>
-					</div>
+					<TemplateWorkspaceFiles>
+						{#snippet compose()}
+							<SourceDocument title="compose.yaml" value={data.templateData.content} language="yaml" />
+						{/snippet}
+						{#snippet env()}
+							<SourceDocument title=".env" value={data.templateData.envContent ?? ''} language="env" />
+						{/snippet}
+					</TemplateWorkspaceFiles>
 				</Tabs.Content>
-
-				{#if data.templateData.envContent}
-					<Tabs.Content value="env">
-						<div class="h-screen-inset-15 min-h-80">
-							<CodeBlock.Root class="h-full">
-								<CodeBlock.Actions>
-									<CopyButton text={data.templateData.envContent} size="icon" class="size-7" />
-								</CodeBlock.Actions>
-								<CodeBlock.Content lineNumbers class="flex-1">
-									{#each remoteEnvLines.current as line, index (index)}
-										<CodeBlock.Line code={line} />
-									{/each}
-								</CodeBlock.Content>
-							</CodeBlock.Root>
-						</div>
-					</Tabs.Content>
-				{/if}
 			</div>
 		</Tabs.Root>
 	</ResourceDetailLayout>

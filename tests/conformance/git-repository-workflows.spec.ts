@@ -4,7 +4,7 @@ import { installResourcePageAPI, resourcePage } from './fixtures/api.js';
 import { contractProject } from './fixtures/node-projects.js';
 import { stackSource, stackSummary } from './fixtures/swarm.js';
 
-test.use({ baseURL: 'http://127.0.0.1:4176' });
+test.use({ baseURL: process.env.HIVEMIND_ACCEPTANCE_URL || 'http://127.0.0.1:4176' });
 
 const repository = {
 	id: 'fixture-repo',
@@ -198,14 +198,11 @@ test('managed storage browses saved files in the existing read-only editor', asy
 	await expect(page.getByText('secrets/test', { exact: true })).toHaveCount(0);
 	await page.getByText('files', { exact: true }).click();
 	await page.getByText('settings.txt', { exact: true }).click();
-	await expect(page).toHaveURL(/\/swarm\/stacks\/new\?.*viewOnly=1/);
+	await expect(page).toHaveURL(/\/system\/managed-storage\?.*file=/);
+	await expect(page.locator('[data-path="files/settings.txt"]')).toBeVisible();
 	const editor = page.locator('.cm-content:visible');
 	await expect(editor).toContainText('fixture settings');
 	await expect(editor).not.toBeEditable();
-	await page.getByRole('button', { name: 'Edit workspace' }).click();
-	await expect(editor).toBeEditable();
-	await page.getByRole('link', { name: /^Back(?: to .+)?$/ }).click();
-	await expect(page).toHaveURL(/\/system\/managed-storage\?.*bundle=stack%3Aexisting/);
 	expect(api.mutations).toEqual([]);
 });
 
@@ -220,55 +217,55 @@ test('a linked Swarm stack list keeps the managed storage scope', async ({ page 
 	).toEqual(['manager-a']);
 });
 
-test('repository roles reflect configured saved storage and backup jobs', async ({ page }) => {
-	const api = await installResourcePageAPI(page, {
-		responses: {
-			'/gitops/repositories': resourcePage([
-				{ ...repository, authType: 'none' },
-				{ ...repository, id: 'source-only', name: 'Unassigned repository' },
-				{ ...repository, id: 'backup-only', name: 'Backup only' },
-				{ ...repository, id: 'disabled-source', name: 'Disabled source', enabled: false }
-			]),
-			'/gitops/repositories/fixture-repo': { success: true, data: repository },
-			'/gitops/repositories/source-only': {
-				success: true,
-				data: { ...repository, id: 'source-only', name: 'Unassigned repository' }
-			},
-			'/gitops/repositories/source-only/branches': {
-				success: true,
-				data: { branches: [{ name: 'main', isDefault: true }] }
-			},
-			'/gitops/repositories/fixture-repo/branches': {
-				success: true,
-				data: { branches: [{ name: 'main', isDefault: true }] }
-			},
-			'/swarm/managed-storage': { success: true, data: inventory },
-			'/gitops/syncs': resourcePage([
-				{
-					id: 'backup-1',
-					name: 'Fixture backup',
-					mode: 'backup',
-					environmentId: 'manager-a',
-					repositoryId: repository.id,
-					repository,
-					branch: 'backups',
-					projectId: 'fixture-project',
-					projectName: 'Fixture project',
-					autoSync: true,
-					syncInterval: 5,
-					enabled: true
-				},
-				{
-					id: 'backup-2',
-					name: 'Other backup',
-					mode: 'backup',
-					repositoryId: 'backup-only',
-					branch: 'main',
-					enabled: true
-				}
-			])
+const repositoryRoleResponses = {
+	'/gitops/repositories': resourcePage([
+		{ ...repository, authType: 'none' },
+		{ ...repository, id: 'source-only', name: 'Unassigned repository' },
+		{ ...repository, id: 'backup-only', name: 'Backup only' },
+		{ ...repository, id: 'disabled-source', name: 'Disabled source', enabled: false }
+	]),
+	'/gitops/repositories/fixture-repo': { success: true, data: repository },
+	'/gitops/repositories/source-only': {
+		success: true,
+		data: { ...repository, id: 'source-only', name: 'Unassigned repository' }
+	},
+	'/gitops/repositories/source-only/branches': {
+		success: true,
+		data: { branches: [{ name: 'main', isDefault: true }] }
+	},
+	'/gitops/repositories/fixture-repo/branches': {
+		success: true,
+		data: { branches: [{ name: 'main', isDefault: true }] }
+	},
+	'/swarm/managed-storage': { success: true, data: inventory },
+	'/gitops/syncs': resourcePage([
+		{
+			id: 'backup-1',
+			name: 'Fixture backup',
+			mode: 'backup',
+			environmentId: 'manager-a',
+			repositoryId: repository.id,
+			repository,
+			branch: 'backups',
+			projectId: 'fixture-project',
+			projectName: 'Fixture project',
+			autoSync: true,
+			syncInterval: 5,
+			enabled: true
+		},
+		{
+			id: 'backup-2',
+			name: 'Other backup',
+			mode: 'backup',
+			repositoryId: 'backup-only',
+			branch: 'main',
+			enabled: true
 		}
-	});
+	])
+};
+
+test('repository roles reflect configured saved storage and backup jobs', async ({ page }) => {
+	await installResourcePageAPI(page, { responses: repositoryRoleResponses });
 	await page.goto('/gitops/repositories');
 	await expect(page.getByRole('heading', { name: 'Git Repositories' })).toBeVisible();
 	await expect(page.getByText('Import source', { exact: true })).toHaveCount(0);
@@ -277,6 +274,12 @@ test('repository roles reflect configured saved storage and backup jobs', async 
 	await page.getByRole('button', { name: 'Actions for Fixture repository' }).click();
 	await expect(page.getByRole('menuitem', { name: 'Browse stacks' })).toHaveCount(0);
 	await expect(page.getByRole('menuitem', { name: 'Related resources' })).toBeVisible();
+});
+
+test('repository details link to their managed storage and backup schedules', async ({ page }) => {
+	const api = await installResourcePageAPI(page, { responses: repositoryRoleResponses });
+	await page.goto('/gitops/repositories');
+	await page.getByRole('button', { name: 'Actions for Fixture repository' }).click();
 	await page.getByRole('menuitem', { name: 'View Details', exact: true }).click();
 	await expect(page).toHaveURL(/\/gitops\/repositories\/fixture-repo/);
 	await expect(page.getByRole('heading', { name: repository.name, exact: true })).toBeVisible();
@@ -304,7 +307,11 @@ test('repository roles reflect configured saved storage and backup jobs', async 
 	await page.goBack();
 	await page.getByRole('link', { name: /^Back(?: to .+)?$/ }).click();
 	await expect(page).toHaveURL(/\/gitops\/repositories$/);
+});
 
+test('only eligible repositories offer import and browsing actions', async ({ page }) => {
+	await installResourcePageAPI(page, { responses: repositoryRoleResponses });
+	await page.goto('/gitops/repositories');
 	for (const name of ['Backup only', 'Disabled source']) {
 		await page.getByRole('button', { name: 'Actions for ' + name, exact: true }).click();
 		await expect(page.getByRole('menuitem', { name: 'Browse stacks' })).toHaveCount(0);
@@ -318,6 +325,10 @@ test('repository roles reflect configured saved storage and backup jobs', async 
 	await expect(page.getByRole('button', { name: 'Managed Storage' })).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Backups' })).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Import', exact: true })).toHaveCount(0);
+});
+
+test('legacy Git sync routes open resource backup schedules', async ({ page }) => {
+	await installResourcePageAPI(page, { responses: repositoryRoleResponses });
 	await page.goto('/gitops');
 	await expect(page).toHaveURL(/\/system\/backups\?source=resources/);
 	await expect(page.getByRole('link', { name: 'Resources', exact: true })).toHaveAttribute(
@@ -386,12 +397,10 @@ test('filesystem Project files open read-only in the project workspace', async (
 	await page.getByRole('menuitem', { name: 'Browse', exact: true }).click();
 	await page.getByText(contractProject.name, { exact: true }).click();
 	await page.getByText('settings.txt', { exact: true }).click();
-	await expect(page).toHaveURL(/\/projects\/project-contract\?.*viewOnly=1/);
+	await expect(page).toHaveURL(/\/system\/managed-storage\?.*file=/);
 	const editor = page.locator('.cm-content:visible');
 	await expect(editor).toContainText('local file data');
 	await expect(editor).not.toBeEditable();
-	await page.getByRole('button', { name: 'Edit workspace' }).click();
-	await expect(editor).toBeEditable();
 	expect(api.mutations).toEqual([]);
 });
 
@@ -740,3 +749,79 @@ for (const source of ['system', 'volume'] as const) {
 		).toBeVisible();
 	});
 }
+
+test('repository details open a branch-scoped file browser and a read-only preview', async ({
+	page
+}) => {
+	const api = await installResourcePageAPI(page, {
+		responses: {
+			'/gitops/repositories/fixture-repo': { success: true, data: repository },
+			'/gitops/repositories/fixture-repo/branches': {
+				success: true,
+				data: { branches: [{ name: 'main', isDefault: true }] }
+			}
+		}
+	});
+	await page.route('**/api/gitops/repositories/fixture-repo/files?**', (route) => {
+		const path = new URL(route.request().url()).searchParams.get('path');
+		const files =
+			path === 'files'
+				? [{ name: 'settings.txt', path: 'files/settings.txt', type: 'file' }]
+				: [{ name: 'files', path: 'files', type: 'directory' }];
+		return route.fulfill({ json: { success: true, data: { files, revision } } });
+	});
+	await page.route('**/api/gitops/repositories/fixture-repo/file?**', (route) => {
+		const params = new URL(route.request().url()).searchParams;
+		expect(params.get('path')).toBe('files/settings.txt');
+		expect(params.get('revision')).toBe(revision);
+		return route.fulfill({
+			json: { success: true, data: { content: 'fixture settings from main' } }
+		});
+	});
+	await page.goto('/gitops/repositories/fixture-repo');
+	await page.getByRole('button', { name: 'Browse files', exact: true }).click();
+	await page.getByText('files', { exact: true }).click();
+	await page.getByText('settings.txt', { exact: true }).click();
+	await expect(page.locator('[data-path="files/settings.txt"]')).toBeVisible();
+	const editor = page.locator('.cm-content:visible');
+	await expect(editor).toContainText('fixture settings from main');
+	await expect(editor).not.toBeEditable();
+	await expect(page.getByRole('dialog')).toHaveCount(0);
+	await page.goBack();
+	await expect(editor).toHaveCount(0);
+	await expect(page.getByText('settings.txt', { exact: true })).toBeVisible();
+	expect(api.mutations).toEqual([]);
+});
+
+test('opening a standalone service Compose file stays inside Managed Storage', async ({ page }) => {
+	const source = {
+		...bundle,
+		name: 'qa-file-service',
+		composePath: 'compose/compose.yml',
+		serviceSource: true
+	};
+	const api = await installResourcePageAPI(page, {
+		responses: {
+			'/swarm/managed-storage': { success: true, data: { ...inventory, services: [source.name] } },
+			'/swarm/stacks/qa-file-service/source': { success: true, data: source }
+		}
+	});
+	await page.goto('/system/managed-storage?env=manager-a');
+	await page.getByRole('button', { name: 'Actions for Services', exact: true }).click();
+	await page.getByRole('menuitem', { name: 'Browse', exact: true }).click();
+	await page.getByRole('button', { name: source.name, exact: true }).click();
+	await page.getByRole('button', { name: 'compose', exact: true }).click();
+	await page.getByRole('button', { name: 'compose.yml', exact: true }).click();
+	await expect(page).toHaveURL(/\/system\/managed-storage\?.*file=compose%2Fcompose.yml/);
+	await page.reload();
+	const editor = page.locator('.cm-content:visible');
+	await expect(editor).toContainText('prometheus');
+	await expect(editor).not.toBeEditable();
+	await expect(page.getByRole('button', { name: 'Form', exact: true })).toHaveCount(0);
+	await page.getByRole('link', { name: /^Back(?: to .+)?$/ }).click();
+	await expect(page).toHaveURL(/\/system\/managed-storage\?env=manager-a$/);
+	await expect(
+		page.getByRole('button', { name: 'Actions for Services', exact: true })
+	).toBeVisible();
+	expect(api.mutations).toEqual([]);
+});

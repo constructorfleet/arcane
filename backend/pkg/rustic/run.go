@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"io"
 	"log/slog"
 	"strings"
 	"time"
@@ -16,11 +17,25 @@ import (
 
 	"kit.getarcane.app/docker"
 
+	"getarcane.dev/arcane/v3/pkg/backupbrowser"
 	"getarcane.dev/arcane/v3/pkg/timeouts"
 	"getarcane.dev/arcane/v3/pkg/volumes"
 )
 
-func Run(ctx context.Context, dockerClient *client.Client, password string, command, environment []string, mounts []mount.Mount, networkMode container.NetworkMode) (string, error) {
+type previewOutput struct {
+	buffer *bytes.Buffer
+	limit  int
+}
+
+func Run(
+	ctx context.Context,
+	dockerClient *client.Client,
+	password string,
+	command, environment []string,
+	mounts []mount.Mount,
+	networkMode container.NetworkMode,
+	rawOutputLimit int,
+) (string, error) {
 	if _, err := dockerClient.VolumeCreate(ctx, client.VolumeCreateOptions{Name: CacheVolume, Labels: volumes.Labels()}); err != nil {
 		return "", fmt.Errorf("failed to provision Rustic cache volume: %w", err)
 	}
@@ -90,12 +105,26 @@ func Run(ctx context.Context, dockerClient *client.Client, password string, comm
 	defer func() { _ = logs.Close() }()
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
-	if stdCopyErr := docker.WaitStdCopy(docker.StartStdCopy(logs, &stdout, &stderr)); stdCopyErr != nil {
+	var output io.Writer = &stdout
+	if rawOutputLimit > 0 {
+		output = &previewOutput{buffer: &stdout, limit: rawOutputLimit}
+	}
+	if stdCopyErr := docker.WaitStdCopy(docker.StartStdCopy(logs, output, &stderr)); stdCopyErr != nil {
 		return "", fmt.Errorf("failed to decode Rustic output: %w", stdCopyErr)
 	}
 	if status.StatusCode != 0 {
 		message := cmp.Or(strings.TrimSpace(stderr.String()), strings.TrimSpace(stdout.String()))
 		return "", fmt.Errorf("rustic exited with code %d: %s", status.StatusCode, message)
 	}
+	if rawOutputLimit > 0 {
+		return stdout.String(), nil
+	}
 	return strings.TrimSpace(stdout.String()), nil
+}
+
+func (w *previewOutput) Write(p []byte) (int, error) {
+	if len(p) > w.limit-w.buffer.Len() {
+		return 0, backupbrowser.ErrPreviewTooLarge
+	}
+	return w.buffer.Write(p)
 }

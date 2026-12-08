@@ -2,14 +2,18 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { createQuery } from '@tanstack/svelte-query';
+	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
+	import { toast } from 'svelte-sonner';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
-	import FileBrowser from '#lib/components/file-browser/file-browser.svelte';
+	import CodePanel from '#lib/components/code-panel.svelte';
 	import TextInputWithLabel from '#lib/components/form/text-input-with-label.svelte';
+	import * as Alert from '#lib/components/ui/alert/index.js';
+	import BrowseWorkspace from '#lib/components/workspace-editor/browse-workspace.svelte';
 	import { BackupIcon } from '#lib/icons/index.js';
 	import { ResourceDetailLayout } from '#lib/layouts/index.js';
 	import { m } from '#lib/paraglide/messages.js';
+	import { queryKeys } from '#lib/query/query-keys.js';
 	import { gitOpsSyncService } from '#lib/services/gitops-sync-service.js';
 	import { systemBackupService } from '#lib/services/system-backup-service.js';
 	import { volumeBackupService } from '#lib/services/volume-backup-service.js';
@@ -20,32 +24,145 @@
 	import type { BackupFileBrowseRequest } from '#lib/types/ui/backup.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import type { WorkspaceFileEntry } from '#lib/types/workspace.js';
+	import { activityToastOptions, extractActivityId } from '#lib/utils/activity-toast.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
-	import { hasPermission } from '#lib/utils/auth.js';
+	import { hasPermission, isGlobalAdmin } from '#lib/utils/auth.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
+	import type { WorkspaceDisplayEntry } from '#lib/utils/workspace-files.js';
+	import { detectWorkspaceFileLanguage } from '#lib/utils/workspace-files.js';
 
 	let {
 		id,
 		environmentId,
 		source,
-		recoveryKeyStored
+		recoveryKeyStored,
+		restore = false,
+		volumeName,
+		hasWorkspaceChanges = false,
+		onRestored
 	}: {
 		id: string;
 		environmentId: string;
 		source: 'system' | 'volume' | 'resources';
 		recoveryKeyStored: boolean;
+		restore?: boolean;
+		volumeName?: string;
+		hasWorkspaceChanges?: boolean;
+		onRestored?: () => void | Promise<void>;
 	} = $props();
+
+	let request = $state<SearchPaginationSortRequest>({ pagination: { page: 1, limit: 20 } });
+	const queryClient = useQueryClient();
+	const canRestoreFiles = $derived(
+		!settingsStore.readOnly &&
+			(source === 'system'
+				? isGlobalAdmin()
+				: source === 'volume' && !!volumeName && hasPermission('volumes:backup', environmentId))
+	);
+	let selectedPaths = $state<string[]>([]);
+	let selectAll = $state(false);
+	let selectAllSearch = $state('');
+	const restoreSearch = $derived(request.search?.trim() ?? '');
+	const allMatching = $derived(selectAll && selectAllSearch === restoreSearch);
+	let lastRestoreSearch = '';
+	$effect(() => {
+		if (restoreSearch !== lastRestoreSearch) selectAll = false;
+		lastRestoreSearch = restoreSearch;
+	});
+	let restoringFiles = $state(false);
+	let restoreFilesError = $state('');
+
+	function coveringParent(path: string) {
+		return selectedPaths.some((candidate) => path.startsWith(candidate + '/'));
+	}
+
+	function selectPath(path: string, checked: boolean) {
+		selectedPaths = selectedPaths.filter((candidate) => candidate !== path && !(checked && candidate.startsWith(path + '/')));
+		if (checked) selectedPaths = [...selectedPaths, path];
+	}
+
+	function selectMatches(checked: boolean) {
+		selectAll = checked;
+		selectAllSearch = restoreSearch;
+		selectedPaths = [];
+	}
+
+	async function restoreFiles() {
+		if (!canRestoreFiles || restoringFiles || (!allMatching && !selectedPaths.length) || (source === 'volume' && !volumeName))
+			return;
+		restoringFiles = true;
+		restoreFilesError = '';
+		const selection = {
+			paths: selectedPaths,
+			selectAll: allMatching,
+			search: allMatching ? restoreSearch || undefined : undefined
+		};
+		const result = await tryCatch(
+			source === 'system'
+				? systemBackupService.restoreFiles(environmentId, id, keyToUse, selection)
+				: volumeBackupService.restoreBackupFiles(volumeName ?? '', id, selection, environmentId)
+		);
+		if (result.error !== null) {
+			restoringFiles = false;
+			restoreFilesError = extractApiErrorMessage(result.error);
+			return;
+		}
+		try {
+			if (source === 'system') {
+				const key = queryKeys.projects.environment(environmentId);
+				await queryClient.cancelQueries({ queryKey: key });
+				queryClient.removeQueries({ queryKey: key });
+				toast.success(m.system_backups_restore_selection_success(), activityToastOptions(extractActivityId(result.data)));
+			} else {
+				toast.success(m.volumes_backup_restore_selection_success(), activityToastOptions(extractActivityId(result.data)));
+			}
+			await onRestored?.();
+			await goto(backUrl);
+		} finally {
+			restoringFiles = false;
+		}
+	}
 
 	const needsLocalKey = $derived(source === 'system' && environmentId === LOCAL_DOCKER_ENVIRONMENT_ID);
 	let recoveryKey = $state('');
 	let keyToUse = $state('');
 	let submitCount = $state(0);
-	let request = $state<SearchPaginationSortRequest>({ pagination: { page: 1, limit: 20 } });
 	const revision = $derived(source === 'resources' ? (page.url.searchParams.get('revision') ?? undefined) : undefined);
 	const directory = $derived(page.url.searchParams.get('backupFolder') ?? '');
+	const file = $derived(page.url.searchParams.get('backupFile') ?? '');
+	async function readBackupFile() {
+		if (source === 'system') return systemBackupService.readBackupFile(environmentId, id, file, keyToUse);
+		if (source === 'volume') return volumeBackupService.readBackupFile(environmentId, id, file);
+		return gitOpsSyncService.readBackupFile(environmentId, id, file, revision);
+	}
+
+	const content = createQuery(() => ({
+		queryKey: ['backup-browser-content', source, environmentId, id, revision, file, submitCount],
+		queryFn: readBackupFile,
+		enabled: !restore && !!file && (!needsLocalKey || recoveryKeyStored || submitCount > 0),
+		gcTime: 0,
+		retry: false
+	}));
+	const showDiff = $derived(source === 'resources' && !!revision && page.url.searchParams.get('backupDiff') === '1');
+	const diff = createQuery(() => ({
+		queryKey: queryKeys.gitOpsSyncs.backupRevision(environmentId, id, revision ?? ''),
+		queryFn: () => gitOpsSyncService.getBackupRevision(environmentId, id, revision ?? ''),
+		enabled: showDiff
+	}));
+
 	const backUrl = $derived.by(() => {
 		const url = new URL(page.url.href);
-		for (const key of ['browse', 'backupEnvironment', 'backupFolder', 'revision']) url.searchParams.delete(key);
+		for (const key of [
+			'browse',
+			'backupEnvironment',
+			'backupFolder',
+			'backupFile',
+			'backupDiff',
+			'revision',
+			'restoreFiles',
+			'volumeBackup'
+		])
+			url.searchParams.delete(key);
 		return url.pathname + url.search;
 	});
 
@@ -135,14 +252,14 @@
 	const files = createQuery(() => {
 		const limit = request.pagination?.limit || 20;
 		const options = {
-			path: directory || undefined,
+			path: restore && request.search ? undefined : directory || undefined,
 			search: request.search,
 			limit,
 			start: ((request.pagination?.page ?? 1) - 1) * limit
 		};
 		return {
 			queryKey: ['backup-browser-files', source, environmentId, id, root, revision, options, submitCount],
-			enabled: (source !== 'resources' || !!root) && (!needsLocalKey || recoveryKeyStored || submitCount > 0),
+			enabled: !showDiff && (source !== 'resources' || !!root) && (!needsLocalKey || recoveryKeyStored || submitCount > 0),
 			gcTime: 0,
 			queryFn: () => listBackupFolder(options)
 		};
@@ -172,16 +289,90 @@
 	});
 
 	function navigate(path: string) {
+		selectAll = false;
 		request = { pagination: { page: 1, limit: request.pagination?.limit ?? 20 } };
 		const url = new URL(page.url.href);
 		const folder = path.replace(/^\/+/, '');
+		url.searchParams.delete('backupFile');
 		if (folder) url.searchParams.set('backupFolder', folder);
 		else url.searchParams.delete('backupFolder');
 		void goto(url);
 	}
+	function movePage(direction: number) {
+		request = {
+			...request,
+			pagination: { limit: request.pagination?.limit ?? 20, page: (request.pagination?.page ?? 1) + direction }
+		};
+	}
+
+	function preview(path: string) {
+		const url = new URL(page.url.href);
+		url.searchParams.set('backupFile', path);
+		void goto(url);
+	}
 </script>
 
-<ResourceDetailLayout {backUrl} title={m.browse_backup_files()} icon={BackupIcon}>
+{#snippet restoreSelection(entry: WorkspaceDisplayEntry)}
+	{@const inherited = coveringParent(entry.path)}
+	<input
+		type="checkbox"
+		class="size-4 shrink-0 accent-primary"
+		aria-label={m.select_file_name({ name: entry.path })}
+		checked={allMatching || inherited || selectedPaths.includes(entry.path)}
+		indeterminate={!allMatching &&
+			!inherited &&
+			!selectedPaths.includes(entry.path) &&
+			entry.isDirectory &&
+			selectedPaths.some((path) => path.startsWith(entry.path + '/'))}
+		disabled={!canRestoreFiles || allMatching || inherited || restoringFiles}
+		onclick={(event) => event.stopPropagation()}
+		onchange={(event) => selectPath(entry.path, event.currentTarget.checked)}
+	/>
+{/snippet}
+
+{#snippet backupDocument()}
+	{#if !file}
+		<p class="p-4 text-sm text-muted-foreground">
+			{m.volumes_workspace_select_file()}
+		</p>
+	{:else}
+		{#if content.isError}
+			<p role="alert" class="text-sm text-destructive">{extractApiErrorMessage(content.error)}</p>
+		{:else if content.data}
+			<CodePanel
+				title={file}
+				value={content.data.content}
+				language={detectWorkspaceFileLanguage(file, content.data.content)}
+				variant="plain"
+				statusBar={false}
+				autoHeight
+				readOnly
+			/>
+		{:else if content.isFetching}
+			<p role="status">{m.common_loading()}</p>
+		{/if}
+	{/if}
+{/snippet}
+
+<ResourceDetailLayout
+	{backUrl}
+	title={restore ? m.volume_restore_files() : showDiff ? m.view_changes() : m.browse_backup_files()}
+	icon={BackupIcon}
+>
+	{#if restore}
+		{#if canRestoreFiles}
+			<Alert.Root variant="warning" size="sm">
+				<Alert.Description>
+					{source === 'system' ? m.system_backups_restore_files_lifecycle_info() : m.volume_backup_restore_files_lifecycle_info()}
+					{#if source === 'system'}{m.system_backups_restore_files_current_directory()}{/if}
+					{m.volumes_backup_overwrite_warning()}
+					{#if hasWorkspaceChanges}{m.volumes_backup_restore_discard_changes()}{/if}
+				</Alert.Description>
+			</Alert.Root>
+		{:else}
+			<p role="alert" class="text-destructive">{m.common_access_denied()}</p>
+		{/if}
+	{/if}
 	{#if revision}<p class="text-sm text-muted-foreground">{m.backup_revision_label({ revision: revision.slice(0, 12) })}</p>{/if}
 	{#if canRestore}
 		{#if showRestore}
@@ -215,12 +406,14 @@
 		{/if}
 	{/if}
 
-	{#if needsLocalKey && (!recoveryKeyStored || files.isError)}
+	{#if needsLocalKey && (restore || !recoveryKeyStored || files.isError)}
 		<form
 			class="flex items-end gap-2"
 			onsubmit={(event) => {
 				event.preventDefault();
 				keyToUse = recoveryKey.trim();
+				selectedPaths = [];
+				selectAll = false;
 				submitCount += 1;
 			}}
 		>
@@ -235,23 +428,101 @@
 		</form>
 	{/if}
 
-	{#if sync.isError || files.isError}
+	{#if !showDiff && (!needsLocalKey || recoveryKeyStored || submitCount > 0)}
+		<input
+			type="search"
+			class="w-full rounded-md border bg-background px-3 py-2"
+			aria-label={m.common_search()}
+			placeholder={m.common_search()}
+			value={request.search ?? ''}
+			oninput={(event) => {
+				request = {
+					...request,
+					search: event.currentTarget.value,
+					pagination: { limit: request.pagination?.limit ?? 20, page: 1 }
+				};
+			}}
+		/>
+	{/if}
+
+	{#if showDiff}
+		{#if diff.isError}
+			<p role="alert" class="text-sm text-destructive">{diff.error.message}</p>
+		{:else if diff.isPending}
+			<p role="status">{m.common_loading()}</p>
+		{:else if !diff.data.diffs?.length}
+			<p class="text-sm text-muted-foreground">{m.no_file_changes()}</p>
+		{:else}
+			{#each diff.data.diffs as fileDiff (fileDiff.path)}
+				<CodePanel title={fileDiff.path} value={fileDiff.patch} language="diff" statusBar={false} autoHeight readOnly />
+			{/each}
+		{/if}
+	{:else if sync.isError || files.isError}
 		<p role="alert" class="text-sm text-destructive">{extractApiErrorMessage(sync.error ?? files.error)}</p>
 	{:else if source === 'resources' && sync.isSuccess && !root}
 		<p role="alert" class="text-sm text-destructive">{m.backup_file_browser_load_failed()}</p>
 	{:else if workspacePage}
-		<FileBrowser
-			label={m.browse_backup_files()}
-			path={'/' + directory}
-			rootLabel={root ?? m.backup_history_section()}
-			files={workspacePage.data}
-			remotePage={workspacePage}
-			bind:remoteRequest={request}
-			onNavigate={navigate}
-			{loadFolder}
-			onRefresh={() => void files.refetch()}
-		/>
+		{#key `${revision ?? ''}:${directory}:${request.search ?? ''}:${request.pagination?.page ?? 1}`}
+			<BrowseWorkspace
+				title={m.browse_backup_files()}
+				rootLabel={root ?? m.backup_history_section()}
+				folder={directory}
+				{file}
+				files={workspacePage.data}
+				flatEntries={restore && !!request.search}
+				onNavigate={navigate}
+				loadFolder={restore ? undefined : loadFolder}
+				selection={restore && canRestoreFiles ? restoreSelection : undefined}
+				onOpen={restore ? undefined : preview}
+				document={restore ? undefined : backupDocument}
+			>
+				{#snippet toolbar()}
+					<div class="flex flex-wrap items-center gap-2">
+						{#if workspacePage.pagination.totalPages > 1}
+							<ArcaneButton
+								action="base"
+								customLabel={m.common_previous()}
+								disabled={workspacePage.pagination.currentPage <= 1}
+								onclick={() => movePage(-1)}
+							/>
+							<span>{workspacePage.pagination.currentPage} / {workspacePage.pagination.totalPages}</span>
+							<ArcaneButton
+								action="base"
+								customLabel={m.common_next()}
+								disabled={workspacePage.pagination.currentPage >= workspacePage.pagination.totalPages}
+								onclick={() => movePage(1)}
+							/>
+						{/if}
+					</div>
+				{/snippet}
+			</BrowseWorkspace>
+		{/key}
 	{:else if files.isFetching || (source === 'resources' && sync.isPending)}
 		<p role="status" class="text-sm text-muted-foreground">{m.common_loading()}</p>
+	{/if}
+	{#if restore && canRestoreFiles}
+		{#if restoreFilesError}<p role="alert" class="text-destructive">{restoreFilesError}</p>{/if}
+		<div class="flex flex-wrap items-center gap-3">
+			{#if workspacePage}
+				<label class="flex items-center gap-2 text-sm">
+					<input
+						type="checkbox"
+						class="size-4 accent-primary"
+						checked={allMatching}
+						disabled={restoringFiles}
+						onchange={(event) => selectMatches(event.currentTarget.checked)}
+					/>
+					{restoreSearch ? m.backup_file_browser_select_all_matches() : m.select_all_backup_files()}
+				</label>
+			{/if}
+			<ArcaneButton action="cancel" onclick={() => void goto(backUrl)} disabled={restoringFiles} />
+			<ArcaneButton
+				action="confirm"
+				customLabel={m.volume_restore_files()}
+				onclick={restoreFiles}
+				loading={restoringFiles}
+				disabled={!workspacePage || restoringFiles || (!allMatching && !selectedPaths.length)}
+			/>
+		</div>
 	{/if}
 </ResourceDetailLayout>

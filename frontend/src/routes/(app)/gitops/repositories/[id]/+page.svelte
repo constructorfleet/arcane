@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 
@@ -10,6 +11,7 @@
 	import { useRepositoryUses } from '#lib/query/repository-uses.svelte.js';
 	import { previousResourcePath, resourceDetailHref } from '#lib/utils/resource-navigation.js';
 
+	import RepositoryFiles from '../components/repository-files.svelte';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -25,44 +27,71 @@
 		ssh: m.git_repository_auth_ssh
 	};
 	const authentication = $derived((authLabels[repository.authType] ?? m.none)());
+	function browse() {
+		const url = new URL(page.url.href);
+		url.searchParams.set('browse', 'files');
+		void goto(url);
+	}
 </script>
 
-<ResourceDetailLayout title={repository.name} icon={GitBranchIcon} {backUrl}>
-	{#snippet badges()}
-		<Badge variant={repository.enabled ? 'green' : 'gray'}>{repository.enabled ? m.common_enabled() : m.common_disabled()}</Badge>
-	{/snippet}
+{#if page.url.searchParams.get('browse') === 'files' && repository.enabled}
+	<RepositoryFiles {repository} />
+{:else}
+	<ResourceDetailLayout
+		title={repository.name}
+		icon={GitBranchIcon}
+		{backUrl}
+		actions={repository.enabled
+			? [
+					{
+						id: 'browse-files',
+						placement: 'primary',
+						icon: GitBranchIcon,
+						action: 'base',
+						label: m.browse_files(),
+						onclick: browse
+					}
+				]
+			: []}
+	>
+		{#snippet badges()}
+			<Badge variant={repository.enabled ? 'green' : 'gray'}
+				>{repository.enabled ? m.common_enabled() : m.common_disabled()}</Badge
+			>
+		{/snippet}
 
-	<DetailSection title={m.common_overview()} icon={OverviewIcon}>
-		<KeyValueGrid>
-			<KeyValueCard label={m.git_repository_url()}>{repository.url}</KeyValueCard>
-			<KeyValueCard label={m.git_repository_auth_type()} valueFormat="text">{authentication}</KeyValueCard>
-			{#if repository.description}
-				<KeyValueCard label={m.common_description()} valueFormat="text">{repository.description}</KeyValueCard>
-			{/if}
-		</KeyValueGrid>
-	</DetailSection>
-
-	{#if storage || backup}
-		<DetailSection title={m.related_resources()} icon={RelatedIcon}>
-			<ul class="space-y-2 text-sm">
-				{#if storage}
-					<li>
-						<a
-							class="text-primary-text hover:underline"
-							href={resourceDetailHref(`${resolve('/(app)/system/managed-storage')}?${idQuery}`)}>{m.managed_storage()}</a
-						>
-					</li>
+		<DetailSection title={m.common_overview()} icon={OverviewIcon}>
+			<KeyValueGrid>
+				<KeyValueCard label={m.git_repository_url()}>{repository.url}</KeyValueCard>
+				<KeyValueCard label={m.git_repository_auth_type()} valueFormat="text">{authentication}</KeyValueCard>
+				{#if repository.description}
+					<KeyValueCard label={m.common_description()} valueFormat="text">{repository.description}</KeyValueCard>
 				{/if}
-				{#if backup}
-					<li>
-						<a
-							class="text-primary-text hover:underline"
-							href={resourceDetailHref(`${resolve('/(app)/system/backups')}?source=resources&${idQuery}`)}
-							>{m.system_backups_title()}</a
-						>
-					</li>
-				{/if}
-			</ul>
+			</KeyValueGrid>
 		</DetailSection>
-	{/if}
-</ResourceDetailLayout>
+
+		{#if storage || backup}
+			<DetailSection title={m.related_resources()} icon={RelatedIcon}>
+				<ul class="space-y-2 text-sm">
+					{#if storage}
+						<li>
+							<a
+								class="text-primary-text hover:underline"
+								href={resourceDetailHref(`${resolve('/(app)/system/managed-storage')}?${idQuery}`)}>{m.managed_storage()}</a
+							>
+						</li>
+					{/if}
+					{#if backup}
+						<li>
+							<a
+								class="text-primary-text hover:underline"
+								href={resourceDetailHref(`${resolve('/(app)/system/backups')}?source=resources&${idQuery}`)}
+								>{m.system_backups_title()}</a
+							>
+						</li>
+					{/if}
+				</ul>
+			</DetailSection>
+		{/if}
+	</ResourceDetailLayout>
+{/if}

@@ -3,6 +3,7 @@
 	import { onMount } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
+	import CodePanel from '#lib/components/code-panel.svelte';
 	import FeatureDisabled from '#lib/components/features/feature-disabled.svelte';
 	import SearchableSelect from '#lib/components/form/searchable-select.svelte';
 	import SelectWithLabel from '#lib/components/form/select-with-label.svelte';
@@ -216,22 +217,17 @@
 			>
 				{#snippet children({ describedBy })}
 					<div class="overflow-hidden rounded-md border border-border/60">
-						{#await import('#lib/components/code-editor/editor.svelte')}
-							<p class="p-4 text-sm text-muted-foreground">{m.common_loading()}</p>
-						{:then { default: CodeEditor }}
-							<CodeEditor
-								bind:value={formInputs.trivyConfig.value}
-								aria-describedby={describedBy}
-								language="yaml"
-								validationMode="none"
-								autoHeight={true}
-								statusBar={false}
-								fontSize="13px"
-								placeholder={m.security_trivy_config_placeholder()}
-							/>
-						{:catch}
-							<p class="p-4 text-sm text-destructive">{m.code_editor_load_failed()}</p>
-						{/await}
+						<CodePanel
+							title={m.security_trivy_config_label()}
+							bind:value={formInputs.trivyConfig.value}
+							aria-describedby={describedBy}
+							language="yaml"
+							validationMode="none"
+							variant="plain"
+							autoHeight
+							statusBar={false}
+							placeholder={m.security_trivy_config_placeholder()}
+						/>
 					</div>
 				{/snippet}
 			</SettingsRow>
@@ -244,22 +240,17 @@
 			>
 				{#snippet children({ describedBy })}
 					<div class="overflow-hidden rounded-md border border-border/60">
-						{#await import('#lib/components/code-editor/editor.svelte')}
-							<p class="p-4 text-sm text-muted-foreground">{m.common_loading()}</p>
-						{:then { default: CodeEditor }}
-							<CodeEditor
-								bind:value={formInputs.trivyIgnore.value}
-								aria-describedby={describedBy}
-								language="plaintext"
-								validationMode="none"
-								autoHeight={true}
-								statusBar={false}
-								fontSize="13px"
-								placeholder={m.security_trivy_ignore_placeholder()}
-							/>
-						{:catch}
-							<p class="p-4 text-sm text-destructive">{m.code_editor_load_failed()}</p>
-						{/await}
+						<CodePanel
+							title={m.security_trivy_ignore_label()}
+							bind:value={formInputs.trivyIgnore.value}
+							aria-describedby={describedBy}
+							language="plaintext"
+							validationMode="none"
+							variant="plain"
+							autoHeight
+							statusBar={false}
+							placeholder={m.security_trivy_ignore_placeholder()}
+						/>
 					</div>
 				{/snippet}
 			</SettingsRow>

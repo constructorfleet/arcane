@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import CodePanel from '#lib/components/code-panel.svelte';
-	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
@@ -11,6 +10,7 @@
 		loadValue,
 		onChange,
 		label,
+		revealLabel = m.reveal_value(),
 		filePath,
 		replacement = false,
 		needsSopsKey = false
@@ -18,6 +18,7 @@
 		loadValue: () => Promise<string>;
 		onChange?: (value: string) => void;
 		label: string;
+		revealLabel?: string;
 		filePath?: string;
 		replacement?: boolean;
 		needsSopsKey?: boolean;
@@ -58,7 +59,7 @@
 			customLabel={shownValue === undefined
 				? replacement
 					? m.swarm_secret_enter_replacement()
-					: m.reveal_value()
+					: revealLabel
 				: m.hide_secret_value()}
 			onclick={toggleValue}
 		/>
@@ -75,13 +76,14 @@
 			/>
 		{/if}
 	</div>
-	{#if shownValue !== undefined && filePath}
+	{#if shownValue !== undefined}
 		<div role="region" aria-label={label}>
 			<CodePanel
 				title={label}
 				variant="plain"
-				language={detectWorkspaceFileLanguage(filePath, shownValue)}
+				language={detectWorkspaceFileLanguage(filePath ?? '', shownValue)}
 				validationMode="none"
+				statusBar={false}
 				bind:value={
 					() => shownValue ?? '',
 					(value) => {
@@ -94,20 +96,6 @@
 				readOnly={!onChange}
 			/>
 		</div>
-	{:else if shownValue !== undefined && !onChange}
-		<pre class="overflow-auto whitespace-pre-wrap"><code>{shownValue}</code></pre>
-	{:else if shownValue !== undefined}
-		<Textarea
-			value={shownValue}
-			aria-label={label}
-			autocomplete="off"
-			spellcheck={false}
-			mono
-			oninput={(event) => {
-				shownValue = event.currentTarget.value;
-				onChange?.(shownValue);
-			}}
-		/>
 	{/if}
 	{#if error}
 		<p role="alert" class="text-destructive">{error}</p>

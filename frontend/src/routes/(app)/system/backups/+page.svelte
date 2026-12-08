@@ -8,7 +8,6 @@
 
 	import { ActionButtonGroup, type ActionButton } from '#lib/components/action-button-group/index.js';
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
-	import BackupFilePicker from '#lib/components/backup-file-picker.svelte';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import LabeledSwitch from '#lib/components/form/labeled-switch.svelte';
 	import SelectWithLabel from '#lib/components/form/select-with-label.svelte';
@@ -37,7 +36,6 @@
 		SystemVolumeSelectionMode
 	} from '#lib/types/backup.js';
 	import { GLOBAL_SCOPE } from '#lib/types/role.js';
-	import type { BackupFileProvider, BackupFileRootLoadState } from '#lib/types/ui/backup.js';
 	import { activityToastOptions, extractActivityId } from '#lib/utils/activity-toast.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { hasAnyPermission, hasPermission, isGlobalAdmin } from '#lib/utils/auth.js';
@@ -102,15 +100,6 @@
 	let newRecoveryKey = $state('');
 	let loading = $state(false);
 	let generatingKey = $state(false);
-	let restoreFilesOpen = $state(false);
-	let restoreFilesTarget = $state<EnvironmentRow<SystemVolumeBackupHistoryEntry> | null>(null);
-	let restoreFilesRecoveryKey = $state('');
-	let restoreFilesProvider = $state<BackupFileProvider | null>(null);
-	let restoreFilesSelectedPaths = $state<string[]>([]);
-	let restoreFilesSelectAll = $state(false);
-	let restoreFilesSearch = $state('');
-	let restoreFilesLoaded = $state(false);
-	let restoringFiles = $state(false);
 	const isReadOnly = $derived(settingsStore.readOnly);
 	const unmanagedBackupRetentionDays = $derived(settingsStore.current?.unmanagedBackupRetentionDays);
 	const canCreateBackups = $derived(hasPermission('system-backups:create', GLOBAL_SCOPE));
@@ -136,12 +125,6 @@
 	// ever uses this instance's stored key.
 	const actionNeedsTypedKey = $derived(action === 'restore' || action === 'discover');
 	const selectedRemote = $derived(selected !== null && selected.environmentId !== LOCAL_DOCKER_ENVIRONMENT_ID);
-	const restoreFilesRemote = $derived(
-		restoreFilesTarget !== null && restoreFilesTarget.environmentId !== LOCAL_DOCKER_ENVIRONMENT_ID
-	);
-	const restoreFilesKeyInvalid = $derived(
-		!restoreFilesRemote && !policyCollection.recoveryKeyStored && !restoreFilesRecoveryKey.trim()
-	);
 	const importKeyInvalid = $derived(!importKeyInput.trim());
 	const actionKeyInvalid = $derived.by(() => {
 		if (action === 'create' && backupType === 'volume') return false;
@@ -267,97 +250,16 @@
 		actionOpen = true;
 	}
 
-	// Replacing the provider remounts the picker; its root-load callback is the
-	// only thing that marks the dialog ready to restore.
-	function resetRestoreFilesPicker() {
-		restoreFilesProvider = null;
-		restoreFilesLoaded = false;
-		restoreFilesSelectedPaths = [];
-		restoreFilesSelectAll = false;
-		restoreFilesSearch = '';
-	}
-
-	async function openRestoreFiles(backup: EnvironmentRow<SystemVolumeBackupHistoryEntry>) {
-		restoreFilesTarget = backup;
-		restoreFilesRecoveryKey = '';
-		resetRestoreFilesPicker();
-		restoreFilesOpen = true;
-		if (policyCollection.recoveryKeyStored || backup.environmentId !== LOCAL_DOCKER_ENVIRONMENT_ID) loadRestoreFiles();
-	}
-
 	const browseId = $derived(page.url.searchParams.get('browse'));
 	const browseEnvironment = $derived(page.url.searchParams.get('backupEnvironment'));
+	const restoringSelection = $derived(page.url.searchParams.get('restoreFiles') === '1');
 
-	function browseBackup(backup: Parameters<typeof openRestoreFiles>[0]) {
+	function browseBackup(backup: EnvironmentRow<SystemVolumeBackupHistoryEntry>, restore = false) {
 		const url = new URL(page.url.href);
 		url.searchParams.set('browse', backup.id);
 		url.searchParams.set('backupEnvironment', backup.environmentId);
+		if (restore) url.searchParams.set('restoreFiles', '1');
 		void goto(url);
-	}
-
-	function closeRestoreFiles() {
-		restoreFilesOpen = false;
-		resetRestoreFilesPicker();
-	}
-
-	function updateRestoreFilesRecoveryKey(value: string) {
-		restoreFilesRecoveryKey = value;
-		resetRestoreFilesPicker();
-	}
-
-	function loadRestoreFiles() {
-		if (!restoreFilesTarget || restoreFilesKeyInvalid) return;
-		resetRestoreFilesPicker();
-		const environmentID = restoreFilesTarget.environmentId;
-		const backupID = restoreFilesTarget.id;
-		const recoveryKey = restoreFilesRecoveryKey.trim();
-		restoreFilesProvider = {
-			browse: (request) => systemBackupService.browseFiles(environmentID, backupID, recoveryKey, request)
-		};
-	}
-
-	function updateRestoreFilesRootLoad(state: BackupFileRootLoadState) {
-		restoreFilesLoaded = state === 'ready';
-	}
-
-	async function restoreSelectedFiles() {
-		if (
-			!restoreFilesTarget ||
-			!restoreFilesLoaded ||
-			(!restoreFilesSelectAll && restoreFilesSelectedPaths.length === 0) ||
-			restoringFiles
-		)
-			return;
-		restoringFiles = true;
-		try {
-			const operationResult = await tryCatch(
-				(async () => {
-					const result = await systemBackupService.restoreFiles(
-						restoreFilesTarget.environmentId,
-						restoreFilesTarget.id,
-						restoreFilesRecoveryKey.trim(),
-						{
-							paths: restoreFilesSelectedPaths,
-							selectAll: restoreFilesSelectAll,
-							search: restoreFilesSelectAll ? restoreFilesSearch.trim() : undefined
-						}
-					);
-					const projectQueryKey = queryKeys.projects.environment(restoreFilesTarget.environmentId);
-					await queryClient.cancelQueries({ queryKey: projectQueryKey });
-					queryClient.removeQueries({ queryKey: projectQueryKey });
-					toast.success(m.system_backups_restore_selection_success(), activityToastOptions(extractActivityId(result)));
-					closeRestoreFiles();
-					await refresh();
-				})()
-			);
-			if (operationResult.error !== null) {
-				const error = operationResult.error;
-
-				toast.error(error instanceof Error ? error.message : m.system_backups_restore_files_failed());
-			}
-		} finally {
-			restoringFiles = false;
-		}
 	}
 
 	function dialogTitle() {
@@ -849,81 +751,6 @@
 	</ResponsiveDialog>
 {/snippet}
 
-{#snippet restoreFilesDialog()}
-	<ResponsiveDialog
-		bind:open={restoreFilesOpen}
-		onOpenChange={(open) => {
-			if (!open) closeRestoreFiles();
-		}}
-		title={m.volume_restore_files()}
-		description={m.system_backups_restore_files_description()}
-		contentClass="sm:max-w-160"
-	>
-		<div class="space-y-3 py-2">
-			<Alert.Root size="sm">
-				<InfoIcon class="size-4" />
-				<Alert.Description>
-					{m.system_backups_restore_files_lifecycle_info()}
-					{m.system_backups_restore_files_current_directory()}
-				</Alert.Description>
-			</Alert.Root>
-
-			{#if !restoreFilesRemote}
-				<div class="flex items-end gap-2">
-					<div class="min-w-0 flex-1">
-						<TextInputWithLabel
-							value={restoreFilesRecoveryKey}
-							onChange={updateRestoreFilesRecoveryKey}
-							label={m.system_backups_recovery_key()}
-							description={policyCollection.recoveryKeyStored
-								? m.system_backups_recovery_key_saved_description()
-								: m.system_backups_recovery_key_enter_description()}
-							type="password"
-							autocomplete="current-password"
-						/>
-					</div>
-					<ArcaneButton
-						action="inspect"
-						customLabel={m.system_backups_load_files()}
-						onclick={loadRestoreFiles}
-						disabled={restoreFilesKeyInvalid}
-					/>
-				</div>
-			{/if}
-
-			{#if restoreFilesProvider}
-				{#key restoreFilesProvider}
-					<BackupFilePicker
-						provider={restoreFilesProvider}
-						bind:selectedPaths={restoreFilesSelectedPaths}
-						bind:selectAll={restoreFilesSelectAll}
-						bind:search={restoreFilesSearch}
-						onRootLoad={updateRestoreFilesRootLoad}
-					/>
-				{/key}
-
-				<Alert.Root variant="warning" size="sm">
-					<AlertIcon class="size-4" />
-					<Alert.Description>
-						{m.volumes_backup_overwrite_warning()}
-					</Alert.Description>
-				</Alert.Root>
-			{/if}
-		</div>
-
-		{#snippet footer()}
-			<ArcaneButton action="cancel" onclick={closeRestoreFiles} disabled={restoringFiles} />
-			<ArcaneButton
-				action="confirm"
-				customLabel={m.volume_restore_files()}
-				onclick={restoreSelectedFiles}
-				loading={restoringFiles}
-				disabled={restoringFiles || !restoreFilesLoaded || (!restoreFilesSelectAll && restoreFilesSelectedPaths.length === 0)}
-			/>
-		{/snippet}
-	</ResponsiveDialog>
-{/snippet}
-
 {#snippet sourceTabs()}
 	<BackupSourceTabs
 		source={data.source}
@@ -1002,7 +829,7 @@
 				bind:requestOptions={pageState.requestOptions}
 				onRetry={() => backupsQuery.refetch()}
 				onRestore={(item) => openAction('restore', item)}
-				onRestoreFiles={openRestoreFiles}
+				onRestoreFiles={(backup) => browseBackup(backup, true)}
 				onBrowse={browseBackup}
 				onRestoreVolume={openVolumeRestore}
 				onUpload={(item) => openAction('upload', item)}
@@ -1054,7 +881,6 @@
 	{@render recoveryKeyDialog()}
 	{@render importKeyDialog()}
 	{@render actionDialog()}
-	{@render restoreFilesDialog()}
 {/snippet}
 
 {#if browseId && browseEnvironment}
@@ -1064,6 +890,8 @@
 			environmentId={browseEnvironment}
 			source={data.source}
 			recoveryKeyStored={policyCollection.recoveryKeyStored}
+			restore={restoringSelection}
+			onRestored={refresh}
 		/>
 	{/key}
 {:else if data.source === 'resources'}

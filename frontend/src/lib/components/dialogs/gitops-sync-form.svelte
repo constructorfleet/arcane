@@ -71,7 +71,7 @@
 	import { untrack } from 'svelte';
 	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 
-	import FileBrowserDialog from '#lib/components/dialogs/file-browser-dialog.svelte';
+	import RepositoryFilePicker from '#lib/components/file-browser/repository-file-picker.svelte';
 	import EnvironmentDestinationSelect from '#lib/components/form/environment-destination-select.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Spinner } from '#lib/components/ui/spinner/index.js';
@@ -680,25 +680,28 @@
 	</form>
 {/if}
 
-<FileBrowserDialog
-	bind:open={showFileBrowser}
-	repositoryId={selectedRepository?.value || ''}
-	branch={selectedBranch}
-	description={fileBrowserDescription}
-	rootPath={fileBrowserTarget === 'preDeployScript' ? hookBrowseRoot : ''}
-	fileFilter={fileBrowserTarget === 'preDeployScript' ? undefined : composeFileFilter}
-	fileBadge={fileBrowserTarget === 'preDeployScript' ? undefined : composeBadge}
-	footerHint={fileBrowserTarget === 'preDeployScript' ? undefined : composeFooterHint}
-	onSelect={(path) => {
-		switch (fileBrowserTarget) {
-			case 'preDeployScript':
-				inputs.preDeployScriptPath.value = path;
-				break;
-			case 'override':
-				inputs.composeOverridePath.value = path;
-				break;
-			default:
-				inputs.composePath.value = path;
-		}
-	}}
-/>
+{#if showFileBrowser}
+	<RepositoryFilePicker
+		onCancel={() => (showFileBrowser = false)}
+		repositoryId={selectedRepository?.value || ''}
+		branch={selectedBranch}
+		description={fileBrowserDescription}
+		rootPath={fileBrowserTarget === 'preDeployScript' ? hookBrowseRoot : ''}
+		fileFilter={fileBrowserTarget === 'preDeployScript' ? undefined : composeFileFilter}
+		fileBadge={fileBrowserTarget === 'preDeployScript' ? undefined : composeBadge}
+		footerHint={fileBrowserTarget === 'preDeployScript' ? undefined : composeFooterHint}
+		onSelect={(path) => {
+			showFileBrowser = false;
+			switch (fileBrowserTarget) {
+				case 'preDeployScript':
+					inputs.preDeployScriptPath.value = path;
+					break;
+				case 'override':
+					inputs.composeOverridePath.value = path;
+					break;
+				default:
+					inputs.composePath.value = path;
+			}
+		}}
+	/>
+{/if}

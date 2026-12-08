@@ -297,6 +297,13 @@
 				}
 			]}
 		/>
+		{#if item.enabled && canViewRepository}
+			<DropdownMenu.Item
+				onclick={() => goto(resourceDetailHref(`${resolve('/(app)/gitops/repositories/[id]', { id: item.id })}?browse=files`))}
+			>
+				<GitBranchIcon class="size-4" />{m.browse_files()}
+			</DropdownMenu.Item>
+		{/if}
 		{#if item.enabled && canBrowse && !checkingRepositoryUses && (item.uses?.includes('import') ?? (!storageRepositoryIds.has(item.id) && !backupRepositoryIds.has(item.id)))}
 			<DropdownMenu.Item onclick={() => goto(resolve('/(app)/gitops/repositories/[id]/stacks', { id: item.id }))}>
 				<GitBranchIcon class="size-4" />{m.browse_stacks()}

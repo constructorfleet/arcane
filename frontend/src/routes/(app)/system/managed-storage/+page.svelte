@@ -3,22 +3,23 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { createQueries, createQuery, useQueryClient } from '@tanstack/svelte-query';
-	import { untrack } from 'svelte';
 
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
 	import { UniversalMobileCard, type ColumnSpec } from '#lib/components/arcane-table/index.js';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
 	import TableIdentityCell from '#lib/components/arcane-table/table-identity-cell.svelte';
-	import FileBrowser from '#lib/components/file-browser/file-browser.svelte';
+	import CodePanel from '#lib/components/code-panel.svelte';
 	import { swarmEnvironmentsQueryOptions } from '#lib/components/swarm/swarm-environments.js';
 	import { CopyButton } from '#lib/components/ui/copy-button/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
+	import BrowseWorkspace from '#lib/components/workspace-editor/browse-workspace.svelte';
 	import { ExternalLinkIcon, FolderOpenIcon, LocalFolderComputerIcon } from '#lib/icons/index.js';
-	import { ResourcePageLayout } from '#lib/layouts/index.js';
+	import { ResourceDetailLayout, ResourcePageLayout } from '#lib/layouts/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { projectWorkspaceFolderQuery } from '#lib/query/projects.js';
 	import { gitRepositoryService } from '#lib/services/git-repository-service.js';
 	import { projectService } from '#lib/services/project-service.js';
+	import { projectWorkspaceService } from '#lib/services/project-workspace-service.js';
 	import { swarmService } from '#lib/services/swarm-service.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import type { WorkspaceFileEntry } from '#lib/types/workspace.js';
@@ -26,6 +27,8 @@
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { readableEnvironments } from '#lib/utils/environments.js';
 	import { contextualResourceHref } from '#lib/utils/resource-parent.js';
+	import { decodeBase64ToText } from '#lib/utils/swarm-kv.js';
+	import { detectWorkspaceFileLanguage, isSopsWorkspaceFile } from '#lib/utils/workspace-files.js';
 
 	const queryClient = useQueryClient();
 
@@ -46,9 +49,15 @@
 	const swarm = createQuery(() => swarmEnvironmentsQueryOptions('swarm-stacks:read'));
 	const projectScopes = $derived(readableEnvironments('projects:list'));
 	const swarmScopes = $derived(swarm.data?.environments ?? []);
-	let selectedLocation = $state(untrack(() => page.url.searchParams.get('location') ?? ''));
-	let bundleKey = $state(untrack(() => page.url.searchParams.get('bundle') ?? ''));
-	let folder = $state(untrack(() => page.url.searchParams.get('folder') ?? ''));
+	const selectedLocation = $derived(page.url.searchParams.get('location') ?? '');
+	const bundleKey = $derived(page.url.searchParams.get('bundle') ?? '');
+	const folder = $derived(page.url.searchParams.get('folder') ?? '');
+	const file = $derived(page.url.searchParams.get('file') ?? '');
+	const inventoryUrl = $derived.by(() => {
+		const url = new URL(page.url.href);
+		for (const key of ['location', 'bundle', 'folder', 'file']) url.searchParams.delete(key);
+		return url.pathname + url.search;
+	});
 	let requestOptions = $state<SearchPaginationSortRequest>({ pagination: { page: 1, limit: -1 } });
 
 	const inventories = createQueries(() => ({
@@ -142,15 +151,17 @@
 		return m.projects_title();
 	}
 
-	function browse(item: Location) {
-		selectedLocation = item.id;
-		bundleKey = '';
-		folder = '';
+	function navigate(locationId: string, bundle = '', directory = '', document = '') {
+		const url = new URL(page.url.href);
+		for (const [key, value] of Object.entries({ location: locationId, bundle, folder: directory, file: document })) {
+			if (value) url.searchParams.set(key, value);
+			else url.searchParams.delete(key);
+		}
+		void goto(url);
 	}
 
-	function browseBundle(item: Workload) {
-		bundleKey = `${item.kind}:${item.key}`;
-		folder = '';
+	function browse(item: Location) {
+		navigate(item.id);
 	}
 
 	function repositoryHref(id: string) {
@@ -210,10 +221,7 @@
 			fileEntry(source.composePath ?? 'compose.yaml'),
 			...(source.overrideContent ? [fileEntry('compose.override.yaml')] : []),
 			...(source.files ?? [])
-				.filter(
-					({ relativePath, needsSopsKey }) =>
-						!relativePath.startsWith('secrets/') && !needsSopsKey && !relativePath.endsWith('.env')
-				)
+				.filter(({ relativePath, needsSopsKey }) => isVisibleFile(relativePath) && !needsSopsKey)
 				.map(({ relativePath }) => fileEntry(relativePath))
 		];
 		const entries = new Map<string, WorkspaceFileEntry>();
@@ -238,9 +246,7 @@
 	});
 
 	function visibleWorkspaceFiles(files: WorkspaceFileEntry[]): WorkspaceFileEntry[] {
-		return files.filter(
-			({ isSymlink, relativePath }) => !isSymlink && !relativePath.startsWith('secrets/') && relativePath !== '.env'
-		);
+		return files.filter(({ isSymlink, relativePath }) => !isSymlink && isVisibleFile(relativePath));
 	}
 
 	async function loadFolder(path: string): Promise<WorkspaceFileEntry[]> {
@@ -249,50 +255,42 @@
 		return visibleWorkspaceFiles(response.files);
 	}
 
+	const projectFile = createQuery(() => ({
+		queryKey: ['managed-storage-file', env, projectId, file],
+		queryFn: () => projectWorkspaceService.getWorkspaceFile(projectId, file, env),
+		enabled: !!projectId && !!file && isVisibleFile(file) && hasPermission('projects:read', env),
+		gcTime: 0
+	}));
+
+	function isVisibleFile(path: string) {
+		return !path.split('/').some((part) => part === 'secrets' || part === '.env' || part.startsWith('.env.'));
+	}
+
+	const fileContent = $derived.by(() => {
+		if (!file || !isVisibleFile(file)) return undefined;
+		if (projectId) {
+			const entry = projectFile.data;
+			return entry && !entry.protected ? entry.content : undefined;
+		}
+		const source = swarmBundle.data;
+		if (!source) return undefined;
+		if (file === (source.composePath ?? 'compose.yaml')) return source.composeContent;
+		if (file === 'compose.override.yaml' && source.overrideContent) return source.overrideContent;
+		const entry = source.files?.find((candidate) => candidate.relativePath === file);
+		if (!entry?.content || entry.needsSopsKey) return undefined;
+		const text = decodeBase64ToText(entry.content);
+		return isSopsWorkspaceFile(text) || text.includes('\0') ? undefined : text;
+	});
+
 	function openFolder(path: string) {
 		if (!selection) {
-			const item = location?.bundles.find(({ kind, key }) => `${kind}:${key}` === path);
-			if (item) browseBundle(item);
+			if (location?.bundles.some(({ kind, key }) => `${kind}:${key}` === path)) navigate(selectedLocation, path);
+			else if (!path) void goto(inventoryUrl);
+		} else if (!path && !folder) {
+			navigate(selectedLocation);
 		} else {
-			folder = path.replace(/^\/+/, '');
+			navigate(selectedLocation, bundleKey, path);
 		}
-	}
-
-	function browseParent(path: string) {
-		if (path === '/') {
-			bundleKey = '';
-			folder = '';
-		} else {
-			folder = path.split('/').slice(2).join('/');
-		}
-	}
-
-	function openFile(file: WorkspaceFileEntry) {
-		if (!selection) return;
-		const source = swarmBundle.data;
-		const isCompose = !!source && file.path === (source.composePath ?? 'compose.yaml');
-		const isOverride = !!source?.overrideContent && file.path === 'compose.override.yaml';
-		void goto(link(selection, isCompose || isOverride ? undefined : file.relativePath, isOverride));
-	}
-
-	function link(workload: Workload, file?: string, override = false) {
-		const query = new URLSearchParams({ env, viewOnly: '1' });
-		if (file) query.set('workspaceFile', file);
-		if (override) query.set('file', 'override');
-		let path: string;
-		if (workload.kind === 'compose') {
-			query.set('tab', 'compose');
-			path = resolve('/(app)/projects/[projectId]', { projectId: workload.key });
-		} else {
-			query.set('fromStack', workload.key);
-			path = resolve(workload.kind === 'service' ? '/(app)/swarm/services/source' : '/(app)/swarm/stacks/new');
-		}
-		const from = new URL(page.url.href);
-		from.searchParams.set('location', selectedLocation);
-		from.searchParams.set('bundle', bundleKey);
-		if (folder) from.searchParams.set('folder', folder);
-		else from.searchParams.delete('folder');
-		return contextualResourceHref(`${path}?${query}`, from.href);
 	}
 </script>
 
@@ -359,63 +357,87 @@
 	</RowActionsMenu>
 {/snippet}
 
-<ResourcePageLayout
-	title={m.managed_storage()}
-	subtitle={m.managed_storage_description()}
-	actionButtons={readableEnvironments('environment-settings:read').length
-		? [
-				{
-					id: 'storage-settings',
-					action: 'edit',
-					label: m.storage_settings_action(),
-					href: resolve('/(app)/system/managed-storage/settings')
-				}
-			]
-		: []}
-	statCards={[]}
->
-	{#snippet mainContent()}
-		<div class="space-y-4">
-			{#if failure}<p role="alert">{extractApiErrorMessage(failure)}</p>{/if}
-			<ArcaneTable
-				contract="managed-storage"
-				{items}
-				{columns}
-				bind:requestOptions
-				rowActions={RowActions}
-				mobileCard={MobileCard}
-				selectionDisabled
-				withoutSearch
-				withoutPagination
-				listOnly
-				allowMobileList
-			>
-				{#snippet emptyState()}<p>{m.managed_storage_empty()}</p>{/snippet}
-			</ArcaneTable>
-			{#if location}
-				{#key `${selectedLocation}:${bundleKey}`}
-					<FileBrowser
-						label={m.saved_files()}
-						path={selection ? `/${selection.name}${folder ? '/' + folder : ''}` : '/'}
-						rootLabel={kindName(location.kind)}
-						files={browserFiles}
-						onNavigate={openFolder}
-						onBreadcrumb={browseParent}
-						loadFolder={selection ? loadFolder : undefined}
-						onRefresh={() => {
-							if (projectId) void workspace.refetch();
-							else if (selection) void swarmBundle.refetch();
-						}}
-						onPreview={openFile}
-					>
-						{#snippet headerExtra()}
-							{#if repository.data}
-								<a class="text-primary hover:underline" href={repositoryHref(repository.data.id)}>{repository.data.name}</a>
-							{/if}
-						{/snippet}
-					</FileBrowser>
-				{/key}
-			{/if}
-		</div>
-	{/snippet}
-</ResourcePageLayout>
+{#if selectedLocation}
+	<ResourceDetailLayout
+		title={selection?.name ?? (location ? kindName(location.kind) : m.managed_storage())}
+		backUrl={inventoryUrl}
+		icon={LocalFolderComputerIcon}
+	>
+		{#if failure}<p role="alert">{extractApiErrorMessage(failure)}</p>{/if}
+		{#if repository.data}
+			<a class="text-primary hover:underline" href={repositoryHref(repository.data.id)}>{repository.data.name}</a>
+		{/if}
+		{#if location}
+			{#key `${selectedLocation}:${bundleKey}:${folder}`}
+				<BrowseWorkspace
+					rootLabel={selection?.name ?? kindName(location.kind)}
+					{folder}
+					{file}
+					files={browserFiles}
+					onNavigate={openFolder}
+					loadFolder={selection ? loadFolder : undefined}
+					onOpen={selection ? (path) => navigate(selectedLocation, bundleKey, folder, path) : undefined}
+				>
+					{#snippet document()}
+						{#if fileContent !== undefined}
+							<CodePanel
+								title={file}
+								value={fileContent}
+								language={detectWorkspaceFileLanguage(file, fileContent)}
+								variant="plain"
+								autoHeight
+								statusBar={false}
+								readOnly
+							/>
+						{:else if projectFile.isError}
+							<p role="alert">{projectFile.error.message}</p>
+						{:else if projectFile.isFetching}
+							<p role="status">{m.common_loading()}</p>
+						{:else}
+							<p class="p-4 text-sm text-muted-foreground">{file ? m.storage_read_only() : m.volumes_workspace_select_file()}</p>
+						{/if}
+					{/snippet}
+				</BrowseWorkspace>
+			{/key}
+		{:else if !failure}
+			<p role="status">{m.common_loading()}</p>
+		{/if}
+	</ResourceDetailLayout>
+{:else}
+	<ResourcePageLayout
+		title={m.managed_storage()}
+		subtitle={m.managed_storage_description()}
+		actionButtons={readableEnvironments('environment-settings:read').length
+			? [
+					{
+						id: 'storage-settings',
+						action: 'edit',
+						label: m.storage_settings_action(),
+						href: resolve('/(app)/system/managed-storage/settings')
+					}
+				]
+			: []}
+		statCards={[]}
+	>
+		{#snippet mainContent()}
+			<div class="space-y-4">
+				{#if failure}<p role="alert">{extractApiErrorMessage(failure)}</p>{/if}
+				<ArcaneTable
+					contract="managed-storage"
+					{items}
+					{columns}
+					bind:requestOptions
+					rowActions={RowActions}
+					mobileCard={MobileCard}
+					selectionDisabled
+					withoutSearch
+					withoutPagination
+					listOnly
+					allowMobileList
+				>
+					{#snippet emptyState()}<p>{m.managed_storage_empty()}</p>{/snippet}
+				</ArcaneTable>
+			</div>
+		{/snippet}
+	</ResourcePageLayout>
+{/if}

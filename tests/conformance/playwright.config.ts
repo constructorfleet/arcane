@@ -40,10 +40,14 @@ export default defineConfig({
 			url: 'http://127.0.0.1:4175',
 			reuseExistingServer: !process.env.CI
 		},
-		{
-			command: 'vp -C ../../frontend preview --port 4176 --host 127.0.0.1 --strictPort',
-			url: 'http://127.0.0.1:4176',
-			reuseExistingServer: !process.env.CI
-		}
+		...(process.env.HIVEMIND_ACCEPTANCE_URL
+			? []
+			: [
+					{
+						command: 'vp -C ../../frontend preview --port 4176 --host 127.0.0.1 --strictPort',
+						url: 'http://127.0.0.1:4176',
+						reuseExistingServer: !process.env.CI
+					}
+				])
 	]
 });

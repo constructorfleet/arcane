@@ -149,6 +149,19 @@ func RegisterGitRepositories(api huma.API, repoService *GitRepositoryService) {
 	handlerutil.RegisterSecured(
 		api,
 		handlerutil.Operation(
+			"previewGitRepositoryFile",
+			"GET",
+			"/gitops/repositories/{id}/file",
+			"Preview repository file",
+			"Read a text file at the expected repository branch revision",
+			"Git Repositories",
+		),
+		authz.PermGitReposRead,
+		h.ReadPreview,
+	)
+	handlerutil.RegisterSecured(
+		api,
+		handlerutil.Operation(
 			"syncGitRepositories",
 			"POST",
 			"/git/repositories/sync",

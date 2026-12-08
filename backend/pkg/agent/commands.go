@@ -120,6 +120,7 @@ var (
 		{Method: http.MethodPost, PathPattern: "/api/agents/{id}/gitops/syncs/{syncId}", CommandName: "gitops_sync.action"},
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/gitops/syncs/{syncId}/status", CommandName: "gitops_sync.status"},
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/gitops/syncs/{syncId}/files", CommandName: "gitops_sync.files"},
+		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/gitops/syncs/{syncId}/file", CommandName: "gitops_sync.file"},
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/gitops/syncs/{syncId}/backup/history", CommandName: "gitops_sync.backup.history"},
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/gitops/syncs/{syncId}/backup/history/{commit}", CommandName: "gitops_sync.backup.history.inspect"},
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/gitops/syncs/{syncId}/backup/preview", CommandName: "gitops_sync.backup.preview"},
@@ -151,6 +152,7 @@ var (
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/volumes/backups/{backupId}/files/exists", CommandName: "volume.backup.has_path"},
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/volumes/backups/{backupId}/files", CommandName: "volume.backup.files"},
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/volumes/backups/{backupId}/files/browse", CommandName: "volume.backup.files_browse"},
+		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/volumes/backups/{backupId}/files/preview", CommandName: "volume.backup.file_preview"},
 		{Method: http.MethodPost, PathPattern: "/api/agents/{id}/volumes/backups/{backupId}/upload", CommandName: "volume.backup.upload"},
 		{Method: http.MethodPost, PathPattern: "/api/agents/{id}/volumes/{volumeName}/backups/upload", CommandName: "volume.backup.import"},
 		{Method: http.MethodPost, PathPattern: "/api/agents/{id}/volumes/backups/discover", CommandName: "volume.backup.discover"},
@@ -158,6 +160,7 @@ var (
 		{Method: http.MethodPost, PathPattern: "/api/agents/{id}/backups/{backupId}", CommandName: "system.backup.action"},
 		{Method: http.MethodDelete, PathPattern: "/api/agents/{id}/backups/{backupId}", CommandName: "system.backup.delete"},
 		{Method: http.MethodPost, PathPattern: "/api/agents/{id}/backups/{backupId}/files/browse", CommandName: "system.backup.files_browse"},
+		{Method: http.MethodPost, PathPattern: "/api/agents/{id}/backups/{backupId}/files/preview", CommandName: "system.backup.file_preview"},
 		{Method: http.MethodPost, PathPattern: "/api/agents/{id}/backups/{backupId}/upload", CommandName: "system.backup.upload"},
 
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/builds/workspace", CommandName: "build_workspace.list"},

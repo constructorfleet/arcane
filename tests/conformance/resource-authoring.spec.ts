@@ -5,7 +5,7 @@ import { containerInspect, containerSummary } from './fixtures/docker.js';
 
 import { contractNode, contractProject, contractTasks } from './fixtures/node-projects.js';
 
-test.use({ baseURL: 'http://127.0.0.1:4176' });
+test.use({ baseURL: process.env.HIVEMIND_ACCEPTANCE_URL || 'http://127.0.0.1:4176' });
 
 test('Projects imports an editable Git copy without requesting a sync or a deploy', async ({
 	page
@@ -402,4 +402,63 @@ test('container and stack onboarding keep the same toolbar action order', async 
 	await expect(page.locator('[data-source-editor-titlebar]')).not.toContainText(
 		'Secondary QA node'
 	);
+});
+
+test('a new Compose template can switch between Form and Advanced YAML with a single draft', async ({
+	page
+}) => {
+	await installResourcePageAPI(page, { responses: {} });
+	await page.goto('/projects/templates/create');
+	const files = page.getByRole('region', { name: 'Files', exact: true });
+	await expect(files.getByRole('button', { name: 'compose.yaml', exact: true })).toBeVisible();
+	await expect(files.getByRole('button', { name: '.env', exact: true })).toBeVisible();
+	await files.getByRole('button', { name: '.env', exact: true }).click();
+	await page.locator('.cm-content:visible').fill('QA_MODE=enabled');
+	await files.getByRole('button', { name: 'compose.yaml', exact: true }).click();
+	const editor = page.locator('.cm-content:visible').first();
+	await editor.fill('services:\n  web:\n    image: nginx:alpine\n');
+	await page.getByRole('button', { name: 'Form', exact: true }).click();
+	const form = page.getByRole('region', { name: 'Compose form' });
+	await form.getByRole('combobox', { name: 'Compose file', exact: true }).click();
+	await page.getByRole('option', { name: 'web', exact: true }).click();
+	await expect(form.getByText('image', { exact: true }).first()).toBeVisible();
+	await page.getByRole('button', { name: 'Advanced YAML', exact: true }).click();
+	await expect(editor).toContainText('image: nginx:alpine');
+	await files.getByRole('button', { name: '.env', exact: true }).click();
+	await expect(page.locator('.cm-content:visible')).toContainText('QA_MODE=enabled');
+});
+
+test('the build context uses the shared folder browser and keeps the selected directory', async ({
+	page
+}) => {
+	const folders = ['apps', 'apps/web'];
+	const api = await installResourcePageAPI(page, {
+		responses: {
+			'/builds/workspace': {
+				success: true,
+				data: {
+					files: folders.map((path) => ({
+						name: path.split('/').at(-1),
+						path,
+						relativePath: path,
+						isDirectory: true,
+						editable: true,
+						isSymlink: false,
+						size: 0,
+						modTime: ''
+					}))
+				}
+			}
+		}
+	});
+	await page.goto('/images/builds?env=manager-a');
+	await page.getByRole('button', { name: 'Choose folder', exact: true }).click();
+	await expect(page.getByRole('dialog')).toHaveCount(0);
+	await page.getByText('apps', { exact: true }).click();
+	await page.getByText('web', { exact: true }).click();
+	await page.getByRole('button', { name: 'Use as build context', exact: true }).click();
+	await expect(page.getByRole('textbox', { name: 'Build context', exact: true })).toHaveValue(
+		'/builds/apps/web'
+	);
+	expect(api.mutations).toEqual([]);
 });

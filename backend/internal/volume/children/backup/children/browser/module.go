@@ -37,4 +37,13 @@ func RegisterRoutes(api huma.API, h *Handler) {
 		Tags:        []string{"Volume Backup"},
 		Security:    handlerutil.DefaultOperationSecurity(),
 	}, authz.PermVolumesRead, h.BrowseBackupFiles)
+
+	middleware.RegisterWithPermission(api, huma.Operation{
+		OperationID: "preview-volume-backup-file",
+		Method:      http.MethodGet,
+		Path:        "/agents/{id}/volumes/backups/{backupId}/files/preview",
+		Summary:     "Preview a file from a volume backup",
+		Tags:        []string{"Volume Backup"},
+		Security:    handlerutil.DefaultOperationSecurity(),
+	}, authz.PermVolumesRead, h.PreviewFile)
 }

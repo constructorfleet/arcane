@@ -27,6 +27,9 @@
 		composeResource,
 		autoHeight = false,
 		readOnly = false,
+		statusBar = true,
+		placeholder,
+		'aria-describedby': ariaDescribedby,
 		hasErrors = $bindable(false),
 		validationReady = $bindable(false),
 		diagnosticSummary = $bindable({
@@ -60,6 +63,9 @@
 		composeResource?: ComposeResourceScope;
 		autoHeight?: boolean;
 		readOnly?: boolean;
+		statusBar?: boolean;
+		placeholder?: string;
+		'aria-describedby'?: string;
 		hasErrors?: boolean;
 		validationReady?: boolean;
 		diagnosticSummary?: DiagnosticSummary;
@@ -156,6 +162,10 @@
 						fontSize="13px"
 						autoHeight={effectiveAutoHeight}
 						{readOnly}
+						{statusBar}
+						{placeholder}
+						aria-label={title}
+						aria-describedby={ariaDescribedby}
 						bind:hasErrors
 						bind:validationReady
 						bind:diagnosticSummary

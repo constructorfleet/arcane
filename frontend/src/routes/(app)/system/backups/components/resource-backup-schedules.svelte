@@ -4,12 +4,12 @@
 	import { createQueries, useQueryClient } from '@tanstack/svelte-query';
 	import { toast } from 'svelte-sonner';
 
+	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
 	import RemoveMenuItem from '#lib/components/arcane-table/cells/remove-menu-item.svelte';
 	import { UniversalMobileCard, type ColumnSpec } from '#lib/components/arcane-table/index.js';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
 	import TableIdentityCell from '#lib/components/arcane-table/table-identity-cell.svelte';
-	import BackupHistoryDialog from '#lib/components/gitops/backup-history-dialog.svelte';
 	import BackupResolveDialog from '#lib/components/gitops/backup-resolve-dialog.svelte';
 	import BackupStateBadge from '#lib/components/gitops/backup-state-badge.svelte';
 	import SettingsSection from '#lib/components/settings/settings-section.svelte';
@@ -61,7 +61,6 @@
 		removing: false,
 		syncing: false
 	});
-	let backupHistoryOpen = $state(false);
 	let backupResolveOpen = $state(false);
 	let backupDialogSync = $state<SyncRow | null>(null);
 
@@ -70,9 +69,15 @@
 	async function invalidateSyncs() {
 		await queryClient.invalidateQueries({ queryKey: queryKeys.gitOpsSyncs.listPrefix(environmentStore.shownKey) });
 	}
-	function openBackupHistory(sync: SyncRow) {
-		backupDialogSync = sync;
-		backupHistoryOpen = true;
+	const historyFilter = $derived(page.url.searchParams.get('historyBackup'));
+
+	function openBackupHistory(sync?: SyncRow) {
+		const url = new URL(page.url.href);
+		if (sync) url.searchParams.set('historyBackup', sync.environmentId + ':' + sync.id);
+		else url.searchParams.delete('historyBackup');
+		url.hash = 'backup-history';
+		historyOptions = { pagination: { page: 1, limit: 20 } };
+		void goto(url);
 	}
 
 	function openBackupResolve(sync: SyncRow) {
@@ -122,19 +127,26 @@
 		return triggers.join(' · ') || m.manual();
 	}
 
-	function browseBackup(sync: SyncRow, revision?: string) {
+	function browseBackup(sync: SyncRow, revision?: string, changes = false) {
 		const url = new URL(page.url.href);
 		url.searchParams.set('browse', sync.id);
 		url.searchParams.set('backupEnvironment', sync.environmentId);
 		if (revision) url.searchParams.set('revision', revision);
+		if (changes) url.searchParams.set('backupDiff', '1');
+		url.hash = '';
 		void goto(url);
 	}
 
-	const historySubjects = $derived((syncs?.data ?? []).filter((row) => row.lastBackupAt && canPush(row)));
+	const historySubjects = $derived(
+		(syncs?.data ?? []).filter(
+			(row) => canPush(row) && (historyFilter ? historyFilter === row.environmentId + ':' + row.id : !!row.lastBackupAt)
+		)
+	);
+	const historyLimit = $derived(historyFilter ? 20 : 10);
 	const histories = createQueries(() => ({
 		queries: historySubjects.map((sync) => ({
-			queryKey: queryKeys.gitOpsSyncs.backupHistory(sync.environmentId, sync.id, 10),
-			queryFn: () => gitOpsSyncService.getBackupHistory(sync.environmentId, sync.id, 10)
+			queryKey: queryKeys.gitOpsSyncs.backupHistory(sync.environmentId, sync.id, historyLimit),
+			queryFn: () => gitOpsSyncService.getBackupHistory(sync.environmentId, sync.id, historyLimit)
 		}))
 	}));
 	type HistoryRow = { id: string; resource: string; date: string; summary: string; revision: string; sync: SyncRow };
@@ -228,7 +240,6 @@
 </BackupPolicyTable>
 
 {#if backupDialogSync}
-	<BackupHistoryDialog bind:open={backupHistoryOpen} environmentId={backupDialogSync.environmentId} sync={backupDialogSync} />
 	<BackupResolveDialog bind:open={backupResolveOpen} environmentId={backupDialogSync.environmentId} sync={backupDialogSync} />
 {/if}
 
@@ -240,6 +251,9 @@
 	<RowActionsMenu name={item.resource}>
 		<DropdownMenu.Item onclick={() => browseBackup(item.sync, item.revision)}>
 			<BackupIcon class="size-4" />{m.browse_backup_files()}
+		</DropdownMenu.Item>
+		<DropdownMenu.Item onclick={() => browseBackup(item.sync, item.revision, true)}>
+			<ClockIcon class="size-4" />{m.view_changes()}
 		</DropdownMenu.Item>
 	</RowActionsMenu>
 {/snippet}
@@ -255,6 +269,9 @@
 {/snippet}
 
 <SettingsSection id="backup-history" title={m.backup_history_section()} variant="plain">
+	{#if historyFilter}
+		<ArcaneButton action="base" customLabel={m.common_clear_filters()} onclick={() => openBackupHistory()} />
+	{/if}
 	<ArcaneTable
 		contract="resource-backup-history"
 		items={historyItems}

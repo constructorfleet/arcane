@@ -608,6 +608,34 @@
 	);
 </script>
 
+{#snippet editFile(relativePath: string)}
+	{#if stackWorkspace.binaryFiles[relativePath]}
+		<p class="p-4 text-sm text-muted-foreground">{m.workspace_binary_readonly()}</p>
+	{:else if isProtectedStackFile(relativePath)}
+		<StackSecretEditor
+			replacement={relativePath === data.replacementSecretFile || data.missingSecretPaths.includes(relativePath)}
+			needsSopsKey={data.sourceFiles.find((file) => file.relativePath === relativePath)?.needsSopsKey}
+			loadValue={() => loadStackSecret(relativePath)}
+			filePath={relativePath}
+			label={relativePath.startsWith('secrets/') ? m.stack_secret_value() : m.swarm_configs_content_label()}
+			onChange={(value) => (stackWorkspace.contents[relativePath] = value)}
+		/>
+	{:else}
+		<CodePanel
+			variant="plain"
+			open={true}
+			title={relativePath}
+			language={detectWorkspaceFileLanguage(relativePath, stackWorkspace.contents[relativePath] ?? '')}
+			validationMode="none"
+			bind:value={stackWorkspace.contents[relativePath]}
+			fileId={`swarm:stacks:${isEditMode ? initialName : 'new'}:file:${relativePath}`}
+			editorContext={stackEditorContext}
+			bind:outlineOpen={treeOutlineOpen}
+			bind:commandPaletteOpen={treeCommandPaletteOpen}
+		/>
+	{/if}
+{/snippet}
+
 <div class="flex h-full min-h-0 flex-col">
 	<ComposeSourceHeader {backHref} status={sourceStatus}>
 		{#snippet identity()}
@@ -770,10 +798,16 @@
 									: data.composeFile === 'override'
 										? data.overrideTemplate
 										: data.defaultTemplate}
+								validationMode={path ? 'none' : 'compose'}
+								editorContext={stackEditorContext}
 								readOnly
 								fileId="managed-storage:bundle"
 							/>
 						{/if}
+					{:else if data.workspaceFile && (data.editorTitleKind === 'configs' || data.editorTitleKind === 'secrets' || data.replacementSecretFile)}
+						<div class="flex min-h-0 flex-1 flex-col">
+							{@render editFile(data.workspaceFile)}
+						</div>
 					{:else if reviewingAdoption}
 						<div class="flex min-h-0 flex-1 flex-col">
 							<CodePanel
@@ -782,6 +816,8 @@
 								title={data.composePath}
 								language="yaml"
 								value={inputs.composeContent.value}
+								validationMode="compose"
+								editorContext={stackEditorContext}
 								readOnly
 								fileId="swarm:adopt:review"
 							/>
@@ -901,33 +937,7 @@
 													bind:commandPaletteOpen={treeCommandPaletteOpen}
 												/>
 											{:else if activeStackTab.startsWith('file:')}
-												{@const relativePath = activeStackTab.slice(5)}
-												{#if stackWorkspace.binaryFiles[relativePath]}
-													<p class="p-4 text-sm text-muted-foreground">{m.workspace_binary_readonly()}</p>
-												{:else if isProtectedStackFile(relativePath)}
-													<StackSecretEditor
-														replacement={relativePath === data.replacementSecretFile ||
-															data.missingSecretPaths.includes(relativePath)}
-														needsSopsKey={data.sourceFiles.find((file) => file.relativePath === relativePath)?.needsSopsKey}
-														loadValue={() => loadStackSecret(relativePath)}
-														filePath={relativePath.startsWith('files/') ? relativePath : undefined}
-														label={relativePath.startsWith('secrets/') ? m.stack_secret_value() : m.swarm_configs_content_label()}
-														onChange={(value) => (stackWorkspace.contents[relativePath] = value)}
-													/>
-												{:else}
-													<CodePanel
-														variant="plain"
-														open={true}
-														title={relativePath}
-														language={detectWorkspaceFileLanguage(relativePath, stackWorkspace.contents[relativePath] ?? '')}
-														validationMode="none"
-														bind:value={stackWorkspace.contents[relativePath]}
-														fileId={`swarm:stacks:${isEditMode ? initialName : 'new'}:file:${relativePath}`}
-														editorContext={stackEditorContext}
-														bind:outlineOpen={treeOutlineOpen}
-														bind:commandPaletteOpen={treeCommandPaletteOpen}
-													/>
-												{/if}
+												{@render editFile(activeStackTab.slice(5))}
 											{/if}
 										{/key}
 									</EditorTabStrip>

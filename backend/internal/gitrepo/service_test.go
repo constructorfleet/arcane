@@ -4,9 +4,17 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/go-git/go-billy/v5/osfs"
+	gogit "github.com/go-git/go-git/v5"
+	"github.com/go-git/go-git/v5/plumbing/object"
+	"github.com/go-git/go-git/v5/plumbing/transport/client"
+	"github.com/go-git/go-git/v5/plumbing/transport/server"
 	"github.com/libtnb/sqlite"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -280,4 +288,63 @@ func TestGitRepositoryService_UpdateRepository_SetsAndClearsProvider(t *testing.
 	require.NoError(t, err)
 
 	assert.Empty(t, updated.Provider)
+}
+
+func TestGitRepositoryService_PreviewsOnlyTextAtTheExpectedRevision(t *testing.T) {
+	svc := setupGitRepositoryServiceTest(t)
+	originalTransport := client.Protocols["http"]
+	client.InstallProtocol("http", server.NewClient(server.NewFilesystemLoader(osfs.New("/"))))
+	t.Cleanup(func() { client.InstallProtocol("http", originalTransport) })
+	root := t.TempDir()
+	checkout, err := gogit.PlainInit(root, false)
+	require.NoError(t, err)
+	worktree, err := checkout.Worktree()
+	require.NoError(t, err)
+	for name, content := range map[string]string{
+		"public.txt": "repository fixture",
+		".env":       "PASSWORD=fixture",
+		"binary.bin": "binary\x00fixture",
+		"large.txt":  strings.Repeat("x", 1024*1024+1),
+	} {
+		require.NoError(t, os.WriteFile(filepath.Join(root, name), []byte(content), 0o600))
+		_, err = worktree.Add(name)
+		require.NoError(t, err)
+	}
+	require.NoError(t, os.Symlink("public.txt", filepath.Join(root, "link.txt")))
+	_, err = worktree.Add("link.txt")
+	require.NoError(t, err)
+	revision, err := worktree.Commit("Initial fixture", &gogit.CommitOptions{
+		Author: &object.Signature{Name: "Fixture", Email: "fixture@example.test", When: time.Now()},
+	})
+	require.NoError(t, err)
+	head, err := checkout.Head()
+	require.NoError(t, err)
+	branch := head.Name().Short()
+
+	repository := &GitRepository{Name: "Preview fixture", URL: "http://localhost" + filepath.Join(root, ".git"), AuthType: "none", Enabled: true}
+	require.NoError(t, svc.db.WithContext(t.Context()).Create(repository).Error)
+
+	listing, err := svc.BrowseFiles(t.Context(), repository.ID, RepositoryBrowseOptions{Branch: branch})
+	require.NoError(t, err)
+	require.Equal(t, revision.String(), listing.Revision)
+	content, err := svc.ReadPreview(t.Context(), repository.ID, branch, listing.Revision, "public.txt")
+	require.NoError(t, err)
+	assert.Equal(t, "repository fixture", content)
+
+	for _, filename := range []string{".env", "binary.bin", "large.txt", "link.txt", "../public.txt"} {
+		_, err = svc.ReadPreview(t.Context(), repository.ID, branch, listing.Revision, filename)
+		require.Error(t, err, filename)
+	}
+	require.NoError(t, os.WriteFile(filepath.Join(root, "public.txt"), []byte("updated fixture"), 0o600))
+	_, err = worktree.Add("public.txt")
+	require.NoError(t, err)
+	_, err = worktree.Commit("Advance the branch", &gogit.CommitOptions{
+		Author: &object.Signature{Name: "Fixture", Email: "fixture@example.test", When: time.Now()},
+	})
+	require.NoError(t, err)
+	content, err = svc.ReadPreview(t.Context(), repository.ID, branch, listing.Revision, "public.txt")
+	require.NoError(t, err)
+	assert.Equal(t, "repository fixture", content)
+	_, err = svc.ReadPreview(t.Context(), repository.ID, branch, strings.Repeat("a", 40), "public.txt")
+	require.Error(t, err)
 }

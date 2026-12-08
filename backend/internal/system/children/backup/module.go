@@ -179,6 +179,15 @@ func RegisterRoutes(api huma.API, h *Handler) {
 		authz.PermSystemBackupsRead,
 		h.BrowseFiles,
 	)
+
+	middleware.RegisterWithPermission(api, huma.Operation{
+		OperationID: "preview-system-backup-file",
+		Method:      http.MethodPost,
+		Path:        "/agents/{id}/backups/{backupId}/files/preview",
+		Summary:     "Preview a file from a system backup",
+		Tags:        []string{"System Backups"},
+		Security:    handlerutil.DefaultOperationSecurity(),
+	}, authz.PermSystemBackupsRead, h.PreviewFile)
 	middleware.RegisterWithPermission(
 		api,
 		huma.Operation{

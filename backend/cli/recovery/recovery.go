@@ -309,7 +309,7 @@ func runStages(ctx context.Context, dockerClient *client.Client, request types.R
 		mounts := append([]mount.Mount{}, stage.Repository.Mounts...)
 		mounts = append(mounts, stage.Target.Mounts...)
 		command := []string{"restore", "--delete", stage.SnapshotID + ":" + stage.SourcePath, stage.Target.Path}
-		if _, err := rusticruntime.Run(ctx, dockerClient, request.RecoveryKey, command, stage.Repository.Environment, mounts, container.NetworkMode(request.NetworkMode)); err != nil {
+		if _, err := rusticruntime.Run(ctx, dockerClient, request.RecoveryKey, command, stage.Repository.Environment, mounts, container.NetworkMode(request.NetworkMode), 0); err != nil {
 			slog.ErrorContext(ctx, "Rustic system restore stage failed", "source", stage.SourcePath, "error", err)
 			return fmt.Errorf("restore %s: %w", stage.SourcePath, err)
 		}

@@ -12,7 +12,7 @@ import {
 	contractTemplates
 } from './fixtures/node-projects.js';
 
-test.use({ baseURL: 'http://127.0.0.1:4176' });
+test.use({ baseURL: process.env.HIVEMIND_ACCEPTANCE_URL || 'http://127.0.0.1:4176' });
 
 function responses(): Record<string, unknown> {
 	return {
@@ -392,6 +392,7 @@ test('Project configs and secrets expose metadata and open the backing file in C
 	await page.getByRole('menuitem', { name: 'Open backing file', exact: true }).click();
 	await expect(page).toHaveURL(/tab=compose.*workspaceFile=secrets%2Ftoken.txt/);
 	await expect(page.getByRole('button', { name: 'Reveal value', exact: true })).toBeVisible();
+	await expect(page.getByRole('region', { name: 'Files', exact: true })).toHaveCount(0);
 	await page.reload();
 	await expect(page.getByRole('button', { name: 'Reveal value', exact: true })).toBeVisible();
 });

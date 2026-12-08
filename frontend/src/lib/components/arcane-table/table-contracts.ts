@@ -26,11 +26,6 @@ export const tableContracts = {
 	},
 
 	'release-notes-metadata': { owner: 'lib/components/release-notes-table.svelte', kind: 'metadata', identity: null },
-	files: {
-		owner: 'lib/components/file-browser/file-list.svelte',
-		kind: 'resource',
-		identity: { column: 'name', resource: 'file', icon: ['FolderOpenIcon', 'FileTextIcon'], navigation: 'action' }
-	},
 	'related-resources': {
 		owner: 'lib/components/resource-detail/related-resource-table.svelte',
 		kind: 'resource',

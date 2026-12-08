@@ -6,6 +6,7 @@
 	import { markdown } from '@codemirror/lang-markdown';
 	import { yaml } from '@codemirror/lang-yaml';
 	import { StreamLanguage, foldAll, unfoldAll, foldKeymap, indentUnit } from '@codemirror/language';
+	import { diff } from '@codemirror/legacy-modes/mode/diff';
 	import { dockerFile } from '@codemirror/legacy-modes/mode/dockerfile';
 	import { properties } from '@codemirror/legacy-modes/mode/properties';
 	import { shell } from '@codemirror/legacy-modes/mode/shell';
@@ -53,6 +54,7 @@
 			javascript: { validation: 'none', extensions: () => [javascript({ jsx: true })] },
 			typescript: { validation: 'none', extensions: () => [javascript({ typescript: true, jsx: true })] },
 			markdown: { validation: 'none', extensions: () => [markdown()] },
+			diff: { validation: 'none', extensions: () => [StreamLanguage.define(diff)] },
 			systemd: { validation: 'none', extensions: () => [StreamLanguage.define(properties)] },
 			plaintext: { validation: 'none', extensions: () => [] }
 		} satisfies Record<CodeLanguage, { validation: CodeValidationMode; extensions: () => Extension[] }>)
@@ -93,7 +95,8 @@
 		diffOpen = $bindable(false),
 		commandPaletteOpen = $bindable(false),
 		statusBar = true,
-		'aria-describedby': ariaDescribedby
+		'aria-describedby': ariaDescribedby,
+		'aria-label': ariaLabel
 	}: {
 		value?: string;
 		language?: CodeLanguage;
@@ -114,6 +117,7 @@
 		commandPaletteOpen?: boolean;
 		statusBar?: boolean;
 		'aria-describedby'?: string;
+		'aria-label'?: string;
 	} = $props();
 	void hasErrors;
 
@@ -715,6 +719,7 @@
 		javascript: createEnterIndentKeymap('javascript'),
 		typescript: createEnterIndentKeymap('typescript'),
 		markdown: createEnterIndentKeymap('markdown'),
+		diff: [],
 		systemd: createEnterIndentKeymap('systemd'),
 		plaintext: createEnterIndentKeymap('plaintext')
 	};
@@ -794,7 +799,10 @@
 		theme,
 		indentUnit.of(' '.repeat(tabWidth)),
 		EditorState.tabSize.of(tabWidth),
-		...(ariaDescribedby ? [EditorView.contentAttributes.of({ 'aria-describedby': ariaDescribedby })] : [])
+		EditorView.contentAttributes.of({
+			...(ariaDescribedby ? { 'aria-describedby': ariaDescribedby } : {}),
+			...(ariaLabel ? { 'aria-label': ariaLabel } : {})
+		})
 	]);
 
 	const styles = $derived({

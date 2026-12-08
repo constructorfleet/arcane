@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { onMount, onDestroy } from 'svelte';
 	import { toast } from 'svelte-sonner';
@@ -19,7 +21,6 @@
 		type MobileFieldVisibility
 	} from '#lib/components/arcane-table/index.js';
 	import TableIdentityCell from '#lib/components/arcane-table/table-identity-cell.svelte';
-	import BackupFilePicker from '#lib/components/backup-file-picker.svelte';
 	import BackupPolicyCard from '#lib/components/backup-policy-card.svelte';
 	import BackupPolicyDialog from '#lib/components/backup-policy-dialog.svelte';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
@@ -54,7 +55,6 @@
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
 	import type { S3Destination } from '#lib/types/backup.js';
 	import { GLOBAL_SCOPE } from '#lib/types/role.js';
-	import type { BackupFileProvider } from '#lib/types/ui/backup.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import type { VolumeBackupListResponse } from '#lib/types/ui/volume.js';
 	import type { VolumeBackupEntry, CreateVolumeBackupRequest, VolumeBackupPolicy } from '#lib/types/volume.js';
@@ -70,6 +70,8 @@
 	import { bulkConfirmAndRun } from '#lib/utils/bulk-actions.js';
 	import { bytes, formatDateTimeShort } from '#lib/utils/formatting.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
+
+	import BackupBrowser from '../../system/backups/components/backup-browser.svelte';
 
 	let {
 		volumeName,
@@ -111,13 +113,6 @@
 	let deletingSelected = $state(false);
 	let selectedIds = $state<string[]>([]);
 	let uploadingBackupId = $state<string | null>(null);
-	let restoringFiles = $state(false);
-	let showRestoreFiles = $state(false);
-	let restoreTarget = $state<VolumeBackupEntry | null>(null);
-	let backupFileProvider = $state<BackupFileProvider | null>(null);
-	let backupFilesSearch = $state('');
-	let selectedPaths = $state<string[]>([]);
-	let selectAllBackupFiles = $state(false);
 	let active = true;
 	onDestroy(() => {
 		active = false;
@@ -327,15 +322,12 @@
 		}
 	}
 
-	function openRestoreFilesDialog(backup: VolumeBackupEntry) {
-		restoreTarget = backup;
-		selectedPaths = [];
-		selectAllBackupFiles = false;
-		backupFilesSearch = '';
-		backupFileProvider = {
-			browse: (request) => volumeBackupService.browseBackupFiles(backup.id, request, environmentId)
-		};
-		showRestoreFiles = true;
+	const restoreBackupId = $derived(page.url.searchParams.get('volumeBackup'));
+
+	function openRestoreFiles(backup: VolumeBackupEntry) {
+		const url = new URL(page.url.href);
+		url.searchParams.set('volumeBackup', backup.id);
+		void goto(url);
 	}
 
 	async function handleRestore(backup: VolumeBackupEntry) {
@@ -372,39 +364,6 @@
 					)
 			}
 		});
-	}
-
-	async function handleRestoreFiles() {
-		if (!restoreTarget) return;
-		if (!selectAllBackupFiles && !selectedPaths.length) return;
-
-		const name = volumeName;
-		const backupId = restoreTarget.id;
-		const environmentId = currentEnvId;
-		const selection = { paths: [...selectedPaths], selectAll: selectAllBackupFiles };
-		restoringFiles = true;
-		try {
-			const operationResult = await tryCatch(
-				(async () => {
-					const result = await volumeBackupService.restoreBackupFiles(
-						name,
-						backupId,
-						{ ...selection, search: selection.selectAll ? backupFilesSearch.trim() : undefined },
-						environmentId
-					);
-					await onWorkspaceRestored?.();
-					toast.success(m.volumes_backup_restore_selection_success(), activityToastOptions(extractActivityId(result)));
-					showRestoreFiles = false;
-				})()
-			);
-			if (operationResult.error !== null) {
-				const error = operationResult.error;
-
-				toast.error(error instanceof Error ? error.message : m.common_failed());
-			}
-		} finally {
-			restoringFiles = false;
-		}
 	}
 
 	function formatBytes(value: number): string {
@@ -515,7 +474,7 @@
 				<RestartIcon class="size-4" />
 				{m.volumes_backups_restore()}
 			</DropdownMenu.Item>
-			<DropdownMenu.Item onclick={() => openRestoreFilesDialog(item)}>
+			<DropdownMenu.Item onclick={() => openRestoreFiles(item)}>
 				<FileTextIcon class="size-4" />
 				{m.volume_restore_files()}
 			</DropdownMenu.Item>
@@ -654,141 +613,95 @@
 	/>
 {/snippet}
 
-<div class="space-y-4">
-	{#each backupActivity.activeIds as activityId (activityId)}
-		<Alert.Root
-			><Alert.Description>
-				{m.backups_running()}
-				{#if canReadActivities}
-					<ArcaneButton
-						action="inspect"
-						customLabel={m.activity_view_activity()}
-						onclick={() => activityStore.openCenter(activityId, undefined, currentEnvId)}
-					/>
-				{/if}
-			</Alert.Description></Alert.Root
-		>
-	{/each}
-	<div class="flex items-center justify-between">
-		<h2 class="text-lg font-semibold">{m.volumes_backups_title()}</h2>
-	</div>
-	<div class="grid grid-cols-1 gap-1.5 text-xs text-muted-foreground sm:grid-cols-2 xl:grid-cols-3">
-		{#each backupPolicies as policy (policy.id)}
-			<BackupPolicyCard
-				{policy}
-				showStopContainers
-				onEdit={canBackupVolume
-					? () => {
-							editingBackupPolicyId = policy.id;
-							policySession += 1;
-							showBackupPolicy = true;
-						}
-					: undefined}
-			/>
+{#if restoreBackupId}
+	{#key restoreBackupId}
+		<BackupBrowser
+			id={restoreBackupId}
+			environmentId={currentEnvId}
+			source="volume"
+			recoveryKeyStored={false}
+			restore
+			{volumeName}
+			{hasWorkspaceChanges}
+			onRestored={onWorkspaceRestored}
+		/>
+	{/key}
+{:else}
+	<div class="space-y-4">
+		{#each backupActivity.activeIds as activityId (activityId)}
+			<Alert.Root
+				><Alert.Description>
+					{m.backups_running()}
+					{#if canReadActivities}
+						<ArcaneButton
+							action="inspect"
+							customLabel={m.activity_view_activity()}
+							onclick={() => activityStore.openCenter(activityId, undefined, currentEnvId)}
+						/>
+					{/if}
+				</Alert.Description></Alert.Root
+			>
 		{/each}
-	</div>
+		<div class="flex items-center justify-between">
+			<h2 class="text-lg font-semibold">{m.volumes_backups_title()}</h2>
+		</div>
+		<div class="grid grid-cols-1 gap-1.5 text-xs text-muted-foreground sm:grid-cols-2 xl:grid-cols-3">
+			{#each backupPolicies as policy (policy.id)}
+				<BackupPolicyCard
+					{policy}
+					showStopContainers
+					onEdit={canBackupVolume
+						? () => {
+								editingBackupPolicyId = policy.id;
+								policySession += 1;
+								showBackupPolicy = true;
+							}
+						: undefined}
+				/>
+			{/each}
+		</div>
 
-	<Alert.Root size="sm">
-		<InfoIcon class="size-4" />
-		<Alert.Description>
-			{m.volume_backup_encryption_note()}
-		</Alert.Description>
-	</Alert.Root>
-
-	{#if backupWarnings.length > 0}
-		<Alert.Root variant="warning" size="sm">
-			<AlertIcon class="size-4" />
-			<Alert.Description>
-				{backupWarnings[0]}
-			</Alert.Description>
-		</Alert.Root>
-	{/if}
-
-	{#if s3DestinationsError}
-		<Alert.Root variant="destructive" size="sm">
-			<AlertIcon class="size-4" />
-			<Alert.Description>
-				{m.s3_destinations_load_failed()}: {s3DestinationsError}
-			</Alert.Description>
-		</Alert.Root>
-	{/if}
-
-	<ArcaneTable
-		contract="volume-backups"
-		persistKey="arcane-volume-backup-table"
-		items={backupsPaginated}
-		bind:selectedIds
-		bind:requestOptions
-		bind:mobileFieldVisibility
-		{columns}
-		{mobileFields}
-		{bulkActions}
-		rowActions={RowActions}
-		mobileCard={BackupMobileCardSnippet}
-		customToolbarActions={ToolbarActions}
-	/>
-</div>
-
-<ResponsiveDialog
-	bind:open={showRestoreFiles}
-	title={m.volume_restore_files()}
-	description={m.volumes_backup_restore_desc()}
-	contentClass="sm:max-w-160"
->
-	<div class="space-y-3 py-2">
 		<Alert.Root size="sm">
 			<InfoIcon class="size-4" />
 			<Alert.Description>
-				{m.volume_backup_restore_files_lifecycle_info()}
+				{m.volume_backup_encryption_note()}
 			</Alert.Description>
 		</Alert.Root>
 
-		{#if backupFileProvider}
-			{#key backupFileProvider}
-				<BackupFilePicker
-					provider={backupFileProvider}
-					bind:selectedPaths
-					bind:selectAll={selectAllBackupFiles}
-					bind:search={backupFilesSearch}
-				/>
-			{/key}
-		{/if}
-
-		<Alert.Root variant="warning" size="sm">
-			<AlertIcon class="size-4" />
-			<Alert.Description>
-				{m.volumes_backup_overwrite_warning()}
-			</Alert.Description>
-		</Alert.Root>
-
-		{#if hasWorkspaceChanges}
+		{#if backupWarnings.length > 0}
 			<Alert.Root variant="warning" size="sm">
 				<AlertIcon class="size-4" />
 				<Alert.Description>
-					{m.volumes_backup_restore_discard_changes()}
+					{backupWarnings[0]}
 				</Alert.Description>
 			</Alert.Root>
 		{/if}
-	</div>
 
-	{#snippet footer()}
-		<ArcaneButton
-			action="cancel"
-			onclick={() => {
-				showRestoreFiles = false;
-			}}
-		/>
-		{#if canBackupVolume}
-			<ArcaneButton
-				action="create"
-				customLabel={m.volume_restore_files()}
-				onclick={handleRestoreFiles}
-				loading={restoringFiles}
-				disabled={restoringFiles || (!selectAllBackupFiles && selectedPaths.length === 0)}
-			/>
+		{#if s3DestinationsError}
+			<Alert.Root variant="destructive" size="sm">
+				<AlertIcon class="size-4" />
+				<Alert.Description>
+					{m.s3_destinations_load_failed()}: {s3DestinationsError}
+				</Alert.Description>
+			</Alert.Root>
 		{/if}
-	{/snippet}
-</ResponsiveDialog>
+
+		<ArcaneTable
+			contract="volume-backups"
+			persistKey="arcane-volume-backup-table"
+			items={backupsPaginated}
+			bind:selectedIds
+			bind:requestOptions
+			bind:mobileFieldVisibility
+			{columns}
+			{mobileFields}
+			{bulkActions}
+			rowActions={RowActions}
+			mobileCard={BackupMobileCardSnippet}
+			customToolbarActions={ToolbarActions}
+		/>
+	</div>
+{/if}
 
 <ResponsiveDialog
 	bind:open={showS3DestinationDialog}

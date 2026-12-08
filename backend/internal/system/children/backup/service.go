@@ -752,6 +752,29 @@ func (s *Service) ListBackups(ctx context.Context, params pagination.QueryParams
 	return decorated, response, nil
 }
 
+func (s *Service) PreviewFile(ctx context.Context, id, recoveryKey, requestedPath string) (string, error) {
+	file, err := backupbrowser.NormalizePath(requestedPath, false)
+	if err != nil {
+		return "", common.Classify(common.ErrBadRequest, err)
+	}
+	run, err := s.store.Run(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	if run.Status != types.SystemBackupStatusSucceeded {
+		return "", common.Classify(common.ErrBadRequest, errors.New("only successful system backups can be opened"))
+	}
+	key, err := s.recoveryKey(ctx, recoveryKey)
+	if err != nil {
+		return "", err
+	}
+	dockerClient, err := s.dockerService.GetClient(ctx)
+	if err != nil {
+		return "", err
+	}
+	return s.snapshots.PreviewFile(ctx, dockerClient, key, *run, file)
+}
+
 func (s *Service) BrowseBackupFiles(ctx context.Context, id, recoveryKey, requestedPath string, params pagination.QueryParams) ([]types.BackupFileEntry, pagination.Response, error) {
 	listPath, recursive, err := backupbrowser.ListScope(requestedPath, params)
 	if err != nil {

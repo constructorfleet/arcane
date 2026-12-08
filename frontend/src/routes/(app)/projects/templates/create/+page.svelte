@@ -94,6 +94,7 @@
 </script>
 
 <TemplateEditorWorkspace
+	{kind}
 	bind:inputs
 	bind:validation
 	fileIdPrefix="templates:create"

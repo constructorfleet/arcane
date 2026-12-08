@@ -102,6 +102,12 @@ class SystemBackupService extends BaseAPIService {
 		return response.data;
 	}
 
+	async readBackupFile(environmentId: string, id: string, path: string, recoveryKey: string): Promise<{ content: string }> {
+		return this.handleResponse(
+			this.api.post(`/agents/${environmentId}/backups/${id}/files/preview`, { recoveryKey }, { params: { path } })
+		);
+	}
+
 	async restoreFiles(
 		environmentId: string,
 		id: string,

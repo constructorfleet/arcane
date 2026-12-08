@@ -937,3 +937,165 @@ Deferred for a separate inventory and workflow review.
       deployment was rerun with a separate QA Docker host sharing that workspace.
       Removed the temporary workloads and bundles. Stack deletion needed a retry
       after the first request timed out waiting for tasks to stop.
+
+## Shared file browser and code window audit
+
+Source audit against Gitea main at `1ead0165e`. The checklist tracks the
+shared workflows covered by this change. Additional coverage and provider
+work are listed below.
+
+- [x] **QA-FILE-01** Use the Managed Storage file browser for browsing,
+      workspace navigation, backup restore selection, and build folder
+      selection. Keep workspace-specific file operations available.
+- [x] **QA-FILE-02** Add read-only repository browsing from the repository
+      list and details. Preserve the one-time import workflow and its role
+      checks.
+- [x] **QA-FILE-03** Use the shared code window for Compose, raw Inspect,
+      and supported file previews, with the browser pane present only when there is
+      a collection of files to navigate.
+- [x] **QA-FILE-04** Offer smart YAML and schema forms for Compose files
+      and typed templates. Use the schema for the chosen target and carry
+      the same draft across both views.
+- [x] **QA-FILE-05** Bring password, secret, and config file contents into
+      the same window. Preserve masking, SOPS, replacement, and permissions.
+
+### File browsing and selection
+
+| Surface and entry point                                                                                                           | Current implementation                                                                                                                                                                                                                                                     | Change required                                                                                                                                                                                                                                                                                                                                                                                         |
+| --------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Managed Storage, store or bundle rows and folders                                                                                 | `FileBrowser` and `FileList`; opens allowed files using the saved source.                                                                                                                                                                                                  | Keep as the baseline. Preserve bundle identity, location, navigation, and exclusions for secrets, protected files, and symlinks.                                                                                                                                                                                                                                                                        |
+| System, Volume, and Resource backup history → Browse files                                                                        | All three already use `backup-browser.svelte` and `FileBrowser`.                                                                                                                                                                                                           | Keep the shared page and component. Preserve recovery key handling, volume/host scope, and the selected resource backup revision. Directory browsing currently has no file-content opener.                                                                                                                                                                                                              |
+| System Backups and volume details → Restore selected files                                                                        | Both use `BackupFilePicker` in dialogs.                                                                                                                                                                                                                                    | Move selection onto the backup browser page in an explicit restore mode. Preserve paged search, nested and partial selections, select-all behavior across pages, and the existing confirmation and restore destination. Keep Resources → Restore as copy tied to its revision.                                                                                                                          |
+| Image Builds → choose context directory                                                                                           | `BuildFolderPicker` is a separate dialog using `FileTreeRow`.                                                                                                                                                                                                              | Use directory-only selection in the shared browser. Keep the selected workspace, build root, and the ability to choose the root itself. Return the path to the build draft.                                                                                                                                                                                                                             |
+| Stack New/Edit/Onboard, standalone Service source, Project New/Edit, live Volume Files, Build workspace, Podman Quadlet workspace | `WorkspaceFileTreePanel` renders a separate tree next to an editor. Service source delegates to the Stack editor. Project Configs and Secrets tabs link into the Project workspace.                                                                                        | Move these onto the shared browser with workspace actions supported where permitted. Preserve pinned Compose and environment files, lazy folders, dirty buffers, create/upload/rename/move/delete/download, and restore where supported. Preserve the volume host and project deploy target separately from source paths.                                                                               |
+| Git Repositories list and details, and Import from Repository from Stacks, Services, and Projects                                 | Repository entries link to details or the Compose candidate browser. Import uses a Compose-only scan and a candidate table. The repository files API already lists directory entries by branch, but there is no general browse page or file-content read API in this flow. | Add a read-only FileBrowser route from list and details with repository, branch/revision, and path in navigation. Add bounded, permission-checked content reads for previews. Keep import candidate selection, naming, SOPS review, and stack bulk onboarding as import actions. Show onboarding only for eligible import sources. Backup and managed-store roles keep links to their owning workflows. |
+| Resource Backups → schedule destination and revision history                                                                      | Git backup setup uses `GitOpsSyncForm` with `FileBrowserDialog` for repo paths and a workspace tree for directory fields. History opens `BackupHistoryDialog` alongside the revision browse action.                                                                        | Move destination selection to the shared browser. Use the revision-aware backup page for file browsing and a shared read-only code view for diffs. Preserve write capability checks, branch, backup root, and conflict handling. Remove the superseded picker/history file surfaces after verifying callers.                                                                                            |
+| Legacy generic file preview                                                                                                       | `file-preview.svelte` is a drawer using `CodeBlock`, exported by the browser barrel. No direct consumer found.                                                                                                                                                             | Remove the unused drawer export after checking callers. Open files through the shared page and code window.                                                                                                                                                                                                                                                                                             |
+
+### Code window, viewers, and editors
+
+Use `CodePanel` as the shared window. Pages such as Inspect can render that
+window on its own. It supports a read-only editor today. Its Form toggle
+currently requires YAML with Compose validation, and the available validation
+modes are Compose, env, and none. Form support for other structured formats
+requires a schema and validation for that format. Arbitrary text, passwords,
+and opaque secret values use the same editor window with language detection
+where applicable. A form for a structured secret must operate on the revealed
+payload only.
+
+| Surface and entry point                                                                                                                                    | Current implementation                                                                                                                                                                                                        | Change required                                                                                                                                                                                                                                                                                                                                     |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Raw Inspect for Containers, Images, Networks, Volumes, Swarm Services, Nodes, Configs, and Secrets                                                         | `RawInspect` renders JSON via `CodeBlock`, with masking, explicit reveal, and copy.                                                                                                                                           | Keep `RawInspect` responsible for the JSON and masking. Render it in `CodePanel` read-only, without a browser pane, save, or editing controls. Copy should reflect the visible masked/revealed state.                                                                                                                                               |
+| Podman Pod → Inspect                                                                                                                                       | Separate `PodInspect` viewer.                                                                                                                                                                                                 | Use the same `RawInspect` and code window. Verify masking where inspect data contains sensitive environment entries.                                                                                                                                                                                                                                |
+| Stack → Compose and Container → Compose                                                                                                                    | Already use `CodePanel` read-only, with Compose validation disabled. Stack may show saved, observed, and override sources.                                                                                                    | Use the matching Compose schema when the source is known, keep saved/observed/override distinctions, and hide the browser pane for single-document views. Keep all views read-only.                                                                                                                                                                 |
+| Stack/Service bundle editing and Project Compose create/edit                                                                                               | The main source already uses `CodePanel` with Compose Form/YAML. Stack/service overrides and Project overrides and recognized include files also enable Compose validation. Other workspace files use file-specific behavior. | Preserve Form/YAML when moving these editors to the shared browser. Verify that recognized Compose entry files consistently receive Compose mode. Keep stack and service schema/context distinct from standalone Compose. Preserve schema-backed Add Field, editor preference, save/discard, service scoping, and deploy as a separate action.      |
+| Templates → create/edit/default and published preview                                                                                                      | Authoring uses `TemplateEditorWorkspace` or `ComposeTemplateEditor`; remote preview renders `CodeBlock`.                                                                                                                      | Give Compose templates the same Form/YAML contract using the template type, and move document previews onto read-only `CodePanel`. Keep environment content separate from Compose.                                                                                                                                                                  |
+| Stack/Service bundle Secrets and Configs; Project Secrets and Configs; Swarm Config/Secret list and details                                                | Bundle and Project paths use `StackSecretEditor` and `CodePanel`. Swarm details have a separate content layout, and standalone creation uses `SwarmKvFormDialog` (config code panel, secret textarea).                        | Use the shared code window for file contents and a single protected-content treatment. Route row and detail edits to the same editor. Preserve SOPS masking, reveal and replacement, observed config readability, and the unavailable state for an observed secret Docker cannot read. Keep ordinary sign-in and credential input fields as inputs. |
+| Volume Files, build workspace, Quadlets, Podman Kube YAML, and Trivy config editors                                                                        | Mostly `CodePanel`; Trivy uses `CodeEditor` directly. Several accept arbitrary file contents or use validation mode none.                                                                                                     | Use the shared window, and supply format-specific schemas where supported. Use language-aware code for arbitrary files and formats with no confirmed schema. Preserve read-only and writable states, exact bytes, and format-specific actions.                                                                                                      |
+| Event detail metadata, structured log JSON and attributes, diagnostic profiles, upgrade job output, Podman overview, health-check and agent command blocks | Mix of `CodeBlock` and inline preformatted text.                                                                                                                                                                              | Bring full document or expanded structured payloads into the shared read-only window. Keep compact inline command snippets and streaming logs as contextual components. Keep the dashboard and cluster drawer workflow review tracked separately. Cluster spec editing in that review should use its Docker API schema and the same window.         |
+
+### Acceptance checks to write before implementation
+
+- Run populated Chromium routes at desktop and mobile widths. Enter through
+  the actual row menu, details action, or link. Check file navigation,
+  back/forward, empty and permission-denied states, and the matching target.
+- Exercise all three backup browsers with realistic archives or trees. Check
+  restore selection across multiple pages, cancel and return, individual
+  paths and directories, exact submitted restore scope, and Resource restore
+  from an older revision. Verify the build folder selection keeps its draft.
+- Browse a repository with nested files, a branch change, a pinned revision,
+  non-text files, and a protected path. Check the repo roles and permissions,
+  then run each existing import path and verify the intended source bundle.
+- Edit matching Stack, Service, and Project fixtures in YAML and Form. Switch
+  both ways, make an override or scoped change, discard and save, and verify
+  the stored result. Include templates and recognized schema-backed configs.
+- Visit raw Inspect and Compose views directly and via tabs. Confirm
+  highlighting, no file browser on single-document views, no mutation
+  controls, and masked copy. Exercise config contents and SOPS reveal, hide,
+  replacement, and save both with and without the appropriate key.
+
+### Implementation and QA evidence
+
+The shared browser now drives System and Volume restore selection, the
+build context picker, repository file browsing and selection, and
+directory navigation in editable workspaces. Workspaces keep their
+virtualized tree and authoring actions. Resource backup revisions use the
+shared browser for text previews and the shared code window for diffs.
+
+Repositories and Resource backups read bounded text from Git objects at
+the selected revision. The repository service tests cover a branch moving
+past the pinned revision, invalid revisions, symlinks, oversized and
+binary files, and protected environment paths. Resource backup tests
+cover old and current contents and reject traversal outside the backup
+directory. The browser preview does not decrypt repository contents.
+
+Swarm and Podman raw Inspect use the read-only code window with masking.
+Compose viewers and typed templates use the target's Compose mode. Swarm
+config and secret creation uses a page with the same code window. The
+secret editor keeps values hidden until the user reveals or enters one.
+
+The baseline checks reproduced missing repository browsing, separate
+restore and build pickers, missing Form mode in template authoring, and
+the previous Inspect and backup revision viewers. The focused verification
+passed 22 Chromium cases across desktop and mobile, including protected
+secret reveal, hide, replacement and saving, backup previews, exact
+restore selections, and creation of Swarm configs and secrets.
+
+The final desktop and mobile Chromium regression run passed 258 cases.
+Two tests were skipped by their existing conditions. This includes
+repository import, Managed Storage, backup browse and restore, Compose
+and template editing, raw Inspect, and config and secret workflows.
+The Git repository, GitOps and Git utility Go test packages passed.
+
+Open follow-up:
+
+- [ ] System and Volume archive providers list paths and can restore
+      selected entries. Add single-file content reads to enable previews
+      for these two providers. Resource backups already preview Git files.
+- [ ] Form mode currently covers Compose documents and templates. Add
+      format-specific schemas for non-Compose editors that should offer
+      forms, including structured Trivy and Podman inputs. Opaque secret
+      values and arbitrary files use the shared code window.
+- [ ] Exercise real archive providers, live Git hosting, and the
+      rarely used Git backup path and workspace mutation entry points in
+      an isolated deployment. Browser conformance uses isolated API
+      fixtures. Git service tests exercise real Git objects and revisions.
+
+### Populated preview follow-up
+
+- [x] **QA-FILE-06** Stack Compose shows YAML in the read-only code viewer without a Form switcher.
+- [x] **QA-FILE-07** Managed Storage, repository browsing, and backup browsing use the editor's file tree and code pane in read-only mode. Selecting a Managed Storage file keeps the user in Managed Storage, including standalone service bundles.
+- [x] **QA-FILE-08** Templates open a workspace at the root with `compose.yaml` and `.env` available for editing.
+- [x] **QA-FILE-09** Config and secret Edit opens the resource content editor without the workspace tree.
+
+The baseline checks reproduced each of the four follow-up findings on
+desktop and mobile. The browser routes now render the workspace tree
+used by editors. Managed Storage keeps the selected location, bundle,
+folder, and file in its URL. Stack Compose and Inspect use the same
+read-only document presentation. Focused config and secret editors
+preserve the resource's content and save permissions.
+
+The follow-up frontend runs on port 3015 against the existing isolated
+port 3014 backend and its fixtures. The two previews share QA data.
+
+On the populated follow-up preview, 26 desktop and mobile smoke checks
+passed. Four additional browser checks verified that Swarm config and
+secret Edit opened a focused editor. Real System and Volume restore
+requests each selected one path from two edited fixtures. Direct
+filesystem and volume checks confirmed the selected files reverted and
+the unselected files kept their edits.
+
+### System and Volume archived file previews
+
+- [x] Preview individual System and Volume backup files in the shared read-only editor used for Resource backups. Verify snapshot bytes, nested file navigation, permissions, and the separate restore picker.
+- [x] Return to the Managed Storage inventory from the header Back button at every browse depth. Verify that file and folder navigation stay within Managed Storage.
+
+The new desktop and mobile acceptance checks reproduced all three failures in the existing QA build.
+
+The updated build passed 64 backup and repository acceptance checks. The populated QA preview verified desktop and mobile reads from System and Volume snapshots and a Resource backup revision, selection in both restore pickers, and return to the Managed Storage inventory from Services and Stacks. Provider checks confirmed preserved file bytes and rejected traversal. Legacy tar member selection and text limits were covered by Go tests.
+
+### Stack Tasks linked text
+
+- [ ] Check link contrast on Stack Tasks in light mode. An additional axe scan
+      flagged the linked service name in desktop and mobile fixtures. Confirm
+      the styles in the affected themes before changing them.

@@ -85,6 +85,12 @@ class VolumeBackupService extends BaseAPIService {
 		return response.data;
 	}
 
+	async readBackupFile(environmentId: string, backupId: string, path: string): Promise<{ content: string }> {
+		return this.handleResponse(
+			this.api.get(`/agents/${environmentId}/volumes/backups/${backupId}/files/preview`, { params: { path } })
+		);
+	}
+
 	async backupHasPath(backupId: string, filePath: string, environmentId: string): Promise<boolean> {
 		const res = await this.api.get(`/agents/${environmentId}/volumes/backups/${backupId}/files/exists`, {
 			params: { path: filePath }

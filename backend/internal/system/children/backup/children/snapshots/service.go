@@ -334,6 +334,36 @@ func projectEntriesFromSnapshot(files []string, layout snapshotLayout, browsePat
 	return backupbrowser.BuildEntries(eligible, browsePath, recursive)
 }
 
+func (s *Service) PreviewFile(ctx context.Context, dockerClient *client.Client, key string, run types.SystemBackupRun, file string) (string, error) {
+	session := systemBackupSnapshotSession{service: s, dockerClient: dockerClient, recoveryKey: key}
+	locations, previewErr := s.backupSnapshotLocations(ctx, dockerClient, run)
+	for _, location := range locations {
+		snapshot, err := session.inspectProjectManifest(ctx, location)
+		if err != nil {
+			previewErr = errors.Join(previewErr, err)
+			continue
+		}
+		if snapshot.layout.protected(file) {
+			return "", common.Classify(common.ErrNotFound, errors.New("backup file is unavailable"))
+		}
+		source := path.Join(snapshot.layout.projectsPath, file)
+		content, err := s.engine.ReadSnapshotTextFile(ctx, dockerClient, location.repository, key, location.snapshotID, source)
+		if err != nil {
+			previewErr = errors.Join(previewErr, err)
+			continue
+		}
+		content, err = backupbrowser.PreviewText(content)
+		if err != nil {
+			return "", common.Classify(common.ErrBadRequest, err)
+		}
+		return content, nil
+	}
+	if previewErr == nil {
+		previewErr = errors.New("system backup has no Rustic snapshot")
+	}
+	return "", common.Classify(common.ErrBadRequest, fmt.Errorf("failed to preview project file in system recovery snapshot: %w", previewErr))
+}
+
 func (s *Service) Browse(
 	ctx context.Context,
 	dockerClient *client.Client,

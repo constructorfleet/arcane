@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 import { installResourcePageAPI, resourcePage } from './fixtures/api.js';
+import { volume } from './fixtures/docker.js';
 import { contractProject } from './fixtures/node-projects.js';
 import { stackSource, stackSummary } from './fixtures/swarm.js';
 
@@ -323,9 +324,9 @@ test('managed storage opens a bundle directory and an individual file without na
 	await page.getByRole('button', { name: 'Expand files', exact: true }).click();
 	await expect(page.getByText('settings.txt', { exact: true })).toBeVisible();
 	await expect(page.getByText('compose.yaml', { exact: true })).toBeVisible();
-	await expect(page.getByText('1–2 of 2', { exact: true })).toBeVisible();
+	await expect(page.locator('[data-path="files/settings.txt"]')).toBeVisible();
 	await page.getByText('settings.txt', { exact: true }).click();
-	await expect(page).toHaveURL(/viewOnly=1/);
+	await expect(page).toHaveURL(/\/system\/managed-storage\?.*file=files%2Fsettings.txt/);
 	await expect(page.locator('.cm-content:visible')).toContainText('settings');
 });
 
@@ -456,7 +457,9 @@ test('resource backup destination browses read-only files scoped to the selected
 });
 
 for (const source of ['system', 'volume'] as const) {
-	test(`${source} backup history opens the read-only browser page`, async ({ page }) => {
+	test(`${source} backup history previews an archived file in the read-only editor`, async ({
+		page
+	}) => {
 		const resourceName = source === 'system' ? 'HiveMind' : 'Fixture volume';
 		const files = resourcePage([
 			{ name: 'fixture.conf', path: 'fixture.conf', isDirectory: false }
@@ -483,6 +486,11 @@ for (const source of ['system', 'volume'] as const) {
 		await page.route('**/api/agents/*/backups/fixture-backup/files/browse?**', (route) =>
 			route.fulfill({ json: files })
 		);
+		await page.route('**/api/agents/*/**/fixture-backup/files/preview?**', async (route) => {
+			expect(route.request().method()).toBe(source === 'system' ? 'POST' : 'GET');
+			expect(new URL(route.request().url()).searchParams.get('path')).toBe('fixture.conf');
+			await route.fulfill({ json: { success: true, data: { content: 'archived_setting=true' } } });
+		});
 		await page.goto('/system/backups?source=' + source);
 		await page.getByRole('button', { name: new RegExp('^Actions for ' + resourceName) }).click();
 		await page.getByRole('menuitem', { name: 'Browse backup files', exact: true }).click();
@@ -491,7 +499,14 @@ for (const source of ['system', 'volume'] as const) {
 			page.getByRole('heading', { name: 'Browse backup files', exact: true })
 		).toBeVisible();
 		await expect(page.getByRole('dialog')).toHaveCount(0);
-		await expect(page.getByText('fixture.conf', { exact: true })).toBeVisible();
+		await page.getByRole('button', { name: 'fixture.conf', exact: true }).click();
+		await expect(page).toHaveURL(/backupFile=fixture.conf/);
+		const editor = page.locator('.cm-content:visible');
+		await expect(editor).toContainText('archived_setting=true');
+		await expect(editor).not.toBeEditable();
+		await expect(page.getByRole('button', { name: 'Form', exact: true })).toHaveCount(0);
+		await page.goBack();
+		await expect(editor).toHaveCount(0);
 		await page.goBack();
 		await expect(page.getByRole('heading', { name: 'Backup history', exact: true })).toBeVisible();
 	});
@@ -627,8 +642,24 @@ test('resource backup history browses and restores the selected revision without
 			}
 		}
 	});
+	await page.route(`**/api/agents/*/gitops/syncs/backup-1/backup/history/${commit}`, (route) =>
+		route.fulfill({
+			json: {
+				success: true,
+				data: { diffs: [{ path: 'older.yml', patch: '-previous\n+retained\n' }] }
+			}
+		})
+	);
 	await page.goto('/system/backups?source=resources');
 	const history = page.getByRole('region', { name: 'Backup history', exact: true });
+	await history.getByRole('button', { name: /Actions for Fixture resource backup/ }).click();
+	await expect(page.getByRole('menuitem', { name: 'View changes', exact: true })).toBeVisible();
+	await page.getByRole('menuitem', { name: 'View changes', exact: true }).click();
+	const diff = page.locator('.cm-content:visible');
+	await expect(diff).toContainText('+retained');
+	await expect(diff).not.toBeEditable();
+	await expect(page.getByRole('dialog')).toHaveCount(0);
+	await page.goBack();
 	await history.getByRole('button', { name: /Actions for Fixture resource backup/ }).click();
 	await page.getByRole('menuitem', { name: 'Browse backup files', exact: true }).click();
 	await expect(page).toHaveURL(new RegExp('revision=' + commit));
@@ -645,6 +676,17 @@ test('resource backup history browses and restores the selected revision without
 		restored = route.request().postDataJSON();
 		await route.fulfill({ json: { success: true, data: { name: 'restored', kind: 'stack' } } });
 	});
+	await page.route('**/api/agents/*/gitops/syncs/backup-1/file?**', (route) => {
+		const query = new URL(route.request().url()).searchParams;
+		expect(query.get('path')).toBe('older.yml');
+		expect(query.get('revision')).toBe(commit);
+		return route.fulfill({ json: { success: true, data: { content: 'retained: old revision' } } });
+	});
+	await expect(page.locator('[data-path="older.yml"]')).toBeVisible();
+	await page.getByText('older.yml', { exact: true }).click();
+	const code = page.locator('.cm-content:visible');
+	await expect(code).toContainText('retained: old revision');
+	await expect(code).not.toBeEditable();
 	await page.getByRole('button', { name: 'Restore as copy', exact: true }).click();
 	await expect(
 		page.getByRole('button', { name: 'Restore saved copy', exact: true })
@@ -654,4 +696,111 @@ test('resource backup history browses and restores the selected revision without
 	await expect(page).toHaveURL(/\/swarm\/stacks\/restored\?/);
 	expect(restored).toEqual({ name: 'restored', revision: commit });
 	expect(api.mutations).toHaveLength(0);
+});
+
+test('system file restore opens a dedicated browser and supports cancelling', async ({ page }) => {
+	const api = await installResourcePageAPI(page, {
+		responses: {
+			'/backups/s3/options': { success: true, data: [] },
+			'/backups/history': resourcePage([
+				{
+					id: 'fixture-backup',
+					resourceName: 'HiveMind',
+					resourceType: 'system',
+					status: 'succeeded',
+					destination: 'local',
+					createdAt: '2026-12-01T00:00:00Z',
+					size: 1200
+				}
+			]),
+			'/backups/policies': { success: true, data: { policies: [], recoveryKeyStored: true } }
+		}
+	});
+	await page.route('**/api/agents/*/backups/fixture-backup/files/browse?**', (route) =>
+		route.fulfill({
+			json: resourcePage([{ name: 'fixture.conf', path: 'fixture.conf', isDirectory: false }])
+		})
+	);
+	let submitted: unknown;
+	await page.route('**/api/agents/*/backups/fixture-backup?action=restorefiles', (route) => {
+		submitted = route.request().postDataJSON();
+		return route.fulfill({ json: { success: true, data: { message: 'Restored project files' } } });
+	});
+	await page.goto('/system/backups?source=system');
+	await page.getByRole('button', { name: /^Actions for HiveMind/ }).click();
+	await page.getByRole('menuitem', { name: 'Restore files', exact: true }).click();
+	await expect(page.getByRole('heading', { name: 'Restore files', exact: true })).toBeVisible();
+	await expect(page.getByRole('dialog')).toHaveCount(0);
+	await page.getByRole('checkbox', { name: /fixture.conf/ }).check();
+	await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+	await expect(page.getByRole('heading', { name: 'Backup history', exact: true })).toBeVisible();
+	expect(submitted).toBeUndefined();
+	await page.getByRole('button', { name: /^Actions for HiveMind/ }).click();
+	await page.getByRole('menuitem', { name: 'Restore files', exact: true }).click();
+	await page.getByRole('checkbox', { name: 'Select fixture.conf', exact: true }).check();
+	await page.getByRole('button', { name: 'Restore files', exact: true }).click();
+	await expect
+		.poll(() => submitted)
+		.toEqual({
+			recoveryKey: '',
+			paths: ['fixture.conf'],
+			selectAll: false
+		});
+	await expect(page).not.toHaveURL(/restoreFiles=/);
+	expect(api.mutations).toEqual([]);
+});
+
+test('volume restore keeps selections across folders and submits them to the selected host', async ({
+	page
+}) => {
+	const id = 'fixture-volume-backup';
+	const backup = {
+		id,
+		volumeName: volume.name,
+		status: 'succeeded',
+		destination: 'local',
+		size: 1200,
+		createdAt: '2026-12-01T00:00:00Z'
+	};
+	await installResourcePageAPI(page, {
+		responses: {
+			[`/volumes/${volume.name}`]: { success: true, data: volume },
+			[`/volumes/${volume.name}/usage`]: { success: true, data: { usage: 1, total: 2 } },
+			[`/volumes/${volume.name}/workspace/storage`]: { success: true, data: null },
+			[`/volumes/${volume.name}/backups`]: resourcePage([backup])
+		}
+	});
+	await page.route(`**/api/agents/manager-a/volumes/backups/${id}/files/browse?**`, (route) => {
+		const path = new URL(route.request().url()).searchParams.get('path');
+		return route.fulfill({
+			json: resourcePage(
+				path === 'configs'
+					? [{ name: 'settings', path: 'configs/settings', isDirectory: true }]
+					: [
+							{ name: 'configs', path: 'configs', isDirectory: true },
+							{ name: 'main.txt', path: 'main.txt', isDirectory: false }
+						]
+			)
+		});
+	});
+	let submitted: unknown;
+	await page.route(
+		`**/api/agents/manager-a/volumes/${volume.name}/backups/${id}?action=restorefiles`,
+		(route) => {
+			submitted = route.request().postDataJSON();
+			return route.fulfill({ json: { success: true, data: { message: 'Restored' } } });
+		}
+	);
+	await page.goto(`/volumes/${volume.name}?env=manager-a&tab=backups`);
+	await page.getByRole('button', { name: `Actions for ${id}`, exact: true }).click();
+	await page.getByRole('menuitem', { name: 'Restore files', exact: true }).click();
+	await expect(page.getByRole('dialog')).toHaveCount(0);
+	await page.getByRole('checkbox', { name: 'Select main.txt', exact: true }).check();
+	await page.getByText('configs', { exact: true }).click();
+	await page.getByRole('checkbox', { name: 'Select configs/settings', exact: true }).check();
+	await page.getByRole('button', { name: 'Restore files', exact: true }).click();
+	await expect
+		.poll(() => submitted)
+		.toEqual({ paths: ['main.txt', 'configs/settings'], selectAll: false });
+	await expect(page).not.toHaveURL(/volumeBackup=/);
 });

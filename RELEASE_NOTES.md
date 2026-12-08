@@ -1,3 +1,10 @@
+# 3.0.1-cf.127
+
+- Share the file browser and editor across Managed Storage, Git repositories, backup browsing and restore pickers, image build context selection, and saved workload and template editors.
+- Show Compose and Inspect in the shared read-only code viewer. Keep the schema-backed Form and YAML modes for Compose authoring, and open configs and secrets directly in the file editor.
+- Preview individual text files in System, Volume, and Resource backups. Return from nested Managed Storage files to the inventory with the header Back button.
+- Desktop and mobile QA covered populated backup, repository, storage, and editor workflows. Selective System and Volume restore verified that only the selected fixture files changed. Legacy archive preview has Go test coverage.
+
 # 3.0.1-cf.126
 
 - Link configs and secrets in saved Swarm stacks and standalone services to shared inputs. A shared edit writes each inheriting bundle. A local override writes one bundle and can resume inheritance.

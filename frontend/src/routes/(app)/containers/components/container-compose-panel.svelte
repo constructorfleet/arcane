@@ -35,5 +35,5 @@
 			onclick={() => goto(resourceDetailHref(projectHref))}
 		/>
 	</div>
-	<CodePanel title={fileTitle} value={source} language="yaml" validationMode="none" autoHeight readOnly />
+	<CodePanel title={fileTitle} value={source} language="yaml" validationMode="compose" autoHeight readOnly />
 </div>

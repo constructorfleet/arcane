@@ -1648,6 +1648,19 @@ func TestGitOpsBackup_BrowsesFilesAtSelectedRevision(t *testing.T) {
 	require.Len(t, newFiles.Files, 1)
 	assert.Equal(t, "replacement.txt", newFiles.Files[0].Name)
 
+	oldContent, err := env.service.ReadBackupPreview(t.Context(), "0", syncRecord.ID, "config/original.txt", revision)
+	require.NoError(t, err)
+	assert.Equal(t, "first revision", oldContent)
+
+	newContent, err := env.service.ReadBackupPreview(t.Context(), "0", syncRecord.ID, "config/replacement.txt", "")
+	require.NoError(t, err)
+	assert.Equal(t, "second revision", newContent)
+
+	_, err = env.service.ReadBackupPreview(t.Context(), "0", syncRecord.ID, "../original.txt", revision)
+	require.Error(t, err)
+	_, err = env.service.ReadBackupPreview(t.Context(), "0", syncRecord.ID, "config/replacement.txt", revision)
+	require.Error(t, err)
+
 	_, err = env.service.BrowseFiles(t.Context(), "0", syncRecord.ID, "..", revision)
 	require.ErrorContains(t, err, "within the backup directory")
 }

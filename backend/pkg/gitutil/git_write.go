@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/ProtonMail/go-crypto/openpgp"
 	"github.com/go-git/go-git/v5"
@@ -559,6 +560,53 @@ func (c *Client) BrowseTreeAtRevision(ctx context.Context, repoPath, directory, 
 		})
 	}
 	return nodes, nil
+}
+
+// ReadTextPreview reads a bounded regular blob at a revision reachable from the checked-out branch.
+func (c *Client) ReadTextPreview(ctx context.Context, repoPath, filename, revision string) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	if filename == "" || filename == "." || path.Clean(filename) != filename || path.IsAbs(filename) || strings.Contains(filename, "\\") {
+		return "", errors.New("invalid repository file path")
+	}
+	for _, part := range strings.Split(strings.ToLower(filename), "/") {
+		if part == ".." || part == ".git" || part == "secrets" || part == ".env" || strings.HasPrefix(part, ".env.") {
+			return "", errors.New("protected repository path")
+		}
+	}
+
+	repo, err := git.PlainOpen(repoPath)
+	if err != nil {
+		return "", err
+	}
+	if revision == "" {
+		head, headErr := repo.Head()
+		if headErr != nil {
+			return "", headErr
+		}
+		revision = head.Hash().String()
+	}
+	commit, err := branchCommit(repo, revision)
+	if err != nil {
+		return "", err
+	}
+	file, err := commit.File(filename)
+	if err != nil {
+		return "", err
+	}
+	const maxPreviewBytes = 1024 * 1024
+	if (file.Mode != filemode.Regular && file.Mode != filemode.Executable && file.Mode != filemode.Deprecated) || file.Size > maxPreviewBytes {
+		return "", errors.New("file is unavailable for text preview")
+	}
+	text, err := file.Contents()
+	if err != nil {
+		return "", err
+	}
+	if !utf8.ValidString(text) || strings.ContainsRune(text, 0) {
+		return "", errors.New("file is unavailable for text preview")
+	}
+	return text, nil
 }
 
 func (c *Client) CommitDiff(ctx context.Context, repoPath, commitHash, directory string) (HistoryEntry, []FileDiff, error) {

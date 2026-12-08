@@ -49,6 +49,7 @@ type (
 		Branch      string
 		Path        string
 		ImportKind  string
+		Revision    string
 		ComposeOnly bool
 	}
 )
@@ -564,55 +565,76 @@ func (s *GitRepositoryService) ListBranches(ctx context.Context, id string) ([]t
 	return result, nil
 }
 
-func (s *GitRepositoryService) BrowseFiles(ctx context.Context, id string, opts RepositoryBrowseOptions) (*types.GitOpsBrowseResponse, error) {
+func (s *GitRepositoryService) browseBranch(ctx context.Context, id, branch, revision string, browse func(context.Context, string, string) error) error {
 	localSettings := s.settingsService.GetSettingsConfig()
 	ctx, cancel := context.WithTimeout(ctx, timeouts.GetDuration(localSettings.GitOperationTimeout.AsInt(), timeouts.DefaultGitOperation))
 	defer cancel()
 
 	repository, err := s.GetRepositoryByID(ctx, id)
 	if err != nil {
-		return nil, err
+		return err
 	}
-
+	if !repository.Enabled {
+		return common.Classify(common.ErrBadRequest, errors.New("git repository is disabled"))
+	}
 	authConfig, err := s.GetAuthConfig(ctx, repository)
 	if err != nil {
-		return nil, err
+		return err
 	}
-
-	repoPath, err := s.Clone(ctx, repository.URL, opts.Branch, authConfig, 1)
+	repoPath, err := s.Clone(ctx, repository.URL, branch, authConfig, 1)
 	if err != nil {
-		return nil, fmt.Errorf("failed to clone repository: %w", err)
+		return fmt.Errorf("failed to clone repository: %w", err)
 	}
 	defer s.Discard(ctx, repoPath)
-
-	var files []types.FileTreeNode
-	var revision string
-	if opts.ComposeOnly || opts.ImportKind != "" {
-		if !repository.Enabled {
-			return nil, common.Classify(common.ErrBadRequest, errors.New("git repository is disabled"))
-		}
-		checkout, openErr := gogit.PlainOpen(repoPath)
-		if openErr != nil {
-			return nil, openErr
-		}
-		head, headErr := checkout.Head()
-		if headErr != nil {
-			return nil, headErr
-		}
-		revision = head.Hash().String()
-		files, err = discoverComposeFiles(ctx, repoPath, opts.ImportKind)
-	} else {
-		files, err = s.BrowseTree(ctx, repoPath, opts.Path)
-	}
+	checkout, err := gogit.PlainOpen(repoPath)
 	if err != nil {
-		return nil, err
+		return err
+	}
+	head, err := checkout.Head()
+	if err != nil {
+		return err
+	}
+	headRevision := head.Hash().String()
+	if revision == "" || revision == headRevision {
+		return browse(ctx, repoPath, headRevision)
 	}
 
-	return &types.GitOpsBrowseResponse{
-		Path:     opts.Path,
-		Revision: revision,
-		Files:    files,
-	}, nil
+	historyPath, err := s.Clone(ctx, repository.URL, branch, authConfig, 0)
+	if err != nil {
+		return fmt.Errorf("failed to load repository history: %w", err)
+	}
+	defer s.Discard(ctx, historyPath)
+	return browse(ctx, historyPath, revision)
+}
+
+func (s *GitRepositoryService) BrowseFiles(ctx context.Context, id string, opts RepositoryBrowseOptions) (*types.GitOpsBrowseResponse, error) {
+	result := &types.GitOpsBrowseResponse{Path: opts.Path}
+	discover := opts.ComposeOnly || opts.ImportKind != ""
+	revision := opts.Revision
+	if discover {
+		revision = ""
+	}
+	err := s.browseBranch(ctx, id, opts.Branch, revision, func(ctx context.Context, repoPath, browseRevision string) error {
+		result.Revision = browseRevision
+		var err error
+		if discover {
+			result.Files, err = discoverComposeFiles(ctx, repoPath, opts.ImportKind)
+		} else {
+			result.Files, err = s.BrowseTreeAtRevision(ctx, repoPath, opts.Path, browseRevision)
+		}
+		return err
+	})
+	return result, err
+}
+
+func (s *GitRepositoryService) ReadPreview(ctx context.Context, id, branch, revision, filename string) (string, error) {
+	var content string
+	err := s.browseBranch(ctx, id, branch, revision, func(ctx context.Context, repoPath, browseRevision string) error {
+		var err error
+		content, err = s.ReadTextPreview(ctx, repoPath, filename, browseRevision)
+		return err
+	})
+	return content, err
 }
 
 func (s *GitRepositoryService) SyncRepositories(ctx context.Context, syncItems []types.GitRepositorySync) error {

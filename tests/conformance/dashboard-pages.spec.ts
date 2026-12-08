@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 
 import { installResourcePageAPI, resourceEnvironment } from './fixtures/api.js';
 
-test.use({ baseURL: 'http://127.0.0.1:4176' });
+test.use({ baseURL: process.env.HIVEMIND_ACCEPTANCE_URL || 'http://127.0.0.1:4176' });
 
 for (const reducedMotion of ['no-preference', 'reduce'] as const) {
 	test(`HiveMind startup and sidebar branding with reduced motion ${reducedMotion}`, async ({

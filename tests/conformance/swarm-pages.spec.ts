@@ -16,7 +16,7 @@ import {
 	stackSummary
 } from './fixtures/swarm.js';
 
-test.use({ baseURL: 'http://127.0.0.1:4176' });
+test.use({ baseURL: process.env.HIVEMIND_ACCEPTANCE_URL || 'http://127.0.0.1:4176' });
 
 function responses(): Record<string, unknown> {
 	return {
@@ -75,9 +75,7 @@ async function assertReadableLinks(page: import('@playwright/test').Page) {
 	}
 }
 
-test('actual Stack route defaults to Overview and offers every curated scoped resource tab', async ({
-	page
-}) => {
+test('actual Stack opens an accessible Overview with every resource tab', async ({ page }) => {
 	const api = await installResourcePageAPI(page, { responses: responses() });
 	await page.goto('/swarm/stacks/observability?env=manager-a');
 	await expect(page.getByRole('tab', { name: 'Overview', exact: true })).toHaveAttribute(
@@ -111,48 +109,46 @@ test('actual Stack route defaults to Overview and offers every curated scoped re
 		viewport.width
 	);
 	await expect(header.getByText('Namespace', { exact: true })).toHaveCount(0);
-	await page.getByRole('tab', { name: 'Services', exact: true }).click();
-	await expect(
-		page.getByText('prometheus', { exact: true }).filter({ visible: true }).first()
-	).toBeVisible();
-	await expectIdentityRows(page, { names: ['prometheus'], glyph: 'fa-cubes', linked: true });
-	await page.getByRole('tab', { name: 'Tasks', exact: true }).click();
-	await expect(
-		page.getByText(runtimeTask.name, { exact: true }).filter({ visible: true }).first()
-	).toBeVisible();
-	await expectIdentityRows(page, {
-		names: [runtimeTask.name],
-		glyph: 'md-clipboard-play',
-		linked: true
-	});
-	for (const [tab, path, name, glyph] of [
-		['Networks', '/networks', networkSummary.name, 'md-graph'],
-		['Volumes', '/volumes', volume.name, 'md-harddisk'],
-		['Secrets', '/swarm/secrets', secret.spec.Name, 'md-file-lock'],
-		['Configs', '/swarm/configs', config.spec.Name, 'md-file-cog']
-	]) {
-		await page.getByRole('tab', { name: tab, exact: true }).click();
-		await expect(page.getByRole('link', { name, exact: true }).first()).toBeVisible();
-		await expectIdentityRows(page, { names: [name], glyph, linked: true });
-		await assertReadableLinks(page);
-		expect(api.requests.some((request) => request.path === path)).toBe(true);
-	}
-	for (const [path, id] of [
-		['/swarm/secrets', 'secret-1'],
-		['/swarm/configs', 'config-1']
-	]) {
-		expect(
-			api.requests.some(
-				(request) =>
-					request.path === path &&
-					request.search['ids'] === id &&
-					request.search['stackName'] === 'observability'
-			)
-		).toBe(true);
-	}
 	expect(api.unknownGET).toEqual([]);
 	expect(api.mutations).toEqual([]);
 });
+
+for (const [tab, name, glyph, path, id] of [
+	['Services', 'prometheus', 'fa-cubes', null, null],
+	['Tasks', runtimeTask.name, 'md-clipboard-play', null, null],
+	['Networks', networkSummary.name, 'md-graph', '/networks', null],
+	['Volumes', volume.name, 'md-harddisk', '/volumes', null],
+	['Secrets', secret.spec.Name, 'md-file-lock', '/swarm/secrets', 'secret-1'],
+	['Configs', config.spec.Name, 'md-file-cog', '/swarm/configs', 'config-1']
+] as const) {
+	test(`actual Stack ${tab} lists only scoped resources using the shared rows`, async ({
+		page
+	}) => {
+		const api = await installResourcePageAPI(page, { responses: responses() });
+		await page.goto('/swarm/stacks/observability?env=manager-a');
+		await page.getByRole('tab', { name: tab, exact: true }).click();
+		await expect(
+			page.getByText(name, { exact: true }).filter({ visible: true }).first()
+		).toBeVisible();
+		await expectIdentityRows(page, { names: [name], glyph, linked: true });
+		if (path) {
+			await assertReadableLinks(page);
+			expect(api.requests.some((request) => request.path === path)).toBe(true);
+		}
+		if (id) {
+			expect(
+				api.requests.some(
+					(request) =>
+						request.path === path &&
+						request.search['ids'] === id &&
+						request.search['stackName'] === 'observability'
+				)
+			).toBe(true);
+		}
+		expect(api.unknownGET).toEqual([]);
+		expect(api.mutations).toEqual([]);
+	});
+}
 
 test('actual Service Overview links its owning Stack and scopes Secrets and Configs by exact reference IDs', async ({
 	page
@@ -336,10 +332,20 @@ test('standalone service onboarding saves Compose without updating the running s
 	);
 	await page.goto('/swarm/services/service-1?env=manager-a&tab=inspect');
 	const inspect = page.getByRole('tabpanel', { name: 'Inspect' });
-	await expect(inspect.getByText(new RegExp(constraint))).toBeVisible();
-	await expect(inspect.getByText('DB_PASSWORD=fixture-secret', { exact: false })).toHaveCount(0);
+	const code = inspect.locator('.cm-content');
+	await expect(code).toBeVisible();
+	await expect(code).not.toBeEditable();
+	await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+	const copy = inspect.getByRole('button', { name: /Copy JSON/ });
+	await copy.click();
+	const clipboard = () => page.evaluate(() => navigator.clipboard.readText());
+	await expect.poll(clipboard).toContain(constraint);
+	await expect.poll(clipboard).toContain('DB_PASSWORD=********');
+	await expect.poll(clipboard).not.toContain('fixture-secret');
 	await inspect.getByRole('button', { name: 'Show', exact: true }).click();
-	await expect(inspect.getByText('DB_PASSWORD=fixture-secret', { exact: false })).toBeVisible();
+	await copy.click();
+	await expect.poll(clipboard).toContain('DB_PASSWORD=fixture-secret');
+	await inspect.getByRole('button', { name: 'Hide', exact: true }).click();
 	await page.getByRole('button', { name: 'Onboard service…', exact: true }).click();
 	await expect(page).toHaveURL(/fromService=service-1/);
 	await expect(page.locator('.cm-content:visible')).toContainText('image: busybox:1.37');
@@ -596,7 +602,9 @@ test('stack Compose displays the saved YAML as read-only source', async ({ page 
 		'aria-selected',
 		'true'
 	);
-	const editor = page.getByRole('tabpanel', { name: 'Compose' }).locator('.cm-content');
+	const tab = page.getByRole('tabpanel', { name: 'Compose' });
+	await expect(tab.getByRole('button', { name: 'Form', exact: true })).toHaveCount(0);
+	const editor = tab.locator('.cm-content');
 	await expect(editor).toContainText('prometheus');
 	await expect(editor).not.toBeEditable();
 });
@@ -629,6 +637,7 @@ test('config detail edits and saves the contents of an owned file', async ({ pag
 	await expect(page).toHaveURL(/workspaceFile=/);
 	await expect(page.getByRole('button', { name: 'Save as template', exact: true })).toHaveCount(0);
 	await expect(page.getByRole('heading', { name: config.spec.Name, exact: true })).toBeVisible();
+	await expect(page.getByRole('region', { name: 'Files', exact: true })).toHaveCount(0);
 	await page.reload();
 	await page.getByRole('link', { name: /^Back(?: to .+)?$/ }).click();
 	await expect(page).toHaveURL(originalUrl);
@@ -672,10 +681,11 @@ test('Compose editor opens the actual file when editing a managed secret', async
 	await expect(page.getByText('synthetic', { exact: true })).toHaveCount(0);
 	await page.getByRole('button', { name: 'Edit', exact: true }).click();
 	await expect(page).toHaveURL(/workspaceFile=/);
+	await expect(page.getByRole('region', { name: 'Files', exact: true })).toHaveCount(0);
 	await expect(page.getByRole('button', { name: 'Reveal value', exact: true })).toBeVisible();
 	await expect(page.getByRole('textbox', { name: 'Secret value', exact: true })).toHaveCount(0);
 	await page.getByRole('button', { name: 'Reveal value', exact: true }).click();
-	await expect(page.getByRole('textbox', { name: 'Secret value', exact: true })).toHaveValue(
+	await expect(page.getByRole('textbox', { name: 'Secret value', exact: true })).toContainText(
 		'synthetic'
 	);
 });
@@ -703,7 +713,7 @@ test('external configs show read-only contents and external secrets explain why 
 		}
 	});
 	await page.goto('/swarm/configs/config-1?env=manager-a');
-	const contentEditor = page.locator('.cm-content');
+	const contentEditor = page.locator('.cm-content:visible');
 	await expect(contentEditor).toContainText(content);
 	await expect(contentEditor).not.toBeEditable();
 	await expect(page.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0);
@@ -824,7 +834,7 @@ test('Compose editor reveals a saved secret only on request', async ({ page }) =
 	await expect(input).toHaveCount(0);
 	expect(revealRequests).toBe(0);
 	await page.getByRole('button', { name: 'Reveal value', exact: true }).click();
-	await expect(input).toHaveValue('synthetic');
+	await expect(input).toContainText('synthetic');
 	expect(revealRequests).toBe(1);
 	await page.getByRole('button', { name: 'Hide value', exact: true }).click();
 	await expect(input).toHaveCount(0);
@@ -1675,3 +1685,38 @@ test('the manual stack release keeps stack actions while hiding the timer and de
 	await expect(navigation.getByRole('link', { name: 'Automations' })).toHaveCount(0);
 	await expect(navigation.getByRole('link', { name: 'Webhooks' })).toHaveCount(0);
 });
+
+for (const kind of ['configs', 'secrets'] as const) {
+	test(`creates a Swarm ${kind} item from the shared code page`, async ({ page }) => {
+		const secret = kind === 'secrets';
+		const title = secret ? 'Create Secret' : 'Create Config';
+		await installResourcePageAPI(page, { responses: responses() });
+		let submitted: unknown;
+		await page.route(`**/api/agents/manager-a/swarm/${kind}`, (route) => {
+			if (route.request().method() !== 'POST') return route.fallback();
+			submitted = route.request().postDataJSON();
+			return route.fulfill({ json: { success: true, data: { id: 'fixture-created' } } });
+		});
+		await page.goto(`/swarm/${kind}?env=manager-a`);
+		await page.getByRole('button', { name: title, exact: true }).click();
+		await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
+		await expect(page.getByRole('dialog')).toHaveCount(0);
+		await page.getByRole('textbox', { name: /^Name/ }).fill('fixture.txt');
+		if (secret) {
+			await expect(page.locator('.cm-content:visible')).toHaveCount(0);
+			await page.getByRole('button', { name: 'Enter secret value', exact: true }).click();
+		}
+		await page.locator('.cm-content:visible').fill('fixture contents');
+		await page.getByRole('button', { name: title, exact: true }).click();
+		await expect
+			.poll(() => submitted)
+			.toEqual({
+				spec: {
+					Name: 'fixture.txt',
+					Labels: {},
+					Data: Buffer.from('fixture contents').toString('base64')
+				}
+			});
+		await expect(page).not.toHaveURL(/create=1/);
+	});
+}

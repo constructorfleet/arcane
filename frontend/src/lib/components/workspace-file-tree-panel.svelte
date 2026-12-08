@@ -3,6 +3,7 @@
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
+	import FileBreadcrumb from '#lib/components/file-browser/file-breadcrumb.svelte';
 	import FileTreeRow from '#lib/components/file-tree-row.svelte';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import * as ContextMenu from '#lib/components/ui/context-menu/index.js';
@@ -73,6 +74,10 @@
 
 	interface Props {
 		title?: string;
+		rootFolder?: string;
+		flatEntries?: boolean;
+		onNavigateDirectory?: (path: string) => void;
+		rowSelection?: Snippet<[WorkspaceDisplayEntry]>;
 		leadingRows?: WorkspaceTreeLeadingRow[];
 		rootMenuItems?: WorkspaceTreeMenuItem[];
 		rowMenuItems?: (entry: WorkspaceDisplayEntry) => WorkspaceTreeMenuItem[];
@@ -109,6 +114,10 @@
 
 	let {
 		title = m.files(),
+		rootFolder = '',
+		flatEntries = false,
+		onNavigateDirectory,
+		rowSelection,
 		leadingRows = [],
 		rootMenuItems = [],
 		rowMenuItems,
@@ -144,7 +153,7 @@
 	}: Props = $props();
 
 	let openFolders = $state<Record<string, boolean>>({});
-	let activeFolderPath = $state('');
+	let activeFolderPath = $state<string>();
 	let dialogOpen = $state(false);
 	let dialogMode = $state<DialogMode>('create_file');
 	let dialogName = $state('');
@@ -162,7 +171,7 @@
 	const selectedWorkspacePath = $derived(selectedFile.startsWith('file:') ? selectedFile.slice(5) : '');
 	const selectedWorkspaceEntry = $derived(selectedWorkspacePath ? entryByPath.get(selectedWorkspacePath) : undefined);
 	const selectedParentPath = $derived.by(() => {
-		if (activeFolderPath && entryByPath.get(activeFolderPath)?.isDirectory) return activeFolderPath;
+		if (activeFolderPath === '' || (activeFolderPath && entryByPath.get(activeFolderPath)?.isDirectory)) return activeFolderPath;
 		return selectedWorkspaceEntry?.isDirectory
 			? selectedWorkspaceEntry.relativePath
 			: workspaceFileParentPath(selectedWorkspacePath);
@@ -208,6 +217,22 @@
 		return !!loadedFolders && !!relativePath && !loadedFolders.has(relativePath);
 	}
 
+	function navigateFolder(path: string) {
+		if (onNavigateDirectory) {
+			onNavigateDirectory(path.replace(/^\//, ''));
+			return;
+		}
+		activeFolderPath = path.replace(/^\//, '');
+		let folder = activeFolderPath;
+		const expanded = { ...openFolders };
+		while (folder) {
+			expanded[folder] = true;
+			if (isFolderUnloaded(folder)) onOpenFolder?.(folder);
+			folder = workspaceFileParentPath(folder);
+		}
+		openFolders = expanded;
+	}
+
 	function toggleFolder(relativePath: string) {
 		activeFolderPath = relativePath;
 		const open = openFolders[relativePath] !== true;
@@ -219,6 +244,7 @@
 	}
 
 	function flattenRows(files: WorkspaceDisplayEntry[], folderStates: Record<string, boolean>): TreeRow[] {
+		if (flatEntries) return files.map((entry) => ({ ...entry, depth: 0, hasChildren: false }));
 		const byParent = Map.groupBy(files, (entry) => workspaceFileParentPath(entry.relativePath));
 		for (const siblings of byParent.values()) {
 			siblings.sort(compareWorkspaceFileEntries);
@@ -235,7 +261,7 @@
 			}
 		};
 
-		appendRows('', 0);
+		appendRows(rootFolder, 0);
 		return result;
 	}
 
@@ -774,13 +800,19 @@
 		collapseLabel={m.workspace_file_collapse_folder({ name: row.name })}
 		onToggle={() => toggleFolder(row.relativePath)}
 		onActivate={() => {
-			if (row.isDirectory) toggleFolder(row.relativePath);
-			else if (selectable) onCheckedChange?.(row, !isChecked?.(row));
-			else onSelect?.(`file:${row.relativePath}`);
+			if (row.isDirectory) {
+				if (onNavigateDirectory) onNavigateDirectory(row.relativePath);
+				else toggleFolder(row.relativePath);
+			} else if (selectable) onCheckedChange?.(row, !isChecked?.(row));
+			else {
+				activeFolderPath = workspaceFileParentPath(row.relativePath);
+				onSelect?.(`file:${row.relativePath}`);
+			}
 		}}
 		onCheckedChange={(checked) => onCheckedChange?.(row, checked)}
 	>
 		{#snippet trailing()}
+			{@render rowSelection?.(row)}
 			{@render rowBadge?.(row)}
 			{#if row.locked || row.isSymlink || onDelete}
 				<div
@@ -860,7 +892,7 @@
 	</div>
 {/snippet}
 
-{#snippet workspaceTree()}
+{#snippet workspaceTreeContents()}
 	{@const rootGroups = [createMenuItems(''), rootMenuItems].filter((group) => group.length > 0)}
 	{#if rootGroups.length > 0}
 		<ContextMenu.Root>
@@ -1014,13 +1046,20 @@
 	</Dialog.Root>
 {/snippet}
 
-<div class="flex min-h-0 flex-1 flex-col">
+<section class="flex min-h-0 flex-1 flex-col" aria-label={title}>
 	{@render workspaceToolbar()}
+	<div class="shrink-0 overflow-hidden px-2 pb-2">
+		<FileBreadcrumb
+			path={'/' + (onNavigateDirectory ? rootFolder : (activeFolderPath ?? workspaceFileParentPath(selectedWorkspacePath)))}
+			rootLabel={rootDestinationLabel}
+			onNavigate={navigateFolder}
+		/>
+	</div>
 	{#if readOnlyMessage}
 		<div class="px-2 pb-2 text-xs text-muted-foreground">{readOnlyMessage}</div>
 	{/if}
 	<svelte:boundary>
-		{@render workspaceTree()}
+		{@render workspaceTreeContents()}
 
 		{#snippet failed(_renderError: unknown, reset: () => void)}
 			<div class="p-2">
@@ -1032,6 +1071,6 @@
 			</div>
 		{/snippet}
 	</svelte:boundary>
-</div>
+</section>
 
 {@render workspaceDialog()}

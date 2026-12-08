@@ -396,6 +396,23 @@ func (h *GitOpsSyncHandler) BrowseFiles(ctx context.Context, input *BrowseSyncFi
 	}, nil
 }
 
+func (h *GitOpsSyncHandler) ReadBackupFile(ctx context.Context, input *BrowseSyncFilesInput) (*handlerutil.Out[types.GitRepositoryFilePreview], error) {
+	if err := h.requireBackupSyncPermission(ctx, input.EnvironmentID, input.SyncID, authz.GitOpsSyncModeConditions); err != nil {
+		return nil, err
+	}
+	content, err := h.syncService.ReadBackupPreview(ctx, input.EnvironmentID, input.SyncID, input.Path, input.Revision)
+	if err != nil {
+		apiErr := common.ToAPIError(err)
+		return nil, huma.NewError(apiErr.HTTPStatus(), "Failed to preview backup file", err)
+	}
+	return &handlerutil.Out[types.GitRepositoryFilePreview]{
+		Body: types.ApiResponse[types.GitRepositoryFilePreview]{
+			Success: true,
+			Data:    types.GitRepositoryFilePreview{Content: content},
+		},
+	}, nil
+}
+
 func (h *GitOpsSyncHandler) PreviewBackup(ctx context.Context, input *BackupPreviewInput) (*handlerutil.Out[types.GitOpsBackupPreview], error) {
 	if err := h.requireBackupSyncPermission(ctx, input.EnvironmentID, input.SyncID, authz.GitOpsSyncModeConditions); err != nil {
 		return nil, err

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
-	import * as CodeBlock from '#lib/components/ui/code-block/index.js';
+	import CodePanel from '#lib/components/code-panel.svelte';
 	import { AlertIcon, DownloadIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { GLOBAL_SCOPE } from '#lib/types/role.js';
@@ -131,9 +131,17 @@
 	{/if}
 
 	{#if profileText}
-		<CodeBlock.Root size="sm">
-			<CodeBlock.Content code={profileText} class="max-h-96" />
-		</CodeBlock.Root>
+		<div class="max-h-96 overflow-auto rounded-md border">
+			<CodePanel
+				title={m.common_raw()}
+				value={profileText}
+				language="plaintext"
+				variant="plain"
+				statusBar={false}
+				autoHeight
+				readOnly
+			/>
+		</div>
 	{:else if hasScan && count === 0}
 		<p class="text-sm text-muted-foreground">{m.diagnostics_leaks_empty()}</p>
 	{/if}

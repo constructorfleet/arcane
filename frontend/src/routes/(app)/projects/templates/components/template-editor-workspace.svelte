@@ -5,10 +5,11 @@
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import CodePanel from '#lib/components/code-panel.svelte';
-	import { ComposeEditorSplit } from '#lib/components/compose/index.js';
 	import FormInput from '#lib/components/form/form-input.svelte';
+	import TemplateWorkspaceFiles from '#lib/components/workspace-editor/template-workspace-files.svelte';
 	import { ArrowLeftIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
+	import type { TemplateKind } from '#lib/types/template.js';
 	import type { FormInputs } from '#lib/types/ui/form.js';
 	import { preventDefault } from '#lib/utils/settings.svelte.js';
 
@@ -40,6 +41,7 @@
 		lockNameAndDescription = false,
 		onSubmit,
 		toolbarActions,
+		kind,
 		embedded = false
 	}: {
 		inputs: FormInputs<NamedTemplateValues>;
@@ -53,6 +55,7 @@
 		lockNameAndDescription?: boolean;
 		onSubmit: () => void;
 		toolbarActions: Snippet;
+		kind: TemplateKind;
 		embedded?: boolean;
 	} = $props();
 
@@ -124,11 +127,13 @@
 					</div>
 				</div>
 
-				<ComposeEditorSplit>
+				<TemplateWorkspaceFiles>
 					{#snippet compose()}
 						<CodePanel
 							title="compose.yaml"
+							variant="plain"
 							language="yaml"
+							validationMode="compose"
 							bind:value={inputs.composeContent.value}
 							error={inputs.composeContent.error ?? undefined}
 							readOnly={saving}
@@ -138,6 +143,7 @@
 							originalValue={originalCompose}
 							{enableDiff}
 							editorContext={{
+								composeTarget: kind === 'compose' ? undefined : 'stack',
 								envContent: inputs.envContent.value,
 								composeContents: [inputs.composeContent.value],
 								globalVariables: globalVariableMap
@@ -148,6 +154,7 @@
 					{#snippet env()}
 						<CodePanel
 							title=".env"
+							variant="plain"
 							language="env"
 							bind:value={inputs.envContent.value}
 							error={inputs.envContent.error ?? undefined}
@@ -164,7 +171,7 @@
 							}}
 						/>
 					{/snippet}
-				</ComposeEditorSplit>
+				</TemplateWorkspaceFiles>
 			</form>
 		</div>
 	</div>

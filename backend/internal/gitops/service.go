@@ -1207,6 +1207,38 @@ func (s *GitOpsSyncService) BrowseFiles(ctx context.Context, environmentID, id, 
 	}, nil
 }
 
+func (s *GitOpsSyncService) ReadBackupPreview(ctx context.Context, environmentID, id, filename, revision string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, defaultGitSyncTimeout)
+	defer cancel()
+	syncRecord, err := s.GetSyncByID(ctx, environmentID, id)
+	if err != nil {
+		return "", err
+	}
+	root := path.Clean(syncRecord.BackupDirectory)
+	if syncRecord.Mode != types.GitOpsSyncModeBackup || root == "." || filename == "" || filename == "." ||
+		path.IsAbs(filename) || path.Clean(filename) != filename || filename == ".." || strings.HasPrefix(filename, "../") {
+		return "", common.Classify(common.ErrValidation, errors.New("file must be within the backup directory"))
+	}
+	repository := syncRecord.Repository
+	if repository == nil {
+		return "", common.Classify(common.ErrValidation, errors.New("repository not found"))
+	}
+	authConfig, err := s.repoService.GetAuthConfig(ctx, repository)
+	if err != nil {
+		return "", err
+	}
+	repoPath, err := s.repoService.Clone(ctx, repository.URL, syncRecord.Branch, authConfig, kit.Ternary(revision == "", 1, 0))
+	if err != nil {
+		return "", err
+	}
+	defer s.repoService.Discard(ctx, repoPath)
+	content, err := s.repoService.ReadTextPreview(ctx, repoPath, path.Join(root, filename), revision)
+	if err != nil {
+		return "", common.Classify(common.ErrValidation, err)
+	}
+	return content, nil
+}
+
 func (r *backupRuntime) branchLock(repositoryID, branch string) *sync.Mutex {
 	r.mu.Lock()
 	defer r.mu.Unlock()

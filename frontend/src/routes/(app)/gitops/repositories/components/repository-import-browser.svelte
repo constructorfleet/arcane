@@ -193,12 +193,9 @@
 	const discovery = createQuery(() => ({
 		queryKey: ['repository-import-candidates', id, branch, kind] as const,
 		queryFn: async ({ queryKey: [, repositoryId, sourceBranch, sourceKind] }) => ({
-			...(await gitRepositoryService.browseFiles(
-				repositoryId,
-				sourceBranch,
-				undefined,
-				sourceKind === 'compose' ? 'project' : sourceKind
-			)),
+			...(await gitRepositoryService.browseFiles(repositoryId, sourceBranch, undefined, {
+				importKind: sourceKind === 'compose' ? 'project' : sourceKind
+			})),
 			sourceBranch
 		}),
 		enabled: canOnboard && !!branch,

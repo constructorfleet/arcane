@@ -183,6 +183,10 @@ type (
 		Files    []FileTreeNode `json:"files"`
 	}
 
+	GitRepositoryFilePreview struct {
+		Content string `json:"content"`
+	}
+
 	GitBranchInfo struct {
 		Name      string `json:"name"`
 		IsDefault bool   `json:"isDefault"`

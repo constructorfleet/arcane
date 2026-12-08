@@ -169,6 +169,19 @@ func RegisterGitOpsSyncs(api huma.API, syncService *GitOpsSyncService) {
 	)
 	handlerutil.RegisterSecured(
 		api,
+		handlerutil.Operation(
+			"readGitOpsBackupFile",
+			"GET",
+			syncPath+"/file",
+			"Preview backup file",
+			"Read a text file from a resource backup directory",
+			"GitOps Syncs",
+		),
+		authz.PermGitOpsRead,
+		h.ReadBackupFile,
+	)
+	handlerutil.RegisterSecured(
+		api,
 		huma.Operation{
 			OperationID: "previewGitOpsBackup",
 			Method:      http.MethodGet,

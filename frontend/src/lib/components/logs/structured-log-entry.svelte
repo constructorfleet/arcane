@@ -1,11 +1,10 @@
 <script lang="ts">
+	import CodePanel from '#lib/components/code-panel.svelte';
 	import * as Collapsible from '#lib/components/ui/collapsible/index.js';
 	import { ArrowDownIcon, ArrowRightIcon, CheckIcon, CopyIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
-
-	import StructuredLogJson from './structured-log-json.svelte';
 
 	interface Props {
 		data: Record<string, unknown>;
@@ -333,7 +332,15 @@
 
 				<div class="mt-3 border-t border-border pt-3">
 					{#if showDetails}
-						<StructuredLogJson json={jsonString} />
+						<CodePanel
+							title={m.common_raw()}
+							value={jsonString}
+							language="json"
+							variant="plain"
+							statusBar={false}
+							autoHeight
+							readOnly
+						/>
 					{/if}
 				</div>
 			</div>
