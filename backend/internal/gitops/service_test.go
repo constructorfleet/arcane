@@ -78,6 +78,12 @@ type (
 		submitted []types.SchedulerRequest
 		mu        sync.Mutex
 	}
+
+	projectImportTestTransport struct {
+		t       *testing.T
+		request types.GitComposeSourceImportRequest
+		calls   []string
+	}
 )
 
 var installBackupTestTransportOnce sync.Once
@@ -846,7 +852,7 @@ func (s *gitOpsBackupTestScheduler) submitCount() int {
 	return len(s.submitted)
 }
 
-func setupGitOpsBackupTestService(t *testing.T) *backupTestEnv {
+func setupGitOpsBackupTestService(t *testing.T, dockerHandler ...http.HandlerFunc) *backupTestEnv {
 	t.Helper()
 	installBackupTestTransport()
 
@@ -860,12 +866,23 @@ func setupGitOpsBackupTestService(t *testing.T) *backupTestEnv {
 	projectsDir := t.TempDir()
 	require.NoError(t, settingsService.UpdateSetting(ctx, "projectsDirectory", projectsDir))
 
+	handler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte("[]"))
+	})
+	if len(dockerHandler) > 0 {
+		handler = dockerHandler[0]
+	}
+	engine := httptest.NewServer(handler)
+	t.Cleanup(engine.Close)
+	dockerClient, err := mobyclient.New(mobyclient.WithHost(engine.URL), mobyclient.WithAPIVersion("1.41"))
+	require.NoError(t, err)
 	eventService := event.NewEventService(db, loadTestConfig(t), nil)
 	projectService := projectpkg.NewProjectService(projectpkg.ProjectServiceParams{
 		DB:              db,
 		SettingsService: settingsService,
 		EventService:    eventService,
-		DockerService:   newGitOpsTestDockerService(t, settingsService),
+		DockerService:   newGitOpsTestDockerService(t, settingsService).WithClient(dockerClient),
 		Config:          loadTestConfig(t),
 	})
 	repoService := gitrepo.NewGitRepositoryService(db, t.TempDir(), eventService, settingsService)
@@ -1718,4 +1735,61 @@ func TestProjectRepositoryImportSavesIncludeWithLocalBackingFiles(t *testing.T) 
 	backing, err := os.ReadFile(filepath.Join(root, "runtime", "app.env"))
 	require.NoError(t, err)
 	require.Equal(t, "FIXTURE_VALUE=works\n", string(backing))
+}
+
+func TestProjectRepositoryImportTargetsOnlyTheSelectedProjectHost(t *testing.T) {
+	fixture := setupGitOpsBackupTestService(t)
+	request := types.GitComposeSourceImportRequest{
+		RepositoryID: "repo-backup", Branch: "main", ComposePath: "projects/demo/compose.yml", ProjectName: "demo",
+	}
+	for _, host := range []string{"host-a", "host-b"} {
+		require.NoError(t, fixture.db.Create(&environment.Environment{
+			BaseModel: database.BaseModel{ID: host}, Name: host, Enabled: true,
+		}).Error)
+	}
+	transport := &projectImportTestTransport{t: t, request: request}
+	fixture.service.projectImportTransport = transport
+	result, err := fixture.service.ImportComposeSource(t.Context(), "host-b", request, types.SystemUser)
+	require.NoError(t, err)
+	require.Equal(t, &types.GitComposeSourceImportResponse{ID: "host-b-project", Name: "demo"}, result)
+	require.Equal(t, []string{"sync:host-b", "import:host-b"}, transport.calls)
+	require.NoDirExists(t, filepath.Join(fixture.projectsDir, "demo"))
+}
+
+func (p *projectImportTestTransport) SyncRepositoriesToEnvironment(_ context.Context, id string) error {
+	p.calls = append(p.calls, "sync:"+id)
+	return nil
+}
+
+func (p *projectImportTestTransport) ProxyJSONRequest(_ context.Context, id, method, path string, body []byte, result any) error {
+	p.calls = append(p.calls, "import:"+id)
+	require.Equal(p.t, http.MethodPost, method)
+	require.Equal(p.t, "/api/agents/0/gitops/compose-source", path)
+	var request types.GitComposeSourceImportRequest
+	require.NoError(p.t, json.Unmarshal(body, &request))
+	require.Equal(p.t, p.request, request)
+	*result.(*types.ApiResponse[types.GitComposeSourceImportResponse]) = types.ApiResponse[types.GitComposeSourceImportResponse]{
+		Success: true, Data: types.GitComposeSourceImportResponse{ID: id + "-project", Name: "demo"},
+	}
+	return nil
+}
+
+func TestProjectRepositoryImportRejectsAmbiguousObservedProject(t *testing.T) {
+	fixture := setupGitOpsBackupTestService(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`[
+			{"Id":"first","Labels":{"com.docker.compose.project":"demo","com.docker.compose.service":"web",
+			 "com.docker.compose.project.working_dir":"/srv/a","com.docker.compose.project.config_files":"/srv/a/compose.yaml"}},
+			{"Id":"second","Labels":{"com.docker.compose.project":"demo","com.docker.compose.service":"other",
+			 "com.docker.compose.project.working_dir":"/srv/b","com.docker.compose.project.config_files":"/srv/b/compose.yaml"}}
+		]`))
+	})
+	pushRemoteCommit(t, fixture.remote, fixture.repoURL, "Project source", map[string]string{
+		"projects/demo/compose.yml": "services: {web: {image: busybox}}\n",
+	})
+	_, err := fixture.service.ImportComposeSource(t.Context(), "0", types.GitComposeSourceImportRequest{
+		RepositoryID: "repo-backup", Branch: "main", ComposePath: "projects/demo/compose.yml", ProjectName: "demo",
+	}, types.SystemUser)
+	require.ErrorIs(t, err, common.ErrConflict)
+	require.NoDirExists(t, filepath.Join(fixture.projectsDir, "demo"))
 }

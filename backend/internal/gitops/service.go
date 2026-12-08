@@ -3,10 +3,12 @@ package gitops
 import (
 	"cmp"
 	"context"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"net/http"
 	"net/url"
 	"path"
 	"path/filepath"
@@ -32,6 +34,7 @@ import (
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
+	"getarcane.dev/arcane/v3/internal/environment"
 	"getarcane.dev/arcane/v3/internal/event"
 	"getarcane.dev/arcane/v3/internal/gitops/children/backup"
 	gitopssync "getarcane.dev/arcane/v3/internal/gitops/children/sync"
@@ -43,6 +46,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
 	"getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/internal/swarm"
+	"getarcane.dev/arcane/v3/pkg/agent"
 	"getarcane.dev/arcane/v3/pkg/gitutil"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/arcane/v3/pkg/httpx"
@@ -54,13 +58,19 @@ import (
 )
 
 type (
+	projectImportTransport interface {
+		ProxyJSONRequest(ctx context.Context, environmentID, method, path string, body []byte, out any) error
+		SyncRepositoriesToEnvironment(ctx context.Context, environmentID string) error
+	}
+
 	GitOpsSyncService struct {
-		db              *database.DB
-		repoService     *gitrepo.GitRepositoryService
-		projectService  *projectpkg.ProjectService
-		eventService    *event.EventService
-		settingsService *settings.SettingsService
-		swarmService    *swarm.SwarmService
+		projectImportTransport projectImportTransport
+		db                     *database.DB
+		repoService            *gitrepo.GitRepositoryService
+		projectService         *projectpkg.ProjectService
+		eventService           *event.EventService
+		settingsService        *settings.SettingsService
+		swarmService           *swarm.SwarmService
 
 		jobs         *entityjobs.Registry
 		engine       *flow.Engine
@@ -96,6 +106,7 @@ type (
 
 		DB              *database.DB
 		RepoService     *gitrepo.GitRepositoryService
+		RemoteTransport environment.RemoteTransport
 		ProjectService  *projectpkg.ProjectService
 		SwarmService    *swarm.SwarmService
 		EventService    *event.EventService
@@ -218,12 +229,13 @@ func (s *GitOpsSyncService) validateLifecycleConfig(ctx context.Context, current
 
 func NewGitOpsSyncService(p GitOpsSyncServiceParams) *GitOpsSyncService {
 	s := &GitOpsSyncService{
-		db:              p.DB,
-		repoService:     p.RepoService,
-		projectService:  p.ProjectService,
-		eventService:    p.EventService,
-		settingsService: p.SettingsService,
-		swarmService:    p.SwarmService,
+		db:                     p.DB,
+		repoService:            p.RepoService,
+		projectImportTransport: p.RemoteTransport,
+		projectService:         p.ProjectService,
+		eventService:           p.EventService,
+		settingsService:        p.SettingsService,
+		swarmService:           p.SwarmService,
 		jobs: entityjobs.New(entityjobs.Config{
 			Lifecycle:      p.Ctx,
 			Scheduler:      p.Scheduler,
@@ -918,9 +930,6 @@ func (s *GitOpsSyncService) DeleteSync(ctx context.Context, environmentID, id st
 }
 
 func (s *GitOpsSyncService) ImportComposeSource(ctx context.Context, environmentID string, req types.GitComposeSourceImportRequest, actor types.Actor) (*types.GitComposeSourceImportResponse, error) {
-	if environmentID != "0" {
-		return nil, common.Classify(common.ErrBadRequest, errors.New("source import requires the local Compose project store"))
-	}
 	ctx, cancel := context.WithTimeout(ctx, defaultGitSyncTimeout)
 	defer cancel()
 	repository, err := s.repoService.GetRepositoryByID(ctx, req.RepositoryID)
@@ -930,6 +939,9 @@ func (s *GitOpsSyncService) ImportComposeSource(ctx context.Context, environment
 	if !repository.Enabled {
 		return nil, common.Classify(common.ErrBadRequest, errors.New("git repository is disabled"))
 	}
+	if environmentID != types.LocalDockerEnvironmentID {
+		return s.importComposeSourceOnHost(ctx, environmentID, req)
+	}
 	maxFiles, maxSize, maxBinary := s.getEnvironmentSyncLimits(ctx)
 	return s.sync.ImportComposeSource(ctx, &projectpkg.GitOpsSync{
 		Repository: repository, EnvironmentID: environmentID,
@@ -937,6 +949,39 @@ func (s *GitOpsSyncService) ImportComposeSource(ctx context.Context, environment
 		ComposePath: strings.TrimSpace(req.ComposePath), SyncDirectory: true,
 		MaxSyncFiles: maxFiles, MaxSyncTotalSize: maxSize, MaxSyncBinarySize: maxBinary,
 	}, actor, req.Revision)
+}
+
+func (s *GitOpsSyncService) importComposeSourceOnHost(ctx context.Context, environmentID string, req types.GitComposeSourceImportRequest) (*types.GitComposeSourceImportResponse, error) {
+	var host environment.Environment
+	if err := s.db.WithContext(ctx).Where("id = ? AND enabled = ?", environmentID, true).Take(&host).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, common.Classify(common.ErrNotFound, errors.New("project deploy host is unavailable"))
+		}
+		return nil, err
+	}
+	if err := s.projectImportTransport.SyncRepositoriesToEnvironment(ctx, environmentID); err != nil {
+		return nil, fmt.Errorf("sync repositories to project deploy host: %w", err)
+	}
+	body, err := json.Marshal(req)
+	if err != nil {
+		return nil, err
+	}
+	var response types.ApiResponse[types.GitComposeSourceImportResponse]
+	if proxyErr := s.projectImportTransport.ProxyJSONRequest(ctx, environmentID, http.MethodPost, "/api/agents/0/gitops/compose-source", body, &response); proxyErr != nil {
+		if status, ok := errors.AsType[*agent.StatusError](proxyErr); ok {
+			switch status.StatusCode {
+			case http.StatusBadRequest:
+				return nil, common.Classify(common.ErrBadRequest, proxyErr)
+			case http.StatusConflict:
+				return nil, common.Classify(common.ErrConflict, proxyErr)
+			}
+		}
+		return nil, fmt.Errorf("import source on project deploy host: %w", proxyErr)
+	}
+	if !response.Success || response.Data.ID == "" {
+		return nil, errors.New("project deploy host did not return a saved project")
+	}
+	return &response.Data, nil
 }
 
 func (s *GitOpsSyncService) readImportedStack(ctx context.Context, environmentID string, req types.GitStackSourceImportRequest) (*types.SwarmStackSource, error) {

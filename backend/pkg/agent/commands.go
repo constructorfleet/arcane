@@ -112,6 +112,7 @@ var (
 		{Method: http.MethodPost, PathPattern: "/api/agents/{id}/projects/{projectId}/build", CommandName: "project.build"},
 		{Method: http.MethodPatch, PathPattern: "/api/agents/{id}/projects/{projectId}/tags", CommandName: "project.tags.update"},
 
+		{Method: http.MethodPost, PathPattern: "/api/agents/{id}/gitops/compose-source", CommandName: "project.source.import"},
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/gitops/syncs", CommandName: "gitops_sync.list"},
 		{Method: http.MethodPost, PathPattern: "/api/agents/{id}/gitops/syncs", CommandName: "gitops_sync.create"},
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/gitops/syncs/{syncId}", CommandName: "gitops_sync.inspect"},

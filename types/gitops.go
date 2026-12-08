@@ -44,8 +44,9 @@ type (
 	}
 
 	GitComposeSourceImportResponse struct {
-		ID   string `json:"id"`
-		Name string `json:"name"`
+		ID              string `json:"id"`
+		Name            string `json:"name"`
+		MatchedObserved bool   `json:"matchedObserved,omitempty"`
 	}
 
 	GitRepository struct {

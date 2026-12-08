@@ -5145,5 +5145,9 @@
   "git_repository_no_projects": "No projects found on this branch.",
   "git_service_review_existing": "Onboard existing service",
   "git_service_review_new": "Import as new service",
-  "edit_labels": "Edit labels"
+  "edit_labels": "Edit labels",
+  "deploy_host": "Deploy host",
+  "existing_project_matched": "Matched running Project on this host",
+  "repository_import_subtitle": "Select repository resources to save as managed sources.",
+  "selected": "Selected"
 }

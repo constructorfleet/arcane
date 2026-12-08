@@ -55,9 +55,5 @@ func (s *Service) ImportComposeSource(ctx context.Context, target *projectpkg.Gi
 	if err != nil {
 		return nil, err
 	}
-	project, err := s.projectService.CreateProject(ctx, options)
-	if err != nil {
-		return nil, err
-	}
-	return &types.GitComposeSourceImportResponse{ID: project.ID, Name: project.Name}, nil
+	return s.projectService.ImportRepositorySource(ctx, options)
 }

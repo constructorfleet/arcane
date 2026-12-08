@@ -228,8 +228,8 @@
 	const actionButtons: ActionButton[] = $derived.by(() => {
 		const buttons: ActionButton[] = [];
 		if (canCreateProject) {
-			const canImport = hasPermission('projects:create', '0') && hasPermission('git-repositories:read', '');
-			buttons.push(createComposeResourceAction('compose', canImport, '0'));
+			const canImport = hasPermission('git-repositories:read', '');
+			buttons.push(createComposeResourceAction('compose', canImport, data.environmentId));
 		}
 		if (canDeployProject) {
 			buttons.push({

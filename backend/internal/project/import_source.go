@@ -1,6 +1,7 @@
 package project
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/docker/compose/v5/pkg/api"
 	"github.com/moby/moby/client"
 	"go.yaml.in/yaml/v4"
 
@@ -18,6 +20,7 @@ import (
 	acfstypes "kit.getarcane.app/acfs/types"
 
 	"getarcane.dev/arcane/v3/internal/common"
+	"getarcane.dev/arcane/v3/internal/project/children/listing"
 	"getarcane.dev/arcane/v3/pkg/projects"
 	"getarcane.dev/types/v3"
 )
@@ -58,6 +61,36 @@ func ComposeImportOptions(name, entry string, files []projects.SyncFile, actor t
 		return options, common.Classify(common.ErrBadRequest, errors.New("source Compose file is empty"))
 	}
 	return options, nil
+}
+
+// ImportRepositorySource saves the repository source on the Docker host that owns it.
+func (s *ProjectService) ImportRepositorySource(ctx context.Context, options CreateProjectOptions) (*types.GitComposeSourceImportResponse, error) {
+	name := cmp.Or(projects.ComposeContentProjectName(options.ComposeContent), options.Name)
+	var matchedObserved bool
+	if !s.config.ControlPlane {
+		containers, err := s.dockerService.ListContainers(ctx, true)
+		if err != nil {
+			return nil, fmt.Errorf("list Projects on deploy host: %w", err)
+		}
+		members := listing.ObservedComposeContainers(containers, nil)[projects.NormalizeProjectName(name)]
+		if len(members) > 0 {
+			workingDir := members[0].Labels[api.WorkingDirLabel]
+			configFiles := members[0].Labels[api.ConfigFilesLabel]
+			for _, member := range members {
+				if workingDir == "" || configFiles == "" || member.Labels[api.WorkingDirLabel] != workingDir ||
+					member.Labels[api.ConfigFilesLabel] != configFiles {
+					return nil, common.Classify(common.ErrConflict, errors.New("multiple or unverifiable Compose sources use this Project name on the deploy host"))
+				}
+			}
+			matchedObserved = true
+		}
+	}
+
+	project, err := s.CreateProject(ctx, options)
+	if err != nil {
+		return nil, err
+	}
+	return &types.GitComposeSourceImportResponse{ID: project.ID, Name: project.Name, MatchedObserved: matchedObserved}, nil
 }
 
 // AdoptComposeContainer copies the project directory recorded by an existing

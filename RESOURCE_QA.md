@@ -655,6 +655,22 @@ The project and shared-value follow-ups below remain open. The repo review
 reports affected service fields and resource definitions. More elaborate
 semantic diffing and project host matching still need their own coverage.
 
+### Host-aware Project import
+
+- [x] Verified in QA with a socketless control plane and two isolated Docker
+      engines. Both agents reported a discovered Project named `qa-project`.
+      Importing from the browser to Host B saved its bundle and opened its
+      Compose page. Both original containers survived the save. Host A stayed
+      discovered, with no matching bundle written to its storage.
+- [x] Confirmed the selected Project's **Deploy saved source** action used the
+      saved repository environment on Host B. Host A kept its original
+      container and environment.
+- [x] Reject competing Compose source directories for the same name on a single
+      host. A second import into an existing managed bundle returns a conflict
+      and preserves its files.
+- [ ] Add review and missing-input reconciliation for saved Project bundles.
+      Validate this separately from save-only onboarding of discovered Projects.
+
 ### Shared inputs and local overrides
 
 - [x] Persist the binding between a shared value and its backing file in a
@@ -938,6 +954,11 @@ Deferred for a separate inventory and workflow review.
       backups, and container source actions. Verify the affected browser workflows.
 
 ## Repository import entry points
+
+- [x] Stack and Project import use the shared page header and candidate table.
+      Keep Repository and Branch side by side. Use the table search to match
+      candidate names and paths, and apply selection to visible rows. The Project
+      import acceptance check covers this on desktop and mobile in both themes.
 
 - [x] Use the same Create menu, automatic repository discovery, and type-specific
       naming for stacks, services, and projects. Verify mixed repository candidates

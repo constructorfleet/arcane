@@ -1,3 +1,8 @@
+# 3.0.1-cf.132
+
+- Import Projects on the chosen deploy host. A same-named Project on another host stays independent. Saving source leaves running containers alone.
+- Use the shared resource header and table controls for Stack and Project imports. Repository and Branch sit together above searchable candidates.
+
 # 3.0.1-cf.131
 
 - Resolve a Compose Project include’s own environment and working directory during repository discovery and import. Keep include and backing file paths inside the repository source.

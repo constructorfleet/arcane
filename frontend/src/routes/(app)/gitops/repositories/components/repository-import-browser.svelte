@@ -14,8 +14,8 @@
 	import { swarmEnvironmentsQueryOptions } from '#lib/components/swarm/swarm-environments.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
-	import { ArrowLeftIcon, ProjectsIcon, StacksIcon } from '#lib/icons/index.js';
-	import { ResourcePageLayout, type ActionButton } from '#lib/layouts/index.js';
+	import { ArrowLeftIcon, CheckIcon, ProjectsIcon, StacksIcon } from '#lib/icons/index.js';
+	import { ResourcePageLayout, type ActionButton, type StatCardConfig } from '#lib/layouts/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { gitRepositoryListQuery } from '#lib/query/git-repositories.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
@@ -71,10 +71,16 @@
 		...swarmEnvironmentsQueryOptions('swarm-stacks:create'),
 		enabled: kind !== 'compose'
 	}));
-	const environments = $derived(managerQuery.data?.managers ?? []);
+	const environments = $derived(
+		kind === 'compose' ? readableEnvironments('projects:create') : (managerQuery.data?.managers ?? [])
+	);
 	let target = $state(untrack(() => page.url.searchParams.get('env') ?? ''));
 	const env = $derived(
-		kind === 'compose' ? '0' : environments.some(({ id }) => id === target) ? target : (environments[0]?.id ?? '')
+		environments.some(({ id }) => id === target)
+			? target
+			: kind === 'stack' || environments.length === 1
+				? (environments[0]?.id ?? '')
+				: ''
 	);
 	const chosenBranch = $derived(page.url.searchParams.get('branch') ?? '');
 	const branch = $derived(
@@ -119,15 +125,24 @@
 		savedEnv?: string;
 		savedProjectId?: string;
 		needsSopsKey?: boolean;
+		matchedObserved?: boolean;
 	};
 
 	let loadedBranch = $state('');
 	let entries = $state<ImportEntry[]>([]);
 	let selectedIds = $state<string[]>([]);
 	let requestOptions = $state<SearchPaginationSortRequest>({ pagination: { page: 1, limit: -1 } });
+	const visibleEntries = $derived.by(() => {
+		const term = requestOptions.search?.trim().toLowerCase();
+		return term
+			? entries.filter(({ name, sourceName, path }) =>
+					[name, sourceName, path].some((value) => value.toLowerCase().includes(term))
+				)
+			: entries;
+	});
 	const items = $derived({
-		data: loadedBranch === branch ? entries : [],
-		pagination: { currentPage: 1, totalPages: 1, totalItems: entries.length, itemsPerPage: entries.length }
+		data: loadedBranch === branch ? visibleEntries : [],
+		pagination: { currentPage: 1, totalPages: 1, totalItems: visibleEntries.length, itemsPerPage: visibleEntries.length }
 	});
 	const columns = $derived([
 		{ accessorKey: 'sourceName', title: resource, cell: SourceResource },
@@ -164,8 +179,18 @@
 		return entry.status !== 'saved' && !badNames.has(entry.id);
 	}
 
-	const eligible = $derived(entries.filter(canImportEntry));
+	const eligible = $derived(visibleEntries.filter(canImportEntry));
 	const selected = $derived(eligible.filter(({ id }) => selectedIds.includes(id)));
+	const statCards = $derived<StatCardConfig[]>([
+		{ title: m.common_total(), value: entries.length, icon: resourceIcon, iconColor: 'text-warning' },
+		{ title: m.selected(), value: selected.length, icon: CheckIcon },
+		{
+			title: m.imported_stack(),
+			value: entries.filter(({ status }) => status === 'saved').length,
+			icon: CheckIcon,
+			iconColor: 'text-success'
+		}
+	]);
 	$effect(() => {
 		const eligibleIds = new Set(eligible.map(({ id }) => id));
 		const current = untrack(() => selectedIds);
@@ -175,10 +200,9 @@
 	const isDatastore = $derived(repositoryUses.storageRepositoryIds.has(id));
 	const isBackup = $derived(repositoryUses.backupRepositoryIds.has(id));
 	const canOnboard = $derived(
-		!!env &&
+		environments.length > 0 &&
 			!settingsStore.readOnly &&
 			hasPermission('git-repositories:read', '') &&
-			(kind !== 'compose' || hasPermission('projects:create', env)) &&
 			repository?.enabled === true &&
 			(repository.uses?.includes('import') ?? (!repositoryUses.pending && !isDatastore && !isBackup))
 	);
@@ -234,6 +258,7 @@
 	});
 	const ready = $derived(
 		canOnboard &&
+			!!env &&
 			!!loadedBranch &&
 			loadedBranch === branch &&
 			!scanning &&
@@ -271,7 +296,7 @@
 	const actionButtons = $derived<ActionButton[]>(
 		canOnboard
 			? [
-					...(environments.length > 1
+					...(kind === 'stack' && environments.length > 1
 						? [
 								{
 									id: 'destination',
@@ -318,6 +343,7 @@
 					if (kind === 'compose') {
 						const saved = await projectService.importGitSource(env, { ...request, projectName: entry.name });
 						entry.savedProjectId = saved.id;
+						entry.matchedObserved = saved.matchedObserved;
 					} else {
 						const review = reviewed.find(({ entry: candidate }) => candidate.id === entry.id);
 						const saved = await swarmService.importStackSource(env, {
@@ -406,6 +432,7 @@
 {#snippet DestinationName({ item }: { item: ImportEntry })}
 	{#if item.status === 'saved'}
 		<a class="text-primary hover:underline" href={savedPath(item)}>{m.imported_stack()} · {item.name}</a>
+		{#if item.matchedObserved}<p class="text-sm text-muted-foreground">{m.existing_project_matched()}</p>{/if}
 		{#if item.needsSopsKey}<p class="text-sm text-muted-foreground">{m.swarm_secret_needs_sops_key()}</p>{/if}
 	{:else}
 		<Input aria-label={nameLabel} bind:value={item.name} disabled={importing} />
@@ -435,7 +462,8 @@
 
 <ResourcePageLayout
 	{title}
-	subtitle={canOnboard && branchOptions.length === 1 ? branch : undefined}
+	subtitle={m.repository_import_subtitle()}
+	statCards={canOnboard || chooseRepository ? statCards : []}
 	actionButtons={reviewed.length ? [] : actionButtons}
 >
 	{#snippet leading()}
@@ -500,34 +528,61 @@
 					/>
 				</div>
 			</section>
-		{:else if chooseRepository}
-			<div class="max-w-md">
-				<SearchableSelect
-					items={repositoryOptions}
-					value={id}
-					aria-label={m.git_sync_repository()}
-					selectText={repositories.isPending ? m.common_loading() : m.git_sync_repository()}
-					disabled={importing}
-					onSelect={selectRepository}
-				/>
+		{:else}
+			<div class="flex flex-col gap-2 sm:flex-row">
+				{#if chooseRepository || (canOnboard && branchOptions.length > 1)}
+					<div class="grid w-full max-w-lg auto-cols-fr grid-flow-col gap-2">
+						{#if chooseRepository}
+							<SearchableSelect
+								items={repositoryOptions}
+								value={id}
+								aria-label={m.git_sync_repository()}
+								selectText={repositories.isPending ? m.common_loading() : m.git_sync_repository()}
+								disabled={importing}
+								class="w-full min-w-0"
+								menuWidth="wide"
+								onSelect={selectRepository}
+							/>
+						{/if}
+						{#if canOnboard && branchOptions.length > 1}
+							<SearchableSelect
+								items={branchOptions.map(({ name }) => ({ value: name, label: name }))}
+								value={branch}
+								aria-label={m.git_sync_branch()}
+								onSelect={selectBranch}
+								disabled={importing}
+								class="w-full min-w-0"
+								menuWidth="wide"
+							/>
+						{/if}
+					</div>
+				{/if}
+				{#if kind === 'compose' && environments.length}
+					<div class="w-full max-w-xs">
+						<SearchableSelect
+							items={environments.map(({ id, name }) => ({ value: id, label: name }))}
+							value={env}
+							aria-label={m.deploy_host()}
+							selectText={m.deploy_host()}
+							disabled={importing}
+							class="w-full min-w-0"
+							onSelect={(host) => {
+								target = host;
+								selectedIds = [];
+								entries = entries.map(({ id, path, sourceName, name }) => ({ id, path, sourceName, name }));
+							}}
+						/>
+					</div>
+				{/if}
 			</div>
-			{#if !id && repositories.isSuccess && !repositoryOptions.length}<p>{m.git_repository_no_import_sources()}</p>{/if}
+			{#if chooseRepository && !id && repositories.isSuccess && !repositoryOptions.length}
+				<p>{m.git_repository_no_import_sources()}</p>
+			{/if}
 		{/if}
 		{#if !isDatastore && !isBackup}
 			{#if loadError || repositories.isError}<p role="alert">{loadError || extractApiErrorMessage(repositories.error)}</p>{/if}
 		{/if}
 		{#if canOnboard && !reviewed.length}
-			{#if branchOptions.length > 1}
-				<div class="max-w-md">
-					<SearchableSelect
-						items={branchOptions.map(({ name }) => ({ value: name, label: name }))}
-						value={branch}
-						aria-label={m.git_sync_branch()}
-						onSelect={selectBranch}
-						disabled={importing}
-					/>
-				</div>
-			{/if}
 			{#if scanning}
 				<p role="status">{m.git_repository_scanning()}</p>
 			{:else if discovery.isError}
@@ -544,18 +599,19 @@
 					mobileCard={MobileCard}
 					canSelectRow={canImportEntry}
 					selectionDisabled={importing}
-					withoutSearch
+					withoutFilters
 					withoutPagination
 					allowMobileList
 					listOnly
 				>
 					{#snippet emptyState()}
 						<p>
-							{{
-								stack: m.git_repository_no_stacks,
-								service: m.git_repository_no_services,
-								compose: m.git_repository_no_projects
-							}[kind]()}
+							{requestOptions.search?.trim()
+								? m.common_no_results_found()
+								: {
+										stack: m.git_repository_no_stacks,
+										compose: m.git_repository_no_projects
+									}[kind]()}
 						</p>
 					{/snippet}
 				</ArcaneTable>

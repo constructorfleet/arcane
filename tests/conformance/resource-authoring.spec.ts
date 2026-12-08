@@ -7,10 +7,12 @@ import { contractNode, contractProject, contractTasks } from './fixtures/node-pr
 
 test.use({ baseURL: process.env.HIVEMIND_ACCEPTANCE_URL || 'http://127.0.0.1:4176' });
 
-test('Projects imports an editable Git copy without requesting a sync or a deploy', async ({
-	page
-}) => {
+test('Project import saves to the selected host without requesting a deploy', async ({ page }) => {
 	const api = await installResourcePageAPI(page, {
+		environments: [
+			resourceEnvironment,
+			{ ...resourceEnvironment, id: 'worker-b', name: 'Worker B' }
+		],
 		responses: {
 			'/projects': resourcePage([]),
 			'/projects/tags': { success: true, data: [] },
@@ -24,16 +26,26 @@ test('Projects imports an editable Git copy without requesting a sync or a deplo
 			]),
 			'/gitops/repositories/fixture-repo/files': {
 				success: true,
-				data: { files: [{ name: 'compose.yml', path: 'copy/compose.yaml', type: 'file' }] }
+				data: {
+					files: [
+						{ name: 'compose.yml', path: 'copy/compose.yaml', type: 'file' },
+						{ name: 'compose.yml', path: 'other/compose.yml', type: 'file' }
+					]
+				}
 			},
 			'/gitops/repositories/fixture-repo/branches': {
 				success: true,
-				data: { branches: [{ name: 'main', isDefault: true }] }
+				data: {
+					branches: [
+						{ name: 'main', isDefault: true },
+						{ name: 'stable', isDefault: false }
+					]
+				}
 			}
 		}
 	});
 	let submitted: unknown;
-	await page.route('**/api/agents/0/gitops/compose-source', async (route) => {
+	await page.route('**/api/agents/worker-b/gitops/compose-source', async (route) => {
 		submitted = route.request().postDataJSON();
 		return route.fulfill({
 			json: { success: true, data: { id: contractProject.id, name: 'copy' } }
@@ -44,14 +56,44 @@ test('Projects imports an editable Git copy without requesting a sync or a deplo
 	await page.getByRole('button', { name: 'New Project', exact: true }).click();
 	await page.getByRole('menuitem', { name: 'Import from repository', exact: true }).click();
 	await expect(page).toHaveURL(/\/gitops\/repositories\/import/);
-	await expect(page.getByRole('heading', { name: 'Import projects', exact: true })).toBeVisible();
+	const header = page
+		.locator('header')
+		.filter({ has: page.getByRole('heading', { name: 'Import projects', exact: true }) });
+	await expect(
+		header.getByText('Select repository resources to save as managed sources.', { exact: true })
+	).toBeVisible();
+	await expect(header.getByText('Total', { exact: true })).toBeVisible();
+	await expect(header.getByText('Selected', { exact: true })).toBeVisible();
+	await expect(header.getByText('Imported', { exact: true })).toBeVisible();
 	await page.getByRole('combobox', { name: 'Git Repository' }).click();
 	await page.getByRole('option', { name: 'Fixture repository' }).click();
+	const repository = page.getByRole('combobox', { name: 'Git Repository', exact: true });
+	const branch = page.getByRole('combobox', { name: 'Branch', exact: true });
+	await expect(branch).toBeVisible();
+	const [repositoryBounds, branchBounds] = await Promise.all([
+		repository.boundingBox(),
+		branch.boundingBox()
+	]);
+	expect(repositoryBounds).not.toBeNull();
+	expect(branchBounds).not.toBeNull();
+	expect(branchBounds!.y).toBeCloseTo(repositoryBounds!.y, 0);
+	expect(branchBounds!.x).toBeGreaterThanOrEqual(repositoryBounds!.x + repositoryBounds!.width);
+	await page.getByRole('combobox', { name: 'Deploy host' }).click();
+	await page.getByRole('option', { name: 'Worker B', exact: true }).click();
+
+	const search = page
+		.locator('[data-table-contract="repository-import-candidates"]')
+		.getByRole('textbox', { name: 'Search…', exact: true });
+	await expect(page.getByRole('button', { name: 'Actions for other', exact: true })).toBeVisible();
+	await search.fill('copy/compose');
+	await expect(page.getByRole('button', { name: 'Actions for other', exact: true })).toHaveCount(0);
 	await expect(page.getByRole('textbox', { name: 'Project name' })).toHaveValue('copy');
 	await page.getByRole('button', { name: 'Actions for copy', exact: true }).click();
 	await page.getByRole('menuitem', { name: 'Import', exact: true }).click();
 	await page.getByRole('link', { name: 'Imported · copy', exact: true }).click();
-	await expect(page).toHaveURL(new RegExp(`/projects/${contractProject.id}.*tab=compose`));
+	await expect(page).toHaveURL(
+		new RegExp(`/projects/${contractProject.id}.*env=worker-b.*tab=compose`)
+	);
 	expect(submitted).toEqual({
 		repositoryId: 'fixture-repo',
 		branch: 'main',

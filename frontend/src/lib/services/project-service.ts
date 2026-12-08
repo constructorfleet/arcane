@@ -37,7 +37,7 @@ class ProjectService extends BaseAPIService {
 	async importGitSource(
 		environmentId: string,
 		source: { repositoryId: string; branch: string; composePath: string; projectName: string; revision?: string }
-	): Promise<{ id: string; name: string }> {
+	): Promise<{ id: string; name: string; matchedObserved?: boolean }> {
 		return this.handleResponse(this.api.post(`/agents/${environmentId}/gitops/compose-source`, source));
 	}
 
