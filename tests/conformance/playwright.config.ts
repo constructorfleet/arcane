@@ -7,6 +7,8 @@ export default defineConfig({
 	forbidOnly: !!process.env.CI,
 	retries: 0,
 	failOnFlakyTests: !!process.env.CI,
+	// Scoped resource views can require several sequential reads and retries on CI runners.
+	expect: { timeout: process.env.CI ? 15_000 : 5_000 },
 	reporter: [['list'], ['html', { outputFolder: '../.report/conformance-html', open: 'never' }]],
 	outputDir: '../.report/conformance-results',
 	use: {

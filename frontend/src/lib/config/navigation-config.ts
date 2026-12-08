@@ -130,6 +130,7 @@ export const navigationItems: NavigationSections = {
 		}
 	],
 	configurationItems: [
+		{ title: m.cluster(), url: resolve('/(app)/swarm/cluster'), icon: ClusterIcon, accessSurfaceId: 'route.swarm.cluster' },
 		{
 			title: m.git_repositories_title(),
 			url: resolve('/(app)/gitops/repositories'),
@@ -197,7 +198,6 @@ export const navigationItems: NavigationSections = {
 		{ title: 'Nodes', url: resolve('/(app)/swarm/nodes'), icon: NodesIcon, accessSurfaceId: 'route.swarm.nodes' },
 		{ title: 'Tasks', url: resolve('/(app)/swarm/tasks'), icon: TasksIcon, accessSurfaceId: 'route.swarm.tasks' },
 		{ title: 'Stacks', url: resolve('/(app)/swarm/stacks'), icon: StacksIcon, accessSurfaceId: 'route.swarm.stacks' },
-		{ title: 'Cluster', url: resolve('/(app)/swarm/cluster'), icon: ClusterIcon, accessSurfaceId: 'route.swarm.cluster' },
 		{ title: 'Configs', url: resolve('/(app)/swarm/configs'), icon: ConfigsIcon, accessSurfaceId: 'route.swarm.configs' },
 		{ title: 'Secrets', url: resolve('/(app)/swarm/secrets'), icon: SecretsIcon, accessSurfaceId: 'route.swarm.secrets' }
 	],
@@ -470,14 +470,7 @@ const defaultMobilePinnedItems: NavigationItem[] = [
 );
 
 export function getSwarmNavigationItems(swarmEnabled: boolean | undefined): NavigationItem[] {
-	if (swarmEnabled) {
-		return navigationItems.swarmItems;
-	}
-	if (swarmEnabled === false && !environmentStore.shown.some((env) => featureStore.isSwarmEnabled(env.id, false))) {
-		return [];
-	}
-
-	return navigationItems.swarmItems.filter((item) => item.url === resolve('/(app)/swarm/cluster'));
+	return swarmEnabled ? navigationItems.swarmItems : [];
 }
 
 export function getPodmanNavigationItems(statuses: Record<string, PodmanStatus>): NavigationItem[] {

@@ -16,7 +16,10 @@ export function useEasyJoinCandidates() {
 	const candidatesQuery = createQuery(() => {
 		const environments = managerEnvironments;
 		return {
-			queryKey: queryKeys.swarm.joinCandidates(environments.map((env) => env.id).join(','), user.current),
+			queryKey: [
+				...queryKeys.swarm.joinCandidates(environments.map((env) => env.id).join(','), user.current),
+				'manager-by-candidate'
+			],
 			enabled: environments.length > 0,
 			queryFn: async ({ signal }): Promise<Record<string, string>> => {
 				const { byEnvironment } = await readEachEnvironment(
@@ -46,12 +49,6 @@ export function useEasyJoinCandidates() {
 	return {
 		managerFor(environmentId: string): string | undefined {
 			return managerByCandidate[environmentId];
-		},
-		isCandidate(environmentId: string) {
-			return managerByCandidate[environmentId] !== undefined;
-		},
-		async refresh() {
-			if (managerEnvironmentIds.length > 0) await candidatesQuery.refetch();
 		}
 	};
 }

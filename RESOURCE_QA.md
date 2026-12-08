@@ -734,13 +734,13 @@ direct links. Navigation visibility is independent of authorization.
 
 ## Swarm Cluster administration discussion
 
-Deferred for separate design and implementation.
+QA-CLUSTER-01 covers Overview, Hosts, and the membership and Easy Join entry points.
 
 Treat the cluster as the unit of configuration and deployment, including
 installations that manage a single cluster. The same scope applies whether
 or not HiveMind adds a global cluster selector.
 
-- [ ] Put Cluster administration and Git Repositories under **Configuration**
+- [x] Put Cluster administration and Git Repositories under **Configuration**
       as cluster-scoped objects. Keep Projects, Templates, and Variables
       under **Deploy**, scoped to the cluster.
 - [x] Inventory the current System and Settings pages and their controls.
@@ -749,20 +749,38 @@ or not HiveMind adds a global cluster selector.
       cluster, HiveMind installation, individual host, or account before
       changing navigation or persistence.
 
-- [ ] Use the shared table components for discovered hosts running a HiveMind
+- [x] Use the shared table components for discovered hosts running a HiveMind
       agent. Show host discovery and Swarm membership independently. A host is
       a Swarm node once membership is confirmed, even before it runs a workload.
-- [ ] Give eligible hosts join-specific actions. After a successful join,
-      resolve the confirmed cluster and node identity and link to Node details.
+- [x] Give eligible hosts join-specific actions and link confirmed Swarm
+      members to Node details through the manager that returned their identity.
+- [x] Verify a real host join and the transition to Node details in isolated
+      Swarm QA. A disposable host joined as a worker through Easy Join. The Hosts
+      link opened its Node details via the QA manager, and the API ID matched the
+      worker ID reported by both Docker engines.
+- [ ] Exercise host initialization, unlock, and leave through the UI on disposable hosts.
 - [ ] Decide how to identify and display multiple Swarm clusters. Discuss a
       global cluster selector and how it would carry the selected cluster
       through navigation, resource lists, actions, and deep links.
-- [ ] Replace the inherited **Inspect Cluster** slide-out on host rows with a
+- [x] Replace the inherited **Inspect Cluster** slide-out on host rows with a
       cluster-level Overview and any cluster-specific tabs agreed in the design.
 - [ ] Confirm the product boundary for hosts outside Swarm. The preferred scope
       is a Swarm-first HiveMind that treats standalone Docker hosts as candidates
       to join. Projects still run on selected Swarm nodes via standalone Compose
       when a workload needs features unavailable to Swarm services.
+
+Cluster route coverage lives in `tests/conformance/cluster-pages.spec.ts`.
+The new Overview and Hosts checks failed on the previous implementation,
+and the Agents list check reproduced the Easy Join dialog. The fixtures
+separate connected workers, unjoined candidates, mismatched IDs, and offline
+hosts. They cover direct Hosts links, the scoped join request, permissions,
+and the return paths for membership and Easy Join.
+
+- Automated QA passed 48 Cluster and Storage & Limits checks across desktop
+  and mobile, 51 desktop Swarm regression checks, and both shared table checks.
+- A signed-in preview against the isolated QA backend rendered Overview and
+  the Hosts table. Easy Join and the resulting Node details link also passed
+  against the isolated QA Swarm.
 
 ### QA-STORAGE-01 · Split Storage & Limits
 

@@ -32,9 +32,9 @@
 	import { getEnvironmentStatusVariant, isEnvironmentOnline, resolveEnvironmentStatus } from '#lib/utils/docker.js';
 	import { getEnvironmentTypeLabel, resolveEnvironmentTransport } from '#lib/utils/environments.js';
 	import { capitalizeFirstLetter } from '#lib/utils/formatting.js';
+	import { clusterJoinHref } from '#lib/utils/resource-navigation.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
-	import EasyJoinDialog from '../../swarm/cluster/components/easy-join-dialog.svelte';
 	import EnvironmentUpgradeMenuItem from './environment-upgrade-menu-item.svelte';
 	import EnvironmentVersionCell from './environment-version-cell.svelte';
 
@@ -59,9 +59,6 @@
 	let showUpgradeDialog = $state(false);
 	let selectedEnvironmentForUpgrade = $state<Environment | null>(null);
 	let selectedVersionInfoForUpgrade = $state<VersionInfo | null>(null);
-	let easyJoinDialogOpen = $state(false);
-	let easyJoinSession = $state(0);
-	let easyJoinTarget = $state<Environment | null>(null);
 	const easyJoinCandidates = useEasyJoinCandidates();
 
 	const canInstallUpdates = $derived(hasPermission('environments:update', GLOBAL_SCOPE));
@@ -78,14 +75,8 @@
 		return transport === 'websocket' ? 'purple' : 'blue';
 	}
 
-	function canEasyJoin(item: Environment): boolean {
-		return item.id !== '0' && item.enabled && isEnvironmentOnline(item) && easyJoinCandidates.isCandidate(item.id);
-	}
-
-	function openEasyJoin(item: Environment) {
-		easyJoinSession += 1;
-		easyJoinTarget = item;
-		easyJoinDialogOpen = true;
+	function joinManagerFor(item: Environment): string | undefined {
+		return item.id !== '0' && item.enabled && isEnvironmentOnline(item) ? easyJoinCandidates.managerFor(item.id) : undefined;
 	}
 
 	async function handleDeleteOne(id: string, hostname: string) {
@@ -331,10 +322,13 @@
 			]}
 		/>
 
-		{#if canEasyJoin(item)}
-			<DropdownMenu.Item onclick={() => openEasyJoin(item)}>
-				<ConnectionIcon class="size-4" />
-				{m.swarm_easy_join_action()}
+		{#if joinManagerFor(item)}
+			<DropdownMenu.Item>
+				{#snippet child({ props })}
+					<a {...props} href={clusterJoinHref(joinManagerFor(item)!, item.id)}>
+						<ConnectionIcon class="size-4" />{m.swarm_easy_join_action()}
+					</a>
+				{/snippet}
 			</DropdownMenu.Item>
 		{/if}
 
@@ -400,12 +394,3 @@
 	environmentId={selectedEnvironmentForUpgrade?.id}
 	bind:upgrading={isLoading.upgrading}
 />
-
-{#key `${easyJoinSession}:${easyJoinTarget ? easyJoinCandidates.managerFor(easyJoinTarget.id) : ''}`}
-	<EasyJoinDialog
-		bind:open={easyJoinDialogOpen}
-		managerEnvironmentId={easyJoinTarget ? easyJoinCandidates.managerFor(easyJoinTarget.id) : undefined}
-		targetEnvironmentId={easyJoinTarget?.id}
-		onComplete={easyJoinCandidates.refresh}
-	/>
-{/key}

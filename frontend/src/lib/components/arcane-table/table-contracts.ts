@@ -14,6 +14,11 @@ export type TableContract = { owner: string } & (
 
 // Every production table declares its owning schema; shared renderers forward that contract.
 export const tableContracts = {
+	'cluster-hosts': {
+		owner: 'routes/(app)/swarm/cluster/components/cluster-hosts-table.svelte',
+		kind: 'resource',
+		identity: { column: 'name', resource: 'host', icon: 'AgentIcon', navigation: 'available-target' }
+	},
 	'project-file-resources': {
 		owner: 'routes/(app)/projects/components/project-file-resources.svelte',
 		kind: 'resource',

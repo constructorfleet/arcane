@@ -12,16 +12,13 @@
 	import { environmentHref, readableEnvironments, readEachEnvironment } from '#lib/utils/environments.js';
 	import { bytes } from '#lib/utils/formatting.js';
 
+	import { clusterNodesQuery } from '../cluster-nodes-query';
 	import { hasConnectedAgent, hasReplicaShortfall, listClusterResources, summarizeNodes } from '../cluster-overview';
 
 	let { clusterId, managers, revision }: { clusterId: string; managers: EnvironmentRef[]; revision: number } = $props();
 	const nodeManager = $derived(managers.find((manager) => hasPermission('swarm-nodes:list', manager.id)));
 	const serviceManager = $derived(managers.find((manager) => hasPermission('swarm-services:list', manager.id)));
-	const nodesQuery = createQuery(() => ({
-		queryKey: ['swarm', nodeManager?.id, 'cluster-overview-nodes', revision],
-		queryFn: () => listClusterResources((request) => swarmService.getNodes(request, nodeManager!.id), 'hostname'),
-		enabled: !!nodeManager
-	}));
+	const nodesQuery = createQuery(() => clusterNodesQuery(nodeManager?.id, revision));
 	const servicesQuery = createQuery(() => ({
 		queryKey: ['swarm', serviceManager?.id, 'cluster-overview-services', revision],
 		queryFn: () => listClusterResources((request) => swarmService.getServices(request, serviceManager!.id), 'name'),

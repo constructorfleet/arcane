@@ -71,6 +71,18 @@ const accessSurfaces: AccessSurface[] = routeResources.map(([id, path], index) =
 }));
 
 accessSurfaces.push({
+	id: 'route.swarm.cluster',
+	kind: 'route',
+	url: '/swarm/cluster',
+	label: 'Cluster',
+	accessMode: 'permissions',
+	matchMode: 'any-of',
+	scopeMode: 'env-plus-global',
+	permissions: ['swarm:read'],
+	fallbackOrder: 100
+});
+
+accessSurfaces.push({
 	id: 'settings.category.limits',
 	kind: 'settings-category',
 	url: '/system/limits',
@@ -177,6 +189,9 @@ export async function installResourcePageAPI(page: Page, options: ResourcePageAP
 		'/settings/authentication': settings,
 		'/app/version': version,
 		'/version': version,
+		...Object.fromEntries(
+			environmentItems.map(({ id }) => [`/agents/${id}/version`, { success: true, data: version }])
+		),
 		'/swarm/status': {
 			success: true,
 			data: { enabled: true, clusterId: 'cluster-contract', controlAvailable: true }

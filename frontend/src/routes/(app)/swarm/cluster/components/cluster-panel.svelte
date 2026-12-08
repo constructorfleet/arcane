@@ -7,7 +7,6 @@
 	import { CopyButton } from '#lib/components/ui/copy-button/index.js';
 	import * as InputGroup from '#lib/components/ui/input-group/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
-	import { ResponsiveDialog } from '#lib/components/ui/responsive-dialog/index.js';
 	import { Switch } from '#lib/components/ui/switch/index.js';
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import { EyeOffIcon, EyeOnIcon, SettingsIcon, NodesIcon } from '#lib/icons/index.js';
@@ -53,7 +52,7 @@
 	const unlockKey = $derived(unlockKeyQuery.data?.unlockKey ?? '');
 	let showManagerToken = $state(false);
 	let showWorkerToken = $state(false);
-	let securityDialogOpen = $state(false);
+	let securityOpen = $state(false);
 	const isSwarmInitialized = $derived(!!swarmInfo?.id);
 
 	const initForm = $state({
@@ -189,7 +188,7 @@
 			setLoadingState: (value) => (isLoading.leave = value),
 			onSuccess: async () => {
 				toast.success(m.swarm_cluster_leave_success());
-				securityDialogOpen = false;
+				securityOpen = false;
 				await refresh();
 			}
 		});
@@ -209,7 +208,7 @@
 			onSuccess: async () => {
 				toast.success(m.swarm_cluster_unlock_success());
 				unlockInput = '';
-				securityDialogOpen = false;
+				securityOpen = false;
 				await refresh();
 			}
 		});
@@ -286,8 +285,9 @@
 							<ArcaneButton
 								action="inspect"
 								customLabel={m.common_actions()}
-								onclick={() => (securityDialogOpen = true)}
-								disabled={!hasPermission('swarm:unlock', environmentId)}
+								onclick={() => (securityOpen = !securityOpen)}
+								aria-expanded={securityOpen}
+								disabled={!hasPermission('swarm:unlock', environmentId) && !hasPermission('swarm:leave', environmentId)}
 							/>
 						</Card.Action>
 					</Card.Header>
@@ -547,45 +547,50 @@
 		{/if}
 	</div>
 
-	<ResponsiveDialog
-		bind:open={securityDialogOpen}
-		title={m.swarm_cluster_unlock_leave_title()}
-		description={m.swarm_cluster_unlock_leave_subtitle()}
-		contentClass="sm:max-w-lg"
-	>
-		<div class="space-y-6 py-4">
-			<div class="space-y-3">
-				{#if unlockKey}
-					<div class="flex items-center justify-between gap-3 rounded-lg border border-border/60 bg-muted/15 px-3 py-2 text-sm">
-						<span class="text-muted-foreground">{m.swarm_cluster_stat_unlock_key()}</span>
-						<CopyButton text={unlockKey} />
+	{#if isSwarmInitialized && securityOpen}
+		<Card.Root>
+			<Card.Header>
+				<Card.Title>{m.swarm_cluster_unlock_leave_title()}</Card.Title>
+				<Card.Description>{m.swarm_cluster_unlock_leave_subtitle()}</Card.Description>
+			</Card.Header>
+			<Card.Content>
+				<div class="space-y-6 py-4">
+					<div class="space-y-3">
+						{#if unlockKey}
+							<div
+								class="flex items-center justify-between gap-3 rounded-lg border border-border/60 bg-muted/15 px-3 py-2 text-sm"
+							>
+								<span class="text-muted-foreground">{m.swarm_cluster_stat_unlock_key()}</span>
+								<CopyButton text={unlockKey} />
+							</div>
+						{/if}
+						<Input placeholder={m.swarm_cluster_unlock_key_placeholder()} bind:value={unlockInput} mono size="sm" />
+						<div class="flex items-center gap-2">
+							<ArcaneButton
+								action="save"
+								customLabel={m.swarm_cluster_unlock_action()}
+								onclick={handleUnlock}
+								disabled={!hasPermission('swarm:unlock', environmentId) || isLoading.unlock}
+								loading={isLoading.unlock}
+							/>
+						</div>
 					</div>
-				{/if}
-				<Input placeholder={m.swarm_cluster_unlock_key_placeholder()} bind:value={unlockInput} mono size="sm" />
-				<div class="flex items-center gap-2">
-					<ArcaneButton
-						action="save"
-						customLabel={m.swarm_cluster_unlock_action()}
-						onclick={handleUnlock}
-						disabled={!hasPermission('swarm:unlock', environmentId) || isLoading.unlock}
-						loading={isLoading.unlock}
-					/>
-				</div>
-			</div>
 
-			<div class="space-y-3 border-t pt-4">
-				<label class="flex items-center gap-2 text-sm">
-					<input type="checkbox" bind:checked={leaveForce} />
-					{m.swarm_cluster_force_leave()}
-				</label>
-				<ArcaneButton
-					action="remove"
-					customLabel={m.swarm_cluster_leave_action()}
-					onclick={handleLeave}
-					disabled={!hasPermission('swarm:leave', environmentId) || isLoading.leave}
-					loading={isLoading.leave}
-				/>
-			</div>
-		</div>
-	</ResponsiveDialog>
+					<div class="space-y-3 border-t pt-4">
+						<label class="flex items-center gap-2 text-sm">
+							<input type="checkbox" bind:checked={leaveForce} />
+							{m.swarm_cluster_force_leave()}
+						</label>
+						<ArcaneButton
+							action="remove"
+							customLabel={m.swarm_cluster_leave_action()}
+							onclick={handleLeave}
+							disabled={!hasPermission('swarm:leave', environmentId) || isLoading.leave}
+							loading={isLoading.leave}
+						/>
+					</div>
+				</div>
+			</Card.Content>
+		</Card.Root>
+	{/if}
 </div>

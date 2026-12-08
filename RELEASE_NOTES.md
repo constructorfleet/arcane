@@ -1,3 +1,10 @@
+# 3.0.1-cf.125
+
+- Move Cluster under Configuration. Separate fleet health in Overview from agent connectivity and Swarm membership in Hosts.
+- Use the shared table for hosts. Open Node details only when the connected agent reports the matching Swarm node ID.
+- Open host membership and Easy Join on dedicated pages. Easy Join uses the same page from Cluster and Agents and preserves the return path.
+- Desktop and mobile Chromium tests covered the Cluster flows. In the isolated QA Swarm, a disposable host joined as a worker and its Hosts link opened Node details for the verified Docker node ID.
+
 # 3.0.1-cf.124
 
 - Move the settings from Storage & Limits to Managed Storage, Cluster host settings, System Limits, and Backups. Old Storage & Limits links open Managed Storage settings with their selected target.

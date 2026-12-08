@@ -1,5 +1,6 @@
+import type { EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
 import type { Paginated } from '#lib/types/base.js';
-import type { SwarmNode, SwarmServiceSummary } from '#lib/types/swarm.js';
+import type { SwarmNode, SwarmRuntimeStatus, SwarmServiceSummary } from '#lib/types/swarm.js';
 import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 
 export async function listClusterResources<T extends { id: string }>(
@@ -43,3 +44,5 @@ export function summarizeNodes(nodes: SwarmNode[]) {
 export function hasReplicaShortfall(service: SwarmServiceSummary): boolean {
 	return (service.mode === 'replicated' || service.mode === 'global') && service.runningReplicas < service.replicas;
 }
+
+export type ClusterHost = { environment: EnvironmentRef; status?: SwarmRuntimeStatus };

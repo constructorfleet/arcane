@@ -34,11 +34,11 @@
 	import { createDashboardWidget, pinDashboardAction } from '#lib/utils/dashboard-layout.js';
 	import { isEnvironmentOnline, resolveEnvironmentStatus } from '#lib/utils/docker.js';
 	import { changedFields } from '#lib/utils/payload.js';
+	import { clusterJoinHref } from '#lib/utils/resource-navigation.js';
 	import { createSettingsForm } from '#lib/utils/settings-form.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	import EditableName from '../../projects/components/editable-name.svelte';
-	import EasyJoinDialog from '../../swarm/cluster/components/easy-join-dialog.svelte';
 	import ConnectionAgentTab from './components/connection-agent-tab.svelte';
 	import EngineInfoTab from './components/engine-info-tab.svelte';
 	import {
@@ -75,8 +75,6 @@
 	let isRestartingTunnel = $state(false);
 	let isGeneratingToken = $state(false);
 	let generatedEnrollment = $state<DeploymentSnippet | null>(null);
-	let easyJoinDialogOpen = $state(false);
-	let easyJoinSession = $state(0);
 	let nameInputRef = $state<HTMLInputElement | null>(null);
 	const easyJoinCandidates = useEasyJoinCandidates();
 
@@ -107,11 +105,10 @@
 	let showMTLSDownloads = $derived(
 		canPairEnvironments && runtimeEnvironment.id !== '0' && (runtimeEnvironment.agentSecurityMode === 'mtls' || hasMTLSAssets)
 	);
-	let canEasyJoin = $derived(
-		runtimeEnvironment.id !== '0' &&
-			runtimeEnvironment.enabled &&
-			isCurrentlyOnline &&
-			easyJoinCandidates.isCandidate(runtimeEnvironment.id)
+	const joinManager = $derived(
+		runtimeEnvironment.id !== '0' && runtimeEnvironment.enabled && isCurrentlyOnline
+			? easyJoinCandidates.managerFor(runtimeEnvironment.id)
+			: undefined
 	);
 	let headerActions = $derived.by((): ActionButton[] => {
 		const actions: ActionButton[] = [];
@@ -188,15 +185,12 @@
 				createDashboardWidget('environment', { environmentIds: [environment.id] })
 			)
 		);
-		if (canEasyJoin) {
+		if (joinManager) {
 			actions.push({
 				id: 'easy-join',
 				action: 'create',
 				label: m.swarm_easy_join_action(),
-				onclick: () => {
-					easyJoinSession += 1;
-					easyJoinDialogOpen = true;
-				},
+				href: clusterJoinHref(joinManager, runtimeEnvironment.id),
 				icon: ConnectionIcon
 			});
 		}
@@ -682,12 +676,3 @@
 		{/if}
 	{/snippet}
 </TabbedPageLayout>
-
-{#key `${easyJoinSession}:${easyJoinCandidates.managerFor(runtimeEnvironment.id)}`}
-	<EasyJoinDialog
-		bind:open={easyJoinDialogOpen}
-		managerEnvironmentId={easyJoinCandidates.managerFor(runtimeEnvironment.id)}
-		targetEnvironmentId={runtimeEnvironment.id}
-		onComplete={easyJoinCandidates.refresh}
-	/>
-{/key}
