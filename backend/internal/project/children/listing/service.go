@@ -195,8 +195,17 @@ func StatusCounts(records []types.ProjectRecord, snapshot Snapshot) types.Projec
 			stopped++
 		}
 	}
+	discovered := ObservedRows(snapshot, KnownComposeProjectNames(records), "")
+	for _, project := range discovered {
+		switch project.Status {
+		case types.ProjectStatusRunning, types.ProjectStatusPartiallyRunning:
+			running++
+		case types.ProjectStatusStopped:
+			stopped++
+		}
+	}
 	return types.ProjectStatusCounts{
-		TotalProjects:    len(records),
+		TotalProjects:    len(records) + len(discovered),
 		RunningProjects:  running,
 		StoppedProjects:  stopped,
 		ArchivedProjects: archived,
@@ -398,26 +407,7 @@ func (s *Service) DiscoveredUpdateRows(
 	knownProjectNames map[string]struct{},
 	iconCatalog string,
 ) []types.Project {
-	containersByProject := make(map[string][]container.Summary)
-	for _, c := range composeContainers {
-		if docker.ComposeServiceLabel(c.Labels) == "" {
-			continue
-		}
-		projectName := docker.ComposeProjectLabel(c.Labels)
-		if projectName == "" {
-			continue
-		}
-		if _, exists := knownProjectNames[projectName]; exists {
-			continue
-		}
-		if normalized := projects.NormalizeProjectName(projectName); normalized != "" {
-			if _, exists := knownProjectNames[normalized]; exists {
-				continue
-			}
-		}
-
-		containersByProject[projectName] = append(containersByProject[projectName], c)
-	}
+	containersByProject := ObservedComposeContainers(composeContainers, knownProjectNames)
 
 	if len(containersByProject) == 0 {
 		return nil

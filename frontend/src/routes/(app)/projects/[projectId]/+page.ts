@@ -46,11 +46,12 @@ export const load: PageLoad = async ({ params, parent, url }) => {
 		project = operationResult.data;
 	}
 
-	void queryClient.prefetchQuery(projectWorkspaceFolderQuery(envId, params.projectId, ''));
+	if (!project.isDiscovered) void queryClient.prefetchQuery(projectWorkspaceFolderQuery(envId, params.projectId, ''));
 
-	const { globalVariables, globalVariablesError } = userHasPermission(user, 'variables:list')
-		? await loadGlobalVariables(queryClient)
-		: { globalVariables: [], globalVariablesError: null };
+	const { globalVariables, globalVariablesError } =
+		!project.isDiscovered && userHasPermission(user, 'variables:list')
+			? await loadGlobalVariables(queryClient)
+			: { globalVariables: [], globalVariablesError: null };
 
 	const editorState = {
 		name: project.name || '',

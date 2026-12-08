@@ -1,3 +1,9 @@
+# 3.0.1-cf.129
+
+- Show standalone Compose projects discovered on connected hosts in the Projects inventory before onboarding.
+- Open observed Project details and onboard on the original Docker host. Saving source replaces the observed entry without deploying or restarting its containers.
+- Verified desktop and mobile navigation, discovery and pagination, and save-only onboarding with a disposable two-service project.
+
 # 3.0.1-cf.128
 
 - Give Swarm node labels a dedicated Labels tab and link to it from the node row’s Edit labels action.

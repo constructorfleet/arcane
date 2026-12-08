@@ -12,7 +12,7 @@ import { hasPermission, isGlobalAdmin } from '#lib/utils/auth.js';
 import { environmentHref } from '#lib/utils/environments.js';
 import { resourceDetailHref } from '#lib/utils/resource-navigation.js';
 import { tryCatch } from '#lib/utils/try-catch.js';
-import { composeWorkloadQuery, swarmSourceAction, swarmSourceQuery } from '#lib/utils/workload-source.js';
+import { composeOnboardHref, composeWorkloadQuery, swarmSourceAction, swarmSourceQuery } from '#lib/utils/workload-source.js';
 
 export function useContainerSource(
 	getContainer: () =>
@@ -74,8 +74,7 @@ export function useContainerSource(
 			container.labels?.['com.docker.compose.project.config_files']
 		)
 			return { label: m.onboard_project(), href: undefined };
-		const query = new URLSearchParams({ fromContainers: container.id, fromEnv: env });
-		return { label: m.onboard_project(), href: `${resolve('/(app)/projects/new')}?${query}` };
+		return { label: m.onboard_project(), href: composeOnboardHref(container.id, env) };
 	});
 
 	async function open() {

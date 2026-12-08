@@ -43,7 +43,7 @@
 	} from '#lib/utils/compose-flow.js';
 	import { destinationEnvironmentId, environmentName } from '#lib/utils/environments.js';
 	import { resourceDetailHref } from '#lib/utils/resource-navigation.js';
-	import { previousResourcePath } from '#lib/utils/resource-parent.js';
+	import { contextualResourceHref, previousResourcePath } from '#lib/utils/resource-parent.js';
 	import { preventDefault, createForm } from '#lib/utils/settings.svelte.js';
 	import {
 		getTemplateEditorValidationState,
@@ -270,7 +270,13 @@
 						queryClient.invalidateQueries({ queryKey: queryKeys.containers.detail(destination, id) })
 					)
 				]);
-				await goto(backHref, { refreshAll: true });
+				const previous = new URL(backHref, page.url.href);
+				const observed = resolve('/(app)/projects/[projectId]', { projectId: `compose:${data.sourceContainerName}` });
+				const target =
+					previous.pathname === observed
+						? contextualResourceHref(href, new URL(previousResourcePath(previous.href, '/projects'), page.url.href).href)
+						: backHref;
+				await goto(target, { refreshAll: true });
 			}
 		});
 	}

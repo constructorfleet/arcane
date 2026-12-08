@@ -2026,9 +2026,17 @@ func (s *ProjectService) projectContent(ctx context.Context, projectID string) (
 
 func (s *ProjectService) GetProjectDetails(ctx context.Context, projectID string, opts types.ProjectDetailsOptions) (types.Project, error) {
 	proj, err := s.GetProjectFromDatabaseByID(ctx, projectID)
+	if errors.Is(err, common.ErrNotFound) && strings.HasPrefix(projectID, "compose:") {
+		return s.getObservedProjectDetails(ctx, projectID)
+	}
 	if err != nil {
 		return types.Project{}, err
 	}
+	return s.getSavedProjectDetails(ctx, proj, opts)
+}
+
+func (s *ProjectService) getSavedProjectDetails(ctx context.Context, proj *Project, opts types.ProjectDetailsOptions) (types.Project, error) {
+	projectID := proj.ID
 	projectsDir, projectsDirErr := s.GetProjectsDirectory(ctx)
 	if projectsDirErr != nil {
 		// Relative paths and the .env.global selection layer degrade without a projects directory.
@@ -2484,6 +2492,42 @@ func (s *ProjectService) ListAllProjects(ctx context.Context) ([]Project, error)
 	return items, nil
 }
 
+func (s *ProjectService) discoveredProjectRows(ctx context.Context, snapshot listing.Snapshot) ([]types.Project, error) {
+	if len(snapshot.Containers) == 0 {
+		return nil, nil
+	}
+	var saved []Project
+	if err := s.db.WithContext(ctx).Select("name", "compose_project_name").Find(&saved).Error; err != nil {
+		return nil, fmt.Errorf("load saved project names for Compose discovery: %w", err)
+	}
+	return listing.ObservedRows(snapshot, listing.KnownComposeProjectNames(projectRecords(saved)), IconCatalogForContext(ctx)), nil
+}
+
+func (s *ProjectService) getObservedProjectDetails(ctx context.Context, projectID string) (types.Project, error) {
+	snapshot := s.listing.Snapshot(ctx)
+	if snapshot.Err != nil {
+		return types.Project{}, snapshot.Err
+	}
+	rows, err := s.discoveredProjectRows(ctx, snapshot)
+	if err != nil {
+		return types.Project{}, err
+	}
+	for _, row := range rows {
+		if row.ID == projectID {
+			return row, nil
+		}
+	}
+	return types.Project{}, common.ErrNotFound
+}
+
+func (s *ProjectService) observedRowsForProjectList(ctx context.Context, snapshot listing.Snapshot, filters map[string]string) ([]types.Project, error) {
+	archiveOnly, _ := kit.ParseBool(filters["archived"])
+	if archiveOnly || strings.TrimSpace(filters["tags"]) != "" || strings.TrimSpace(filters["updates"]) != "" {
+		return nil, nil
+	}
+	return s.discoveredProjectRows(ctx, snapshot)
+}
+
 func (s *ProjectService) ListProjects(ctx context.Context, params pagination.QueryParams) ([]types.Project, pagination.Response, error) {
 	updatesFilter := strings.TrimSpace(params.Filters["updates"])
 	query := s.db.WithContext(ctx).Model(&Project{})
@@ -2502,8 +2546,13 @@ func (s *ProjectService) ListProjects(ctx context.Context, params pagination.Que
 		)
 	}
 
-	// Update and label filters page in memory over the container snapshot; otherwise the database pages.
-	paginateInDB := updatesFilter == "" && strings.TrimSpace(params.Filters["label"]) == ""
+	snapshot := s.listing.Snapshot(ctx)
+	discovered, err := s.observedRowsForProjectList(ctx, snapshot, params.Filters)
+	if err != nil {
+		return nil, pagination.Response{}, err
+	}
+	// Merge container discoveries into the same filtered and sorted page as saved projects.
+	paginateInDB := len(discovered) == 0 && updatesFilter == "" && strings.TrimSpace(params.Filters["label"]) == ""
 	if !paginateInDB && params.Limit != -1 {
 		params.Limit = kit.Ternary(params.Limit <= 0, 20, min(params.Limit, 100))
 	}
@@ -2534,7 +2583,6 @@ func (s *ProjectService) ListProjects(ctx context.Context, params pagination.Que
 		return nil, pagination.Response{}, fmt.Errorf("load project tags: %w", tagsErr)
 	}
 	env := s.newProjectMetadataEnv(ctx, nil)
-	snapshot := s.listing.Snapshot(ctx)
 	// Live-inferred service counts are persisted over stored zeros, since SQL sorts and paginates on service_count.
 	items, inferredCounts := listing.Rows(env.projectsRoots, IconCatalogForContext(ctx), projectRecords(projectsArray), snapshot, tags.Group(tagRows))
 	for chunk := range slices.Chunk(slices.Collect(maps.Keys(inferredCounts)), inferredServiceCountBatchSize) {
@@ -2553,6 +2601,7 @@ func (s *ProjectService) ListProjects(ctx context.Context, params pagination.Que
 			break
 		}
 	}
+	items = append(items, discovered...)
 	if updatesFilter != "" {
 		s.preloadGitOpsSyncs(ctx, env, projectsArray)
 		items = s.enrichProjectsWithUpdateInfo(ctx, projectsArray, items, true, env)
@@ -3834,13 +3883,7 @@ func (s *ProjectService) MatchWorkloadContainers(ctx context.Context, projectID 
 	if !errors.Is(err, common.ErrNotFound) || !discovered || name == "" {
 		return nil, err
 	}
-	var matched []container.Summary
-	for _, item := range containers {
-		if docker.ComposeProjectLabel(item.Labels) == name {
-			matched = append(matched, item)
-		}
-	}
-	return matched, nil
+	return listing.ObservedComposeContainers(containers, nil)[name], nil
 }
 
 func (s *ProjectService) projectServices(ctx context.Context, projectID string) ([]types.ProjectRuntimeService, error) {

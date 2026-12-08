@@ -5,6 +5,7 @@ import { m } from '#lib/paraglide/messages.js';
 import { queryKeys } from '#lib/query/query-keys.js';
 import { projectService } from '#lib/services/project-service.js';
 import { swarmService } from '#lib/services/swarm-service.js';
+import type { Project } from '#lib/types/project.js';
 import type { SwarmStackSource } from '#lib/types/swarm.js';
 
 import { extractApiErrorStatus } from './api.js';
@@ -82,4 +83,21 @@ export function composeWorkloadQuery(name: string, environmentId: string) {
 		queryFn: () => projectService.getProjectsForEnvironment(environmentId, request),
 		enabled: !!name && hasPermission('projects:read', environmentId)
 	});
+}
+
+export function composeOnboardHref(containerId: string, environmentId: string) {
+	const query = new URLSearchParams({ fromContainers: containerId, fromEnv: environmentId });
+	return `${resolve('/(app)/projects/new')}?${query}`;
+}
+
+export function projectOnboardHref(project: Project | undefined, environmentId: string) {
+	if (
+		!project?.isDiscovered ||
+		project.redeployDisabled ||
+		!hasPermission('projects:create', environmentId) ||
+		!hasPermission('containers:read', environmentId)
+	)
+		return;
+	const runtime = project.runtimeServices?.find((service) => service.containerId);
+	if (runtime?.containerId) return composeOnboardHref(runtime.containerId, environmentId);
 }

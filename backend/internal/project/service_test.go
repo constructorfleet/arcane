@@ -5384,6 +5384,73 @@ func TestProjectService_ArchiveProject_LiveVerificationErrorPolicy(t *testing.T)
 	assert.True(t, archived.IsArchived)
 }
 
+func TestProjectService_DiscoversRunningComposeWithoutSaving(t *testing.T) {
+	ctx := t.Context()
+	db := setupProjectTestDB(t)
+	settingsService, err := newSettingsServiceForTest(t, ctx, db)
+	require.NoError(t, err)
+	root := t.TempDir()
+	require.NoError(t, settingsService.UpdateSetting(ctx, "projectsDirectory", root))
+	require.NoError(t, db.Create(&Project{
+		ID: "saved-id", Name: "saved", Path: createComposeProjectDir(t, root, "saved"),
+		Status: ProjectStatusRunning,
+	}).Error)
+	running := []container.Summary{
+		{ID: "camera-one", State: container.StateRunning, Image: "frigate:latest", Labels: map[string]string{
+			api.ProjectLabel: "camera", api.ServiceLabel: "camera", api.WorkingDirLabel: "/opt/camera",
+		}},
+		{ID: "camera-two", State: container.StateRunning, Image: "frigate:latest", Labels: map[string]string{
+			api.ProjectLabel: "camera", api.ServiceLabel: "camera", api.WorkingDirLabel: "/opt/camera",
+		}},
+		{ID: "one-off", State: container.StateRunning, Labels: map[string]string{
+			api.ProjectLabel: "one-off", api.ServiceLabel: "one-off", api.OneoffLabel: "true",
+		}},
+		{ID: "task", State: container.StateRunning, Labels: map[string]string{
+			api.ProjectLabel: "swarm-task", api.ServiceLabel: "swarm-task", "com.docker.swarm.service.id": "service",
+		}},
+		{
+			ID: "saved", State: container.StateRunning, Image: "nginx:alpine",
+			Labels: map[string]string{api.ProjectLabel: "saved", api.ServiceLabel: "app"},
+		},
+	}
+	server := configureProjectRuntimeDocker(t, running)
+	dockerService := newSettingsDockerService(t, newTestDockerClient(t, server))
+	service := NewProjectService(ProjectServiceParams{
+		DB: db, SettingsService: settingsService, DockerService: dockerService,
+		EventService: event.NewEventService(db, &config.Config{}, nil),
+		ImageService: image.NewImageService(image.ImageServiceParams{DB: db}),
+		BuildService: testBuildBuilder{}, KVService: kv.NewKVService(db),
+		ContainerRegistryService:    newProjectTestRegistryService(db, dockerService, settingsService),
+		RegistryCredentialsProvider: testRegistryCredentials,
+	})
+
+	items, page, err := service.ListProjects(ctx, pagination.QueryParams{Limit: 1, Sort: "name", Order: pagination.SortAsc})
+	require.NoError(t, err)
+	require.Len(t, items, 1)
+	require.Equal(t, "compose:camera", items[0].ID)
+	assert.True(t, items[0].IsDiscovered)
+	assert.Equal(t, string(ProjectStatusRunning), items[0].Status)
+	assert.Equal(t, 1, items[0].ServiceCount, "replicas are one Compose service")
+	assert.Equal(t, int64(2), page.TotalItems)
+	details, err := service.GetProjectDetails(ctx, items[0].ID, types.ProjectDetailsOptions{})
+	require.NoError(t, err)
+	require.Equal(t, "/opt/camera", details.Path)
+	require.Len(t, details.RuntimeServices, 2, "both running containers remain visible")
+	counts, err := service.GetProjectStatusCounts(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, 2, counts.TotalProjects)
+	assert.Equal(t, 2, counts.RunningProjects)
+	var savedCount int64
+	require.NoError(t, db.Model(&Project{}).Count(&savedCount).Error)
+	assert.Equal(t, int64(1), savedCount, "discovery never creates a project record")
+	require.NoError(t, db.Create(&Project{ID: "saved-camera", Name: "camera", Path: createComposeProjectDir(t, root, "camera")}).Error)
+	items, _, err = service.ListProjects(ctx, pagination.QueryParams{Limit: -1, Search: "camera"})
+	require.NoError(t, err)
+	require.Len(t, items, 1)
+	assert.Equal(t, "saved-camera", items[0].ID, "a saved Project replaces its observed row")
+	assert.False(t, items[0].IsDiscovered)
+}
+
 func TestProjectService_ListProjects_PersistsInferredServiceCount(t *testing.T) {
 	db := setupProjectTestDB(t)
 	settingsService, err := newSettingsServiceForTest(t, t.Context(), db)

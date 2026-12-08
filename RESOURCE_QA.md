@@ -891,6 +891,17 @@ Deferred for a separate inventory and workflow review.
       page that could host the workflow. Review the inventory and agree on which
       workflows should move to full pages before making changes.
 
+## Discovered Projects
+
+- [x] Show Docker-observed standalone Compose Projects on their deploy host
+      before onboarding. Live QA reproduced the gap with Frigate on swarm05.
+      The fix excludes Swarm tasks and one-off containers and avoids duplicating
+      saved Projects. Observed rows allow inspection and offer Onboard Project.
+- [x] Verified on disposable Docker Compose containers with two services and
+      three replicas in total. Opening and saving the onboarding draft replaced
+      the observed row with a saved Project and preserved all container IDs.
+      Browser coverage checks the entry points and owner-scoped navigation.
+
 ## Projects terminology
 
 - [ ] Use Projects across managed storage, repository imports, templates,

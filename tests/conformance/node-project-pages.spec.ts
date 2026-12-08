@@ -474,6 +474,62 @@ test('actual Projects list hides path, created and user tags by default and link
 	expect(api.unknownGET).toEqual([]);
 });
 
+test('a discovered Project opens Overview and offers onboarding on its deploy host', async ({
+	page
+}) => {
+	const discovered = {
+		...contractProject,
+		id: 'compose:camera',
+		name: 'camera',
+		path: '/opt/camera',
+		composeContent: '',
+		isDiscovered: true,
+		runtimeServices: [{ name: 'camera', containerId: 'camera-container', status: 'running' }]
+	};
+	const api = await installResourcePageAPI(page, {
+		responses: {
+			...responses(),
+			'/projects': resourcePage([discovered]),
+			'/projects/compose:camera': { success: true, data: discovered },
+			'/projects/compose:camera/compose': { success: true, data: discovered },
+			'/projects/compose:camera/runtime': { success: true, data: discovered },
+			'/projects/compose:camera/updates': { success: true, data: {} }
+		}
+	});
+	await page.route('**/api/agents/manager-a/containers/compose', async (route) => {
+		expect(route.request().postDataJSON()).toMatchObject({ containerIds: ['camera-container'] });
+		await route.fulfill({
+			json: {
+				success: true,
+				data: { composeContent: 'name: camera\nservices:\n  camera:\n    image: busybox\n' }
+			}
+		});
+	});
+	await page.goto('/projects');
+	await page.getByRole('button', { name: 'Actions for camera', exact: true }).click();
+	const menu = page.getByRole('menu');
+	await expect(menu.getByRole('menuitem', { name: 'Onboard Project…', exact: true })).toBeVisible();
+	await expect(menu.getByRole('menuitem', { name: 'Edit', exact: true })).toHaveCount(0);
+	await expect(
+		menu.getByRole('menuitem', { name: 'Deploy saved source', exact: true })
+	).toHaveCount(0);
+	await page.keyboard.press('Escape');
+	await page.getByRole('link', { name: 'camera', exact: true }).click();
+	await expect(page.getByRole('tab', { name: 'Overview', exact: true })).toHaveAttribute(
+		'aria-selected',
+		'true'
+	);
+	await expect(page.getByText('/opt/camera', { exact: true })).toBeVisible();
+	await expect(page.getByRole('tab', { name: 'Containers', exact: true })).toBeVisible();
+	await expect(page.getByRole('tab', { name: 'Compose', exact: true })).toHaveCount(0);
+	await page.getByRole('link', { name: 'Onboard Project…', exact: true }).click();
+	await expect(page).toHaveURL(/\/projects\/new\?.*fromEnv=manager-a/);
+	await expect(
+		page.getByRole('button', { name: 'Save Compose source', exact: true })
+	).toBeVisible();
+	expect(api.mutations).toEqual([]);
+});
+
 for (const template of contractTemplates) {
 	test(`actual ${template.isRemote ? 'remote' : 'local'} Template opens Overview and edits remain separate`, async ({
 		page,

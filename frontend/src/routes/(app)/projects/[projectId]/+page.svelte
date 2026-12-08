@@ -82,12 +82,13 @@
 	import { capitalizeFirstLetter, withOccurrenceKeys } from '#lib/utils/formatting.js';
 	import { toGitRouteUrl, toSafeHref } from '#lib/utils/navigation.js';
 	import { changedFields } from '#lib/utils/payload.js';
-	import { previousResourcePath } from '#lib/utils/resource-parent.js';
+	import { previousResourcePath, resourceDetailHref } from '#lib/utils/resource-navigation.js';
 	import { createForm } from '#lib/utils/settings.svelte.js';
 	import { globalVariablesToMap } from '#lib/utils/template-load.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 	import { composeTemplateFilePaths, encodeTemplateFile, reusableComposeSource } from '#lib/utils/typed-template.js';
 	import { summarizeUpdateCheckResult } from '#lib/utils/update-actions.js';
+	import { projectOnboardHref } from '#lib/utils/workload-source.js';
 	import {
 		isSopsWorkspaceFile,
 		buildWorkspaceMultipartUpdate,
@@ -146,7 +147,7 @@
 		url.searchParams.set('tab', focusedFrom ?? 'compose');
 		return url.pathname + url.search;
 	});
-	const canUpdateProject = $derived(!viewOnly && hasPermission('projects:update', envId));
+	const canUpdateProject = $derived(!viewOnly && !data.project.isDiscovered && hasPermission('projects:update', envId));
 	const canArchiveProject = $derived(hasPermission('projects:archive', envId));
 	const canListContainers = $derived(hasPermission('containers:list', envId));
 
@@ -200,7 +201,7 @@
 
 	const projectWorkspaceFolders = useWorkspaceFolders({
 		folderQuery: (path) => projectWorkspaceFolderQuery(envId, projectId, path),
-		enabled: () => !!projectId,
+		enabled: () => !!projectId && !data.project.isDiscovered,
 		changes: () => projectWorkspaceChanges
 	});
 
@@ -538,7 +539,7 @@
 	const tabItems = $derived<TabItem[]>(
 		[
 			{ value: 'overview', label: m.common_overview(), icon: OverviewIcon },
-			{ value: 'compose', label: m.compose(), icon: ConfigurationIcon },
+			...(!project?.isDiscovered ? [{ value: 'compose', label: m.compose(), icon: ConfigurationIcon }] : []),
 			...(canListContainers ? [{ value: 'containers', label: m.containers(), icon: ContainersIcon }] : []),
 			...(canListContainers && hasPermission('networks:list', envId)
 				? [{ value: 'networks', label: m.resource_networks_cap(), icon: NetworksIcon }]
@@ -553,7 +554,7 @@
 					]
 				: []),
 			...(canViewProjectLogs ? [{ value: 'logs', label: m.common_logs(), icon: LogsIcon }] : [])
-		].filter((tab) => !viewOnly || tab.value === 'compose')
+		].filter((tab) => !viewOnly || project?.isDiscovered || tab.value === 'compose')
 	);
 
 	let nameInputRef = $state<HTMLInputElement | null>(null);
@@ -2347,7 +2348,9 @@
 			class="min-w-0"
 		/>
 		{@render projectStatus(project)}
-		{#if project.isArchived}
+		{#if project.isDiscovered}
+			<Badge variant="gray">{m.project_discovered()}</Badge>
+		{:else if project.isArchived}
 			<Badge variant="gray" minWidth="20">{m.projects_archived_badge()}</Badge>
 		{/if}
 	</div>
@@ -2397,7 +2400,7 @@
 	{/if}
 {/snippet}
 
-{#if project && focusedFile}
+{#if project && focusedFile && !project.isDiscovered}
 	<ResourceDetailLayout
 		title={workspaceFileBasename(focusedFile)}
 		icon={focusedFrom === 'secrets' ? SecretsIcon : ConfigsIcon}
@@ -2447,7 +2450,12 @@
 		{/snippet}
 
 		{#snippet headerActions()}
-			{#if viewOnly}
+			{#if project.isDiscovered}
+				{@const onboardHref = projectOnboardHref(project, envId)}
+				{#if onboardHref}
+					<ArcaneButton action="create" customLabel={m.onboard_project()} href={resourceDetailHref(onboardHref)} />
+				{/if}
+			{:else if viewOnly}
 				{#if hasPermission('projects:update', envId) && !project.isArchived}
 					<ArcaneButton
 						action="edit"
@@ -2520,7 +2528,7 @@
 							environmentId={envId}
 							onCheck={handleCheckProjectUpdates}
 							checking={checkProjectUpdatesMutation.isPending}
-							disabled={!!project.isArchived || composeActionsBlocked}
+							disabled={!!project.isDiscovered || !!project.isArchived || composeActionsBlocked}
 						/>
 					</div>
 					{@render projectHeaderLinks(project)}
