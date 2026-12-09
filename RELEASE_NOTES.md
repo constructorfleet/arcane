@@ -1,3 +1,10 @@
+# 3.0.1-cf.134
+
+- Align Stack and Project inventory and detail views with shared status dots, runtime counts, source labels, and timestamps.
+- Use shared Deploy layouts for saved and observed Compose. Set the deploy host of a stopped Project without starting it or moving host-local data. The original stopped source is archived for recovery.
+- Manage saved Stack schedules under Configuration → Continuous Deployment and from the Stack Deploy tab. Add, edit, pause, resume, or remove schedules and see the latest run.
+- On an isolated two-host QA deployment, verified manual Stack deploy, a successful scheduled redeploy, rule management, stopped-only Project host transfer, destination collisions, SOPS re-encryption, and explicit deployment on the new host.
+
 # 3.0.1-cf.133
 
 - Preserve repository ciphertext when the import key works but the deploy agent cannot re-encrypt the secret for later use. Keep the input flagged and explain what is needed before deployment.

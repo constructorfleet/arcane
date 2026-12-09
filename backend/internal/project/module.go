@@ -43,6 +43,7 @@ func RegisterProjects(api huma.API, projectService *ProjectService, activityServ
 		activityService: activityService,
 		appCtx:          appCtx.Context(),
 	}
+	registerDeployHostRoutes(api, h)
 	adopt := handlerutil.Operation("adoptComposeContainerSource", http.MethodPost, "/agents/{id}/projects/adopt-compose",
 		"Adopt the source of a running project", "Copy the original Compose directory referenced by an existing container", "Projects")
 	adopt.Metadata = map[string]any{authz.MetaRequireGlobalAdmin: true}

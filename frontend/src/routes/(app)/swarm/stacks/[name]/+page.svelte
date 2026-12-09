@@ -10,7 +10,7 @@
 	import { KeyValueCard } from '#lib/components/resource-detail/index.js';
 	import ResourceHeaderIdentity from '#lib/components/resource-detail/resource-header-identity.svelte';
 	import SourceDocument from '#lib/components/resource-detail/source-document.svelte';
-	import StackContinuousDeployment from '#lib/components/swarm/stack-continuous-deployment.svelte';
+	import StackDeploymentCard from '#lib/components/swarm/stack-deployment-card.svelte';
 	import StackSharedInputs from '#lib/components/swarm/stack-shared-inputs.svelte';
 	import SwarmKvScopedPanel from '#lib/components/swarm/swarm-kv-scoped-panel.svelte';
 	import { type TabItem } from '#lib/components/tab-bar/index.js';
@@ -38,11 +38,10 @@
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { swarmStackQuery, swarmStackServiceListQuery, swarmStackTaskListQuery } from '#lib/query/swarm.js';
 	import { swarmService } from '#lib/services/swarm-service.js';
-	import settingsStore from '#lib/stores/config-store.svelte.js';
 	import type { SwarmStackSource } from '#lib/types/swarm.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
-	import { formatRelativeTime } from '#lib/utils/formatting.js';
+	import { formatOptionalDateTime, formatRelativeTime } from '#lib/utils/formatting.js';
 	import { resourceDetailHref } from '#lib/utils/resource-navigation.js';
 	import { declaredExternalResources } from '#lib/utils/swarm-resource-relations.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
@@ -76,7 +75,7 @@
 	const canViewSource = $derived(canReadStackSource && sourceState !== 'forbidden');
 	const tabItems = $derived<TabItem[]>([
 		{ value: 'overview', label: m.common_overview(), icon: OverviewIcon },
-		...(canViewSource ? [{ value: 'compose', label: m.compose(), icon: ConfigurationIcon }] : []),
+		...(canViewSource ? [{ value: 'compose', label: m.deploy(), icon: ConfigurationIcon }] : []),
 		...(sourceState === 'available' && canReadStackSource
 			? [{ value: 'inputs', label: m.stack_shared_inputs(), icon: ConfigsIcon }]
 			: []),
@@ -94,7 +93,7 @@
 			: [])
 	]);
 	const urlTab = useUrlTab<StackTab>({
-		aliases: () => ({ config: 'compose', source: 'compose' }),
+		aliases: () => ({ config: 'compose', source: 'compose', deploy: 'compose' }),
 		history: true,
 		ready: () => sourceState !== 'loading',
 		validTabs: () => tabItems.map((tab) => tab.value as StackTab),
@@ -394,9 +393,6 @@
 				{:else}<p role="status">{servicesQuery.error?.message ?? m.common_loading()}</p>{/if}
 			</Tabs.Content>
 			<Tabs.Content value="overview">
-				{#if sourceState === 'available' && !settingsStore.current?.manualStackRelease && hasPermission('swarm-stacks:update', envId)}
-					<StackContinuousDeployment name={stackName} environmentId={envId} />
-				{/if}
 				<Card.Root
 					><Card.Header><Card.Title>{m.details()}</Card.Title></Card.Header><Card.Content
 						><div class="grid gap-4 sm:grid-cols-2">
@@ -420,17 +416,15 @@
 							>
 							<KeyValueCard label={m.source()}
 								>{sourceState === 'available'
-									? m.saved_compose()
+									? m.deployment_saved_stack()
 									: sourceState === 'missing'
-										? m.not_imported()
+										? m.deployment_discovered()
 										: m.unavailable()}</KeyValueCard
 							>
 							<KeyValueCard label={m.common_created()}
 								>{formatRelativeTime(stack?.createdAt ?? '') || m.unavailable()}</KeyValueCard
 							>
-							<KeyValueCard label={m.common_updated()}
-								>{formatRelativeTime(stack?.updatedAt ?? '') || m.unavailable()}</KeyValueCard
-							>
+							<KeyValueCard label={m.deployment_last_updated()}>{formatOptionalDateTime(stack?.updatedAt)}</KeyValueCard>
 						</div></Card.Content
 					></Card.Root
 				>
@@ -484,10 +478,11 @@
 			</Tabs.Content>
 			<Tabs.Content value="compose">
 				{#if sourceState === 'available' && source}
+					{#if selectedTab === 'compose'}<StackDeploymentCard name={stackName} environmentId={envId} />{/if}
 					{#if source.files?.some((file) => file.needsSopsKey)}
 						<p role="status" class="text-sm text-muted-foreground">{m.swarm_secret_needs_sops_key()}</p>
 					{/if}
-					<SourceDocument title={m.saved_compose()} value={source.composeContent} language="yaml" />
+					<SourceDocument title={m.deployment_saved_compose()} value={source.composeContent} language="yaml" />
 					{#if source.overrideContent}
 						<SourceDocument title={m.compose_override_file()} value={source.overrideContent} language="yaml" />
 					{/if}

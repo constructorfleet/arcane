@@ -59,7 +59,8 @@
 		getProjectUpdateVariant
 	} from '#lib/utils/docker.js';
 	import { type EnvironmentPage, type EnvironmentRow, hasShownPermission, rowKey } from '#lib/utils/environments.js';
-	import { capitalizeFirstLetter, formatRelativeTime } from '#lib/utils/formatting.js';
+	import { capitalizeFirstLetter, formatOptionalDateTime, formatRelativeTime } from '#lib/utils/formatting.js';
+	import { projectContainerCounts } from '#lib/utils/project-container-counts.js';
 	import { resourceTableHref } from '#lib/utils/resource-navigation.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 	import { summarizeUpdateCheckResult } from '#lib/utils/update-actions.js';
@@ -212,7 +213,10 @@
 					cell: UpdatesCell
 				},
 				{ hidden: true, accessorKey: 'createdAt', title: m.common_created(), sortable: true, cell: CreatedCell },
-				{ accessorKey: 'serviceCount', title: m.services(), sortable: true }
+				{ accessorKey: 'serviceCount', title: m.services(), sortable: true },
+				{ id: 'containers', title: m.containers(), cell: ContainersCell },
+				{ id: 'source', title: m.source(), cell: SourceCell },
+				{ accessorKey: 'updatedAt', title: m.deployment_last_updated(), sortable: true, cell: UpdatedCell }
 			] satisfies ColumnSpec<ProjectRow>[]
 	);
 
@@ -223,6 +227,9 @@
 		{ id: 'tags', label: m.common_tags(), defaultVisible: false },
 		{ id: 'updates', label: m.updates(), defaultVisible: true },
 		{ id: 'serviceCount', label: m.services(), defaultVisible: true },
+		{ id: 'containers', label: m.containers(), defaultVisible: true },
+		{ id: 'source', label: m.source(), defaultVisible: true },
+		{ id: 'updatedAt', label: m.deployment_last_updated(), defaultVisible: true },
 		{ id: 'createdAt', label: m.common_created(), defaultVisible: false }
 	];
 
@@ -338,6 +345,21 @@
 	</span>
 {/snippet}
 
+{#snippet ContainersCell({ item }: { item: ProjectRow })}
+	{@const counts = projectContainerCounts(item)}
+	{#if counts}
+		<span class={counts.tone}>{counts.text}</span>
+	{:else}—{/if}
+{/snippet}
+
+{#snippet SourceCell({ item }: { item: ProjectRow })}
+	{item.isDiscovered ? m.deployment_discovered() : m.deployment_saved_project()}
+{/snippet}
+
+{#snippet UpdatedCell({ item }: { item: ProjectRow })}
+	{formatOptionalDateTime(item.updatedAt)}
+{/snippet}
+
 {#snippet StatusCell({ item }: { item: ProjectRow })}
 	{@const statusTooltip = getStatusTooltip(item)}
 	{#if actionStatus[rowKey(item)] === 'redeploying'}
@@ -359,7 +381,6 @@
 	{:else}
 		<span class="inline-flex flex-wrap items-center gap-1.5">
 			<Badge variant={getStatusVariant(item.status)} minWidth="20">{capitalizeFirstLetter(item.status)}</Badge>
-			{#if item.isDiscovered}<Badge variant="gray">{m.project_discovered()}</Badge>{/if}
 		</span>
 	{/if}
 {/snippet}
@@ -446,6 +467,27 @@
 				icon: ServicesIcon,
 				iconVariant: 'gray' as const,
 				show: mobileFieldVisibility['serviceCount'] ?? true
+			},
+			{
+				label: m.containers(),
+				type: 'component',
+				getValue: (item: ProjectRow) => ({ item }),
+				component: ContainersCell,
+				show: mobileFieldVisibility['containers'] ?? true
+			},
+			{
+				label: m.source(),
+				type: 'component',
+				getValue: (item: ProjectRow) => ({ item }),
+				component: SourceCell,
+				show: mobileFieldVisibility['source'] ?? true
+			},
+			{
+				label: m.deployment_last_updated(),
+				type: 'component',
+				getValue: (item: ProjectRow) => ({ item }),
+				component: UpdatedCell,
+				show: mobileFieldVisibility['updatedAt'] ?? true
 			}
 		]}
 		footer={(mobileFieldVisibility['createdAt'] ?? false) && item.createdAt
@@ -501,7 +543,7 @@
 				},
 				{ value: 'configs', label: m.swarm_configs_title(), icon: ConfigsIcon, related: true, visible: !item.isDiscovered },
 				{ value: 'secrets', label: m.swarm_secrets_title(), icon: SecretsIcon, related: true, visible: !item.isDiscovered },
-				{ value: 'compose', label: m.compose(), icon: ConfigurationIcon, visible: !item.isDiscovered },
+				{ value: 'deploy', label: m.deploy(), icon: ConfigurationIcon },
 				{
 					value: 'logs',
 					label: m.common_logs(),

@@ -175,6 +175,7 @@ var (
 					Config:                      cfg,
 					KVService:                   localKv,
 					RegistryCredentialsProvider: localEnvironment.GetEnabledRegistryCredentials,
+					RemoteProjects:              localEnvironment.ProxyJSONRequest,
 				})
 			},
 			provideBackupEngine,

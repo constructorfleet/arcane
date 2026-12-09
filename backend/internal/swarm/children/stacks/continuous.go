@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"time"
 
 	"github.com/containerd/errdefs"
 
@@ -19,6 +20,7 @@ import (
 const (
 	stackDeploymentPrefix = "swarm-stack-deploy:"
 	stackActivationPrefix = "swarm-stack-active:"
+	stackResultPrefix     = "swarm-stack-deploy-result:"
 )
 
 func stackDeploymentKey(environmentID, name string) string {
@@ -40,12 +42,56 @@ func (s *Service) stackDeploymentActive(ctx context.Context, name string) (bool,
 }
 
 func (s *Service) ContinuousDeployment(ctx context.Context, environmentID, name string) (types.SwarmStackContinuousDeployment, error) {
-	value, _, err := s.kv.Get(ctx, stackDeploymentKey(environmentID, name))
+	value, found, err := s.kv.Get(ctx, stackDeploymentKey(environmentID, name))
 	policy := types.SwarmStackContinuousDeployment{IntervalMinutes: 1, ResolveImage: "always"}
 	if err == nil && value != "" {
 		err = json.Unmarshal([]byte(value), &policy)
 	}
+	policy.Configured = found
 	return policy, err
+}
+
+func (s *Service) ContinuousDeploymentRules(ctx context.Context, environmentID string) ([]types.SwarmStackDeploymentRule, error) {
+	prefix := stackDeploymentPrefix + projects.SanitizeProjectName(environmentID) + ":"
+	entries, err := s.kv.ListByPrefix(ctx, prefix)
+	if err != nil {
+		return nil, err
+	}
+	rules := make([]types.SwarmStackDeploymentRule, 0, len(entries))
+	for _, entry := range entries {
+		name := strings.TrimPrefix(entry.Key, prefix)
+		rule := types.SwarmStackDeploymentRule{StackName: name}
+		if decodeErr := json.Unmarshal([]byte(entry.Value), &rule.SwarmStackContinuousDeployment); decodeErr != nil {
+			return nil, decodeErr
+		}
+		rule.Configured = true
+		resultKey := stackResultPrefix + projects.SanitizeProjectName(environmentID) + ":" + name
+		value, found, resultErr := s.kv.Get(ctx, resultKey)
+		if resultErr != nil {
+			return nil, resultErr
+		}
+		if found {
+			if decodeErr := json.Unmarshal([]byte(value), &rule.LastRun); decodeErr != nil {
+				return nil, decodeErr
+			}
+		}
+		rules = append(rules, rule)
+	}
+	return rules, nil
+}
+
+func (s *Service) RemoveContinuousDeployment(ctx context.Context, environmentID, name string) error {
+	if environmentID != "0" || name == "" || projects.SanitizeProjectName(name) != name {
+		return common.Classify(common.ErrBadRequest, errors.New("select a valid stack on its Swarm manager"))
+	}
+	ctx, unlock := s.lockSource(ctx)
+	defer unlock()
+	key := stackDeploymentKey(environmentID, name)
+	if err := s.kv.Delete(ctx, key); err != nil {
+		return err
+	}
+	s.scheduler.RemoveJob(ctx, key)
+	return s.kv.Delete(ctx, stackResultPrefix+environmentID+":"+name)
 }
 
 func (s *Service) SetContinuousDeployment(ctx context.Context, environmentID, name string, policy types.SwarmStackContinuousDeployment) error {
@@ -129,7 +175,7 @@ func (s *Service) registerContinuousDeployment(ctx context.Context, name string,
 	return s.scheduler.AddJob(ctx, job)
 }
 
-func (s *Service) runContinuousDeployment(ctx context.Context, name string) (types.SchedulerOutcome, error) {
+func (s *Service) runContinuousDeployment(ctx context.Context, name string) (outcome types.SchedulerOutcome, runErr error) {
 	if s.settingsService.GetBoolSetting(ctx, "manualStackRelease") {
 		return types.SchedulerOutcome{Status: types.RunStatusSkipped, Message: "Continuous deployments are disabled for this release"}, nil
 	}
@@ -142,6 +188,20 @@ func (s *Service) runContinuousDeployment(ctx context.Context, name string) (typ
 	if !policy.Enabled {
 		return types.SchedulerOutcome{Status: types.RunStatusSkipped}, nil
 	}
+	defer func() {
+		status := outcome.Status
+		if runErr != nil {
+			status = types.RunStatusFailed
+		}
+		result := types.SwarmStackDeploymentResult{CompletedAt: time.Now().UTC(), Status: status}
+		data, saveErr := json.Marshal(result)
+		if saveErr == nil {
+			saveErr = s.kv.Set(context.WithoutCancel(ctx), stackResultPrefix+"0:"+name, string(data))
+		}
+		if saveErr != nil {
+			slog.WarnContext(ctx, "Could not save scheduled stack deployment result", "stack", name, "error", saveErr)
+		}
+	}()
 	active, err := s.stackDeploymentActive(ctx, name)
 	if err != nil {
 		return types.SchedulerOutcome{}, err

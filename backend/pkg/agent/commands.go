@@ -246,6 +246,12 @@ var (
 		{Method: http.MethodPost, PathPattern: "/api/agents/{id}/swarm/stacks/{name}/source", CommandName: "swarm.stack.source.create"},
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/swarm/stacks/{name}/source/secret", CommandName: "swarm.stack.source.reveal"},
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/swarm/stacks/{name}/source", CommandName: "swarm.stack.source.get"},
+
+		{Method: http.MethodPost, PathPattern: "/api/project-deploy-host/transfer/{projectId}/prepare", CommandName: "project.host_transfer.prepare"},
+		{Method: http.MethodPost, PathPattern: "/api/project-deploy-host/transfer/{projectId}/cancel", CommandName: "project.host_transfer.cancel"},
+		{Method: http.MethodPost, PathPattern: "/api/project-deploy-host/transfer", CommandName: "project.host_transfer.receive"},
+		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/swarm/continuous-deployments", CommandName: "swarm.stack.continuous.list"},
+		{Method: http.MethodDelete, PathPattern: "/api/agents/{id}/swarm/stacks/{name}/continuous-deployment", CommandName: "swarm.stack.continuous.remove"},
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/swarm/stacks/{name}/continuous-deployment", CommandName: "swarm.stack.continuous.get"},
 		{Method: http.MethodPut, PathPattern: "/api/agents/{id}/swarm/stacks/{name}/continuous-deployment", CommandName: "swarm.stack.continuous.update"},
 		{Method: http.MethodPost, PathPattern: "/api/agents/{id}/swarm/stacks/{name}/prune-file-versions", CommandName: "swarm.stack.file-versions.prune"},

@@ -29,6 +29,10 @@ function responses(): Record<string, unknown> {
 		'/swarm/stacks': resourcePage([stackSummary]),
 		'/swarm/stacks/observability': { success: true, data: stackInspect },
 		'/swarm/stacks/observability/source': { success: true, data: stackSource },
+		'/swarm/stacks/observability/continuous-deployment': {
+			success: true,
+			data: { configured: false, enabled: false, intervalMinutes: 1, resolveImage: 'always' }
+		},
 		'/swarm/stacks/observability/services': resourcePage([serviceSummary]),
 		'/swarm/stacks/observability/tasks': resourcePage([runtimeTask]),
 		'/swarm/services': resourcePage([serviceSummary]),
@@ -98,15 +102,7 @@ test('actual Stack opens an accessible Overview with every resource tab', async 
 		'aria-selected',
 		'true'
 	);
-	for (const name of [
-		'Compose',
-		'Services',
-		'Tasks',
-		'Networks',
-		'Volumes',
-		'Secrets',
-		'Configs'
-	]) {
+	for (const name of ['Deploy', 'Services', 'Tasks', 'Networks', 'Volumes', 'Secrets', 'Configs']) {
 		await expect(page.getByRole('tab', { name, exact: true })).toBeVisible();
 	}
 	await test.info().attach('Stack Overview', {
@@ -614,11 +610,11 @@ test('Compose form edits existing fields and appends newly activated schema fiel
 test('stack Compose displays the saved YAML as read-only source', async ({ page }) => {
 	await installResourcePageAPI(page, { responses: responses() });
 	await page.goto('/swarm/stacks/observability?env=manager-a&tab=config');
-	await expect(page.getByRole('tab', { name: 'Compose', exact: true })).toHaveAttribute(
+	await expect(page.getByRole('tab', { name: 'Deploy', exact: true })).toHaveAttribute(
 		'aria-selected',
 		'true'
 	);
-	const tab = page.getByRole('tabpanel', { name: 'Compose' });
+	const tab = page.getByRole('tabpanel', { name: 'Deploy' });
 	await expect(tab.getByRole('button', { name: 'Form', exact: true })).toHaveCount(0);
 	const editor = tab.locator('.cm-content');
 	await expect(editor).toContainText('prometheus');
@@ -1060,7 +1056,7 @@ test('Create stack imports from Git and opens the saved bundle', async ({ page }
 	await page.getByRole('menuitem', { name: 'Details', exact: true }).focus();
 	await page.keyboard.press('ArrowRight');
 	await expect(page.getByRole('menuitem', { name: 'Source', exact: true })).toHaveCount(0);
-	await expect(page.getByRole('menuitem', { name: 'Compose', exact: true })).toHaveAttribute(
+	await expect(page.getByRole('menuitem', { name: 'Deploy', exact: true })).toHaveAttribute(
 		'href',
 		/tab=compose/
 	);
@@ -1610,23 +1606,30 @@ test('stack continuous deployment changes the policy without deploying the stack
 }) => {
 	const policyPath = '/swarm/stacks/observability/continuous-deployment';
 	let policy = { enabled: false, intervalMinutes: 1, resolveImage: 'always' };
-	const api = await installResourcePageAPI(page, { responses: responses() });
-	await page.route(`**/api/agents/*${policyPath}`, async (route) => {
-		if (route.request().method() === 'PUT') policy = route.request().postDataJSON();
-		await route.fulfill({ json: { success: true, data: policy } });
+	let configured = false;
+	const api = await installResourcePageAPI(page, {
+		responses: { ...responses(), '/swarm/continuous-deployments': { success: true, data: [] } }
 	});
-	await page.goto('/swarm/stacks/observability?env=manager-a&tab=overview');
-	const configure = page.getByRole('button', { name: 'Continuous deployment', exact: true });
-	await configure.click();
-	const dialog = page.getByRole('dialog', { name: 'Continuous deployment' });
-	await dialog.getByLabel('Enable timed redeploys').check();
-	await dialog.getByLabel('Interval in minutes').fill('5');
-	await dialog.getByLabel('Resolve image digests').selectOption('changed');
-	await dialog.getByRole('button', { name: 'Save', exact: true }).click();
-	await expect(dialog).toBeHidden();
+	await page.route(`**/api/agents/*${policyPath}`, async (route) => {
+		if (route.request().method() === 'PUT') {
+			policy = route.request().postDataJSON();
+			configured = true;
+		}
+		await route.fulfill({ json: { success: true, data: { ...policy, configured } } });
+	});
+	await page.goto('/swarm/stacks/observability?env=manager-a&tab=compose');
+	await page.getByRole('link', { name: 'Add rule', exact: true }).click();
+	await expect(
+		page.getByRole('heading', { name: 'Add deployment rule', exact: true })
+	).toBeVisible();
+	await page.getByLabel('Enable timed redeploys').check();
+	await page.getByLabel('Redeploy every', { exact: true }).fill('5');
+	await page.getByRole('combobox', { name: 'Resolve image', exact: true }).selectOption('changed');
+	await page.getByRole('button', { name: 'Save rule', exact: true }).click();
+	await expect(page).toHaveURL(/swarm\/stacks\/observability.*tab=compose/);
 	expect(policy).toEqual({ enabled: true, intervalMinutes: 5, resolveImage: 'changed' });
-	await configure.click();
-	await expect(dialog.getByLabel('Interval in minutes')).toHaveValue('5');
+	await page.getByRole('link', { name: 'Edit rule', exact: true }).click();
+	await expect(page.getByLabel('Redeploy every', { exact: true })).toHaveValue('5');
 	expect(api.mutations).toEqual([]);
 });
 

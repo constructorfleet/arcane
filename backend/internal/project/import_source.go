@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/docker/compose/v5/pkg/api"
+	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/client"
 	"go.yaml.in/yaml/v4"
 
@@ -163,12 +164,62 @@ func observedComposeFilePaths(directory, recordedPaths string) (string, string, 
 	return parts[0], "", nil
 }
 
+func (s *ProjectService) readObservedProjectCompose(ctx context.Context, directory string, members []container.Summary) (string, string, string) {
+	if len(members) == 0 || !filepath.IsAbs(directory) || directory == string(filepath.Separator) {
+		return "", "", ""
+	}
+	projectRoot, err := s.ProjectRootDirectory(ctx, directory)
+	if err != nil || !projects.IsSafeSubdirectory(projectRoot, directory) || filepath.Clean(projectRoot) == filepath.Clean(directory) {
+		return "", "", ""
+	}
+	recorded := members[0].Labels[api.ConfigFilesLabel]
+	for _, member := range members {
+		if member.Labels[api.WorkingDirLabel] != directory || member.Labels[api.ConfigFilesLabel] != recorded {
+			return "", "", ""
+		}
+	}
+	entry, override, err := observedComposeFilePaths(directory, recorded)
+	if err != nil || !slices.Contains(projects.ComposeFileCandidates, entry) {
+		return "", "", ""
+	}
+	root := acfs.Root{Path: directory}
+	compose := readObservedComposeFile(ctx, root, entry)
+	if compose == "" {
+		return "", "", ""
+	}
+	if !slices.Contains(projects.ComposeOverrideFileCandidates, override) {
+		override = ""
+	}
+	return entry, compose, readObservedComposeFile(ctx, root, override)
+}
+
+func readObservedComposeFile(ctx context.Context, root acfs.Root, name string) string {
+	const limit = 1 << 20
+	if name == "" {
+		return ""
+	}
+	reader, _, err := root.OpenRead(ctx, "/"+name, limit+1)
+	if err != nil {
+		return ""
+	}
+	data, err := io.ReadAll(io.LimitReader(reader, limit+1))
+	if errors.Join(err, reader.Close()) != nil || len(data) > limit {
+		return ""
+	}
+	return string(data)
+}
+
 func readObservedComposeDirectory(ctx context.Context, directory string) ([]projects.SyncFile, error) {
+	return readComposeDirectory(ctx, directory, nil)
+}
+
+func readComposeDirectory(ctx context.Context, directory string, excludedBinds []string) ([]projects.SyncFile, error) {
 	root := acfs.Root{Path: directory}
 	files := make([]projects.SyncFile, 0)
 	var size int64
 	_, err := root.Walk(ctx, "/", acfstypes.WalkOptions{}, func(entry acfstypes.Entry) error {
-		if entry.IsDirectory || entry.IsSymlink || entry.Path == "/.git" || strings.HasPrefix(entry.Path, "/.git/") {
+		relative := strings.TrimPrefix(path.Clean(entry.Path), "/")
+		if entry.IsDirectory || entry.IsSymlink || entry.Path == "/.git" || strings.HasPrefix(entry.Path, "/.git/") || isProjectBindPath(relative, excludedBinds) {
 			return nil
 		}
 		if len(files) >= 500 || entry.Size > (64<<20)-size {
@@ -195,7 +246,7 @@ func readObservedComposeDirectory(ctx context.Context, directory string) ([]proj
 			return common.Classify(common.ErrBadRequest, errors.New("observed Compose directory exceeds import limits"))
 		}
 		files = append(files, projects.SyncFile{
-			RelativePath: strings.TrimPrefix(path.Clean(entry.Path), "/"), Content: data,
+			RelativePath: relative, Content: data,
 			Executable: mode.Perm()&0o111 != 0,
 		})
 		return nil

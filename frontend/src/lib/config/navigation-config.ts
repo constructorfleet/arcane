@@ -139,6 +139,12 @@ export const navigationItems: NavigationSections = {
 			accessSurfaceId: 'route.gitops.repositories'
 		},
 		{
+			title: m.swarm_continuous_deployment(),
+			url: resolve('/(app)/swarm/continuous-deployment'),
+			icon: StacksIcon,
+			accessSurfaceId: 'route.swarm.continuous-deployment'
+		},
+		{
 			title: m.managed_storage(),
 			url: resolve('/(app)/system/managed-storage'),
 			icon: FileTextIcon,

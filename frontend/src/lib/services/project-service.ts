@@ -42,6 +42,10 @@ class ProjectService extends BaseAPIService {
 		return res.data;
 	}
 
+	async changeDeployHost(projectId: string, sourceId: string, destinationId: string): Promise<{ id: string; name: string }> {
+		return this.handleResponse(this.api.post('/project-deploy-host', { projectId, sourceId, destinationId }));
+	}
+
 	async adoptComposeContainer(environmentId: string, containerId: string): Promise<{ id: string; name: string }> {
 		return this.handleResponse(this.api.post(`/agents/${environmentId}/projects/adopt-compose`, { containerId }));
 	}

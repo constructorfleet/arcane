@@ -87,6 +87,7 @@ var (
 		routeSurface("route.swarm.stacks", "/swarm/stacks", "Stacks", AccessScopeModeEnvPlusGlobal, []string{PermSwarmStacksList, PermSwarmStacksRead}, 90),
 		routeSurface("route.swarm.stacks.new", "/swarm/stacks/new", "Create stack", AccessScopeModeEnvPlusGlobal, []string{PermSwarmStacksCreate}, 0),
 		routeSurface("route.swarm.stacks.detail", "/swarm/stacks/{name}", "Stack", AccessScopeModeEnvPlusGlobal, []string{PermSwarmStacksList, PermSwarmStacksRead}, 0),
+		routeSurface("route.swarm.continuous-deployment", "/swarm/continuous-deployment", "Continuous Deployment", AccessScopeModeEnvPlusGlobal, []string{PermSwarmStacksRead}, 0),
 		routeSurface("route.swarm.cluster", "/swarm/cluster", "Cluster", AccessScopeModeEnvPlusGlobal, []string{PermSwarmRead}, 100),
 		routeSurface("route.swarm.configs", "/swarm/configs", "Configs", AccessScopeModeEnvPlusGlobal, []string{PermSwarmConfigsList, PermSwarmConfigsRead}, 0),
 		routeSurface("route.swarm.configs.detail", "/swarm/configs/{id}", "Config", AccessScopeModeEnvPlusGlobal, []string{PermSwarmConfigsRead}, 0),

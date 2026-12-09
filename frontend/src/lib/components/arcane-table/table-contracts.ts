@@ -197,6 +197,11 @@ export const tableContracts = {
 		kind: 'resource',
 		identity: { column: 'name', resource: 'service', icon: 'ServicesIcon', navigation: 'available-target' }
 	},
+	'stack-deployment-rules': {
+		owner: 'routes/(app)/swarm/continuous-deployment/+page.svelte',
+		kind: 'record',
+		identity: { column: 'stackName', resource: 'stack', icon: 'StacksIcon', navigation: 'available-target' }
+	},
 	stacks: {
 		owner: 'routes/(app)/swarm/stacks/components/stacks-table.svelte',
 		kind: 'resource',

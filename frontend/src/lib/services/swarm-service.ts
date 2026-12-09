@@ -30,6 +30,7 @@ import type {
 	SwarmStackSource,
 	StackSharedInput,
 	SwarmStackContinuousDeployment,
+	SwarmStackDeploymentRule,
 	SwarmSyncFile,
 	SwarmUnlockKeyResponse,
 	SwarmUnlockRequest,
@@ -252,6 +253,16 @@ class SwarmService extends BaseAPIService {
 	): Promise<SwarmStackContinuousDeployment> {
 		return this.handleResponse(
 			this.api.put(`/agents/${environmentId}/swarm/stacks/${encodeURIComponent(name)}/continuous-deployment`, policy)
+		);
+	}
+
+	async listContinuousDeployments(environmentId: string): Promise<SwarmStackDeploymentRule[]> {
+		return this.handleResponse(this.api.get(`/agents/${environmentId}/swarm/continuous-deployments`));
+	}
+
+	async removeContinuousDeployment(name: string, environmentId: string): Promise<void> {
+		await this.handleResponse(
+			this.api.delete(`/agents/${environmentId}/swarm/stacks/${encodeURIComponent(name)}/continuous-deployment`)
 		);
 	}
 

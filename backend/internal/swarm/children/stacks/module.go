@@ -40,6 +40,17 @@ func RegisterRoutes(api huma.API, h *Handler) {
 	)
 
 	handlerutil.RegisterSecured(api,
+		handlerutil.Operation("list-stack-continuous-deployments", http.MethodGet, "/agents/{id}/swarm/continuous-deployments",
+			"List continuous deployments", "List saved schedules on this Swarm", "Swarm"),
+		authz.PermSwarmStacksRead, h.ListContinuousDeployments,
+	)
+	handlerutil.RegisterSecured(api,
+		handlerutil.Operation("delete-stack-continuous-deployment", http.MethodDelete, policyPath,
+			"Remove continuous deployment", "Remove a schedule without changing running workloads", "Swarm"),
+		authz.PermSwarmStacksUpdate, h.DeleteContinuousDeployment,
+	)
+
+	handlerutil.RegisterSecured(api,
 		handlerutil.Operation("list-independent-service-sources", http.MethodGet, "/agents/{id}/swarm/service-sources",
 			"List independent Swarm service sources", "List saved service bundles, including stopped services", "Swarm"),
 		authz.PermSwarmServicesRead, h.ListIndependentSources,

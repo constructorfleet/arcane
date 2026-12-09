@@ -414,6 +414,24 @@ func (h *Handler) RenderStackConfig(ctx context.Context, input *RenderSwarmStack
 	return &handlerutil.Out[types.SwarmStackRenderConfigResponse]{Body: types.ApiResponse[types.SwarmStackRenderConfigResponse]{Success: true, Data: *resp}}, nil
 }
 
+func (h *Handler) ListContinuousDeployments(ctx context.Context, input *ListSwarmStacksInput) (*handlerutil.Out[[]types.SwarmStackDeploymentRule], error) {
+	rules, err := h.service.ContinuousDeploymentRules(ctx, input.EnvironmentID)
+	if err != nil {
+		return nil, h.mapError(err, "Failed to list continuous deployments")
+	}
+	return &handlerutil.Out[[]types.SwarmStackDeploymentRule]{
+		Body: types.ApiResponse[[]types.SwarmStackDeploymentRule]{Success: true, Data: rules},
+	}, nil
+}
+
+func (h *Handler) DeleteContinuousDeployment(ctx context.Context, input *GetSwarmStackInput) (*handlerutil.Out[types.MessageResponse], error) {
+	if err := h.service.RemoveContinuousDeployment(ctx, input.EnvironmentID, input.Name); err != nil {
+		return nil, h.mapError(err, "Failed to remove continuous deployment")
+	}
+	h.audit(ctx, input.EnvironmentID, "stack.continuous-deployment.delete", "swarm_stack", input.Name, input.Name, nil)
+	return handlerutil.MessageOutput("Deployment rule removed", ""), nil
+}
+
 func (h *Handler) GetContinuousDeployment(ctx context.Context, input *GetSwarmStackInput) (*handlerutil.Out[types.SwarmStackContinuousDeployment], error) {
 	policy, err := h.service.ContinuousDeployment(ctx, input.EnvironmentID, input.Name)
 	if err != nil {
@@ -431,6 +449,7 @@ func (h *Handler) SetContinuousDeployment(ctx context.Context, input *Continuous
 		}
 		return nil, h.mapError(err, "Failed to save continuous deployment")
 	}
+	input.Body.Configured = true
 	h.audit(ctx, input.EnvironmentID, "stack.continuous-deployment.update", "swarm_stack", input.Name, input.Name, map[string]any{"enabled": input.Body.Enabled})
 	return &handlerutil.Out[types.SwarmStackContinuousDeployment]{Body: types.ApiResponse[types.SwarmStackContinuousDeployment]{
 		Success: true, Data: input.Body,

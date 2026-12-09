@@ -1213,3 +1213,34 @@ The updated build passed 64 backup and repository acceptance checks. The populat
 - [x] Approved the import preview with the compact resource-detail title, resource icon, shared counters, and labeled back links. Stack and Project previews use the same Select and Review page, with fixture data and simulated actions.
 
 - [x] The real shared import review opens from the Stack and Project candidate tables. Before implementation, both acceptance checks failed because the Review step was missing. In isolated QA, imported one Stack and one Project with two secrets encrypted to different age keys. Both showed two amber items, then one amber item after the first key, then green after the second. Both saved encrypted bundles without changing running workloads.
+
+### Stack and Project deployment management
+
+- [x] Align Stack and Project list and Overview source labels, replica/container
+      counts, identity status, and last-updated display. Remove the Stack deployment
+      owner column, which always returned Unknown.
+- [x] Show saved Compose on the shared Deploy layout. Configure a Stack rule
+      through the Deploy tab or Configuration → Continuous Deployment. Replace the
+      old Stack Overview dialog. Exercise add, edit, pause/resume, remove, manual
+      deploy, timer execution, and last-run results.
+- [x] Show and change a stopped Project's deploy host through the Deploy tab.
+      Exercise the running-state guard, destination conflicts, and manual deployment
+      on the saved host.
+
+Baseline Chromium run failed all four deployment-management checks for the
+expected missing tabs, page, and source labels. Real runtime QA is separate
+from the browser contract fixtures.
+
+QA used a Docker Swarm manager and a second Docker host connected through the
+agent tunnel. The Stack Deploy tab started one replica from the saved bundle.
+The one-minute rule ran and reported success. Editing the interval to two
+hours, pausing, resuming, and removing used the shared row actions. The
+running service stayed in place after removal. QA caught and fixed the agent
+command allowlist and the optional policy response field on writes.
+
+Project Deploy started on the original host. A running Project could not
+change hosts. With the Project stopped, the host change saved encrypted backing
+files on the new host and left both hosts stopped until the explicit deploy.
+The new deploy started only on the selected host. A destination name collision
+preserved both saved sources and restored the original record to the active list.
+The original stopped source remains archived after a successful transfer.

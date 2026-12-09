@@ -442,9 +442,15 @@ export interface SwarmStackRenderConfigResponse {
 }
 
 export interface SwarmStackContinuousDeployment {
+	configured?: boolean;
 	enabled: boolean;
 	intervalMinutes: number;
 	resolveImage: 'always' | 'changed';
+}
+
+export interface SwarmStackDeploymentRule extends SwarmStackContinuousDeployment {
+	stackName: string;
+	lastRun?: { completedAt: string; status: string };
 }
 
 export interface SwarmStackSource {

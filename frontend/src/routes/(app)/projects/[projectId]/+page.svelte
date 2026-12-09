@@ -22,6 +22,8 @@
 	import ProjectUpdateItem from '#lib/components/project-update-item.svelte';
 	import ResizableSplit from '#lib/components/resizable-split.svelte';
 	import { KeyValueCard } from '#lib/components/resource-detail/index.js';
+	import PageCard from '#lib/components/resource-detail/page-card.svelte';
+	import SourceDocument from '#lib/components/resource-detail/source-document.svelte';
 	import StackSecretEditor from '#lib/components/swarm/stack-secret-editor.svelte';
 	import { type TabItem } from '#lib/components/tab-bar/index.js';
 	import * as Alert from '#lib/components/ui/alert/index.js';
@@ -78,10 +80,12 @@
 		type ProjectEditorLayoutMode
 	} from '#lib/utils/compose-flow.js';
 	import { getStatusVariant, getThemedIconUrl } from '#lib/utils/docker.js';
-	import { environmentName, listScopes } from '#lib/utils/environments.js';
+	import { environmentName, listScopes, readableEnvironments } from '#lib/utils/environments.js';
+	import { formatOptionalDateTime } from '#lib/utils/formatting.js';
 	import { capitalizeFirstLetter, withOccurrenceKeys } from '#lib/utils/formatting.js';
 	import { toGitRouteUrl, toSafeHref } from '#lib/utils/navigation.js';
 	import { changedFields } from '#lib/utils/payload.js';
+	import { projectContainerCounts } from '#lib/utils/project-container-counts.js';
 	import { previousResourcePath, resourceDetailHref } from '#lib/utils/resource-navigation.js';
 	import { createForm } from '#lib/utils/settings.svelte.js';
 	import { globalVariablesToMap } from '#lib/utils/template-load.js';
@@ -414,7 +418,7 @@
 
 	let autoScrollStackLogs = $state(true);
 
-	type ProjectTab = 'overview' | 'containers' | 'compose' | 'networks' | 'volumes' | 'configs' | 'secrets' | 'logs';
+	type ProjectTab = 'overview' | 'containers' | 'compose' | 'deploy' | 'networks' | 'volumes' | 'configs' | 'secrets' | 'logs';
 	let selectedTab = $state<ProjectTab>('overview');
 	let userSelectedTabProjectId: string | null = null;
 	let composeOpen = $state(true);
@@ -539,7 +543,10 @@
 	const tabItems = $derived<TabItem[]>(
 		[
 			{ value: 'overview', label: m.common_overview(), icon: OverviewIcon },
-			...(!project?.isDiscovered ? [{ value: 'compose', label: m.compose(), icon: ConfigurationIcon }] : []),
+			{ value: 'deploy', label: m.deploy(), icon: ConfigurationIcon },
+			...(!project?.isDiscovered && (viewOnly || page.url.searchParams.get('tab') === 'compose')
+				? [{ value: 'compose', label: m.compose(), icon: ConfigurationIcon }]
+				: []),
 			...(canListContainers ? [{ value: 'containers', label: m.containers(), icon: ContainersIcon }] : []),
 			...(canListContainers && hasPermission('networks:list', envId)
 				? [{ value: 'networks', label: m.resource_networks_cap(), icon: NetworksIcon }]
@@ -560,7 +567,7 @@
 	let nameInputRef = $state<HTMLInputElement | null>(null);
 
 	type ComposeUIPrefs = {
-		tab: 'overview' | 'containers' | 'compose' | 'networks' | 'volumes' | 'configs' | 'secrets' | 'logs';
+		tab: 'overview' | 'containers' | 'compose' | 'deploy' | 'networks' | 'volumes' | 'configs' | 'secrets' | 'logs';
 		composeOpen: boolean;
 		overrideOpen: boolean;
 		envOpen: boolean;
@@ -595,7 +602,7 @@
 	let prefs: PersistedState<ComposeUIPrefs> | null = null;
 	let lastPrefsProjectId = $state<string | null>(null);
 	const urlTab = useUrlTab<ProjectTab>({
-		validTabs: () => tabItems.map((tab) => tab.value as ProjectTab),
+		validTabs: () => [...tabItems.map((tab) => tab.value as ProjectTab), ...(!project?.isDiscovered ? ['compose' as const] : [])],
 		defaultTab: () => 'overview',
 		aliases: () => ({ services: 'containers', backup: 'overview' }),
 		ready: () => lastPrefsProjectId === project?.id
@@ -1657,6 +1664,51 @@
 		} as const;
 	}
 
+	let changingHost = $state(false);
+	let hostDestination = $state('');
+	let savingHost = $state(false);
+	let hostError = $state('');
+	const hostChoices = $derived(
+		readableEnvironments('projects:create').filter(
+			({ id }) => id !== envId && hasPermission('projects:deploy', id) && hasPermission('projects:read', id)
+		)
+	);
+	const canChangeHost = $derived(canUpdateProject && canArchiveProject && !project?.isArchived && hostChoices.length > 0);
+	const hostChangeAllowed = $derived(canChangeHost && project?.status === 'stopped' && !hasChanges);
+
+	function openDeployHost() {
+		selectedTab = 'deploy';
+		urlTab.select('deploy');
+		changingHost = true;
+		hostDestination = '';
+		hostError = '';
+	}
+
+	async function saveDeployHost(event: SubmitEvent) {
+		event.preventDefault();
+		if (!hostChangeAllowed || savingHost || !hostDestination) return;
+		const destinationId = hostDestination;
+		savingHost = true;
+		hostError = '';
+		try {
+			const moved = await projectService.changeDeployHost(projectId, envId, destinationId);
+			await Promise.all([
+				queryClient.invalidateQueries({ queryKey: queryKeys.projects.listPrefix(envId) }),
+				queryClient.invalidateQueries({ queryKey: queryKeys.projects.listPrefix(destinationId) })
+			]);
+			const target = new URL(page.url.href);
+			target.pathname = target.pathname.replace(/[^/]+$/, encodeURIComponent(moved.id));
+			target.searchParams.set('env', destinationId);
+			target.searchParams.set('tab', 'deploy');
+			await goto(target);
+			changingHost = false;
+		} catch (error) {
+			hostError = error instanceof Error ? error.message : m.common_unknown();
+		} finally {
+			savingHost = false;
+		}
+	}
+
 	const projectExtraActions = $derived.by((): ActionButton[] => {
 		const list: ActionButton[] = [];
 		if (canArchiveProject) {
@@ -2348,9 +2400,7 @@
 			class="min-w-0"
 		/>
 		{@render projectStatus(project)}
-		{#if project.isDiscovered}
-			<Badge variant="gray">{m.project_discovered()}</Badge>
-		{:else if project.isArchived}
+		{#if project.isArchived}
 			<Badge variant="gray" minWidth="20">{m.projects_archived_badge()}</Badge>
 		{/if}
 	</div>
@@ -2468,6 +2518,15 @@
 					/>
 				{/if}
 			{:else}
+				{#if hostChangeAllowed}
+					<ArcaneButton
+						action="edit"
+						tone="outline"
+						customLabel={m.deployment_change_host()}
+						onclick={openDeployHost}
+						disabled={savingHost}
+					/>
+				{/if}
 				<ActionButtons
 					id={project.id}
 					environmentId={envId}
@@ -2478,7 +2537,8 @@
 					disableRedeploy={!!project.redeployDisabled}
 					archived={!!project.isArchived}
 					sourceEditor={selectedTab === 'compose'}
-					disabled={composeActionsBlocked ||
+					disabled={savingHost ||
+						composeActionsBlocked ||
 						(selectedTab === 'compose' && (!serverComposeContent || isLoading.saving || (hasChanges && !canSave)))}
 					disabledReason={composeActionsBlocked ? m.env_file_unreadable_title() : undefined}
 					bind:startLoading={isLoading.deploying}
@@ -2512,7 +2572,12 @@
 					<div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
 						<KeyValueCard label={m.common_name()}>{project.name}</KeyValueCard>
 						<KeyValueCard label={m.common_status()}>{@render projectStatus(project)}</KeyValueCard>
-						<KeyValueCard label={m.swarm_node()}>{environmentName(envId)}</KeyValueCard>
+						<KeyValueCard label={m.deployment_host()}>{environmentName(envId)}</KeyValueCard>
+						<KeyValueCard label={m.source()}
+							>{project.isDiscovered ? m.deployment_discovered() : m.deployment_saved_project()}</KeyValueCard
+						>
+						<KeyValueCard label={m.deployment_last_updated()}>{formatOptionalDateTime(project.updatedAt)}</KeyValueCard>
+						<KeyValueCard label={m.containers()}>{projectContainerCounts(project)?.text ?? '—'}</KeyValueCard>
 						<KeyValueCard label={m.common_working_directory()}>{project.path}</KeyValueCard>
 						<KeyValueCard label={m.services()}>{project.serviceCount ?? m.common_unknown()}</KeyValueCard>
 					</div>
@@ -2535,6 +2600,65 @@
 				</div>
 			</Tabs.Content>
 			{@render projectContainersTab(project)}
+
+			<Tabs.Content value="deploy">
+				<div class="space-y-4">
+					<PageCard title={m.deployment_host()} description={environmentName(envId)}>
+						{#if hostChangeAllowed && changingHost}
+							<form class="space-y-2" onsubmit={saveDeployHost}>
+								<div class="flex flex-wrap items-center gap-2">
+									<select
+										class="min-w-0 rounded-md border bg-background p-2"
+										aria-label={m.deployment_host()}
+										bind:value={hostDestination}
+										required
+										disabled={savingHost}
+									>
+										<option value="" disabled>{m.deployment_host()}</option>
+										{#each hostChoices as host (host.id)}<option value={host.id}>{host.name}</option>{/each}
+									</select>
+									<ArcaneButton
+										type="submit"
+										action="save"
+										customLabel={m.deployment_save_host()}
+										disabled={!hostDestination || savingHost}
+										loading={savingHost}
+									/>
+									<ArcaneButton action="cancel" disabled={savingHost} onclick={() => (changingHost = false)} />
+								</div>
+								<p class="text-sm text-muted-foreground">{m.deployment_host_move_details()}</p>
+								{#if hostError}<p role="alert">{hostError}</p>{/if}
+							</form>
+						{:else if canChangeHost && project.status !== 'stopped'}
+							<p class="text-sm text-muted-foreground">{m.deployment_stop_to_change_host()}</p>
+						{/if}
+					</PageCard>
+					{#if serverComposeContent}
+						<SourceDocument
+							title={project.isDiscovered ? m.deployment_observed_compose() : m.deployment_saved_compose()}
+							value={serverComposeContent}
+							language="yaml"
+						>
+							{#snippet actions()}
+								{#if canEditCompose && !project.isDiscovered}
+									<ArcaneButton
+										action="edit"
+										onclick={() => {
+											selectedTab = 'compose';
+											urlTab.select('compose');
+										}}
+									/>
+								{/if}
+							{/snippet}
+						</SourceDocument>
+						{#if serverOverrideContent}
+							<SourceDocument title={m.compose_override_file()} value={serverOverrideContent} language="yaml" />
+						{/if}
+					{:else}
+						<p role="status">{m.compose_source_unavailable()}</p>
+					{/if}
+				</div>
+			</Tabs.Content>
 
 			{@render projectComposeTab(project)}
 

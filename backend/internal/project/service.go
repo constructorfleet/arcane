@@ -104,6 +104,7 @@ type (
 		updates                     *update.Service
 		containerRegistryService    *registry.ContainerRegistryService
 		config                      *config.Config
+		remoteProjects              handlerutil.RemoteJSONProxy
 		RegistryCredentialsProvider func(context.Context) ([]types.ContainerRegistryCredential, error)
 		FilesChanged                *concurrency.Signal[string]
 
@@ -147,6 +148,7 @@ type (
 		LifecycleService            *LifecycleService
 		ContainerRegistryService    *registry.ContainerRegistryService
 		Config                      *config.Config
+		RemoteProjects              handlerutil.RemoteJSONProxy
 		KVService                   *kv.KVService
 		RegistryCredentialsProvider func(context.Context) ([]types.ContainerRegistryCredential, error)
 	}
@@ -400,6 +402,7 @@ func NewProjectService(p ProjectServiceParams) *ProjectService {
 	s = &ProjectService{
 		composeCoordinator: projects.NewCoordinator(types.ComposeCommands{Stop: composeStopProjectServices, Up: composeUpProjectServices, Create: projects.ComposeCreate}),
 		db:                 p.DB,
+		remoteProjects:     p.RemoteProjects,
 		settingsService:    p.SettingsService,
 		eventService:       p.EventService,
 		imageService:       p.ImageService,
@@ -1295,9 +1298,14 @@ func (s *ProjectService) ArchiveProject(ctx context.Context, projectID string, u
 		}
 	}
 
+	return s.archiveStoppedProject(ctx, proj, time.Now().UTC(), user)
+}
+
+func (s *ProjectService) archiveStoppedProject(ctx context.Context, proj *Project, archivedAt time.Time, user types.Actor) error {
+	projectID := proj.ID
 	if archiveProjectErr := s.db.WithContext(ctx).Model(&Project{}).Where("id = ?", projectID).Updates(map[string]any{
 		"is_archived": true,
-		"archived_at": time.Now(),
+		"archived_at": archivedAt,
 	}).Error; archiveProjectErr != nil {
 		return fmt.Errorf("failed to archive project: %w", archiveProjectErr)
 	}
@@ -1326,6 +1334,11 @@ func (s *ProjectService) UnarchiveProject(ctx context.Context, projectID string,
 		return nil
 	}
 
+	return s.unarchiveProject(ctx, proj, user)
+}
+
+func (s *ProjectService) unarchiveProject(ctx context.Context, proj *Project, user types.Actor) error {
+	projectID := proj.ID
 	if unarchiveProjectErr := s.db.WithContext(ctx).Model(&Project{}).Where("id = ?", projectID).Updates(map[string]any{
 		"is_archived": false,
 		"archived_at": gorm.Expr("NULL"),
@@ -2027,7 +2040,7 @@ func (s *ProjectService) projectContent(ctx context.Context, projectID string) (
 func (s *ProjectService) GetProjectDetails(ctx context.Context, projectID string, opts types.ProjectDetailsOptions) (types.Project, error) {
 	proj, err := s.GetProjectFromDatabaseByID(ctx, projectID)
 	if errors.Is(err, common.ErrNotFound) && strings.HasPrefix(projectID, "compose:") {
-		return s.getObservedProjectDetails(ctx, projectID)
+		return s.getObservedProjectDetails(ctx, projectID, opts.IncludeComposeContent)
 	}
 	if err != nil {
 		return types.Project{}, err
@@ -2503,7 +2516,7 @@ func (s *ProjectService) discoveredProjectRows(ctx context.Context, snapshot lis
 	return listing.ObservedRows(snapshot, listing.KnownComposeProjectNames(projectRecords(saved)), IconCatalogForContext(ctx)), nil
 }
 
-func (s *ProjectService) getObservedProjectDetails(ctx context.Context, projectID string) (types.Project, error) {
+func (s *ProjectService) getObservedProjectDetails(ctx context.Context, projectID string, includeCompose bool) (types.Project, error) {
 	snapshot := s.listing.Snapshot(ctx)
 	if snapshot.Err != nil {
 		return types.Project{}, snapshot.Err
@@ -2514,6 +2527,10 @@ func (s *ProjectService) getObservedProjectDetails(ctx context.Context, projectI
 	}
 	for _, row := range rows {
 		if row.ID == projectID {
+			if includeCompose {
+				members := listing.ObservedComposeContainers(snapshot.Containers, nil)[row.Name]
+				row.ComposeFileName, row.ComposeContent, row.OverrideContent = s.readObservedProjectCompose(ctx, row.Path, members)
+			}
 			return row, nil
 		}
 	}

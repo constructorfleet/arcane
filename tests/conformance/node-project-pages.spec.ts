@@ -371,8 +371,8 @@ test('Project details show its shared Containers table, Compose and separate Log
 		await expect(page.getByRole('tab', { name, exact: true })).toBeVisible();
 	}
 	await expect(page.getByText('Configuration source', { exact: true })).toHaveCount(0);
-	await page.getByRole('tab', { name: 'Compose', exact: true }).click();
-	await expect(page).toHaveURL(/tab=compose/);
+	await page.getByRole('tab', { name: 'Deploy', exact: true }).click();
+	await expect(page).toHaveURL(/tab=deploy/);
 	await page.getByRole('tab', { name: 'Containers', exact: true }).click();
 	await expect(page).toHaveURL(/tab=containers/);
 	const row = page.getByRole('link', { name: 'contract-web-1', exact: true }).first();
@@ -521,7 +521,7 @@ test('a discovered Project opens Overview and offers onboarding on its deploy ho
 	);
 	await expect(page.getByText('/opt/camera', { exact: true })).toBeVisible();
 	await expect(page.getByRole('tab', { name: 'Containers', exact: true })).toBeVisible();
-	await expect(page.getByRole('tab', { name: 'Compose', exact: true })).toHaveCount(0);
+	await expect(page.getByRole('tab', { name: 'Deploy', exact: true })).toBeVisible();
 	await page.getByRole('link', { name: 'Onboard Project…', exact: true }).click();
 	await expect(page).toHaveURL(/\/projects\/new\?.*fromEnv=manager-a/);
 	await expect(

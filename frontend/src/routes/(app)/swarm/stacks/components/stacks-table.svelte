@@ -40,7 +40,7 @@
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { environmentHref, type EnvironmentPage, type EnvironmentRow } from '#lib/utils/environments.js';
-	import { formatRelativeTime } from '#lib/utils/formatting.js';
+	import { formatOptionalDateTime, formatRelativeTime } from '#lib/utils/formatting.js';
 	import { resourceTableHref } from '#lib/utils/resource-navigation.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
@@ -112,15 +112,16 @@
 		{ accessorKey: 'services', title: m.services(), sortable: true, cell: ServicesCell },
 		{ id: 'tasks', title: m.tasks(), cell: TasksCell },
 		{ id: 'source', title: m.source(), cell: SourceCell },
-		{ id: 'deploymentOwner', title: m.deployment_owner(), cell: DeploymentOwnerCell },
 		{ accessorKey: 'createdAt', title: m.common_created(), sortable: true, cell: CreatedCell, hidden: true },
-		{ accessorKey: 'updatedAt', title: m.common_updated(), sortable: true, cell: UpdatedCell }
+		{ accessorKey: 'updatedAt', title: m.deployment_last_updated(), sortable: true, cell: UpdatedCell }
 	] satisfies ColumnSpec<StackRow>[];
 
 	const mobileFields = [
 		{ id: 'services', label: m.services(), defaultVisible: true },
-		{ id: 'createdAt', label: m.common_created(), defaultVisible: true },
-		{ id: 'updatedAt', label: m.common_updated(), defaultVisible: false }
+		{ id: 'source', label: m.source(), defaultVisible: true },
+		{ id: 'tasks', label: m.tasks(), defaultVisible: true },
+		{ id: 'createdAt', label: m.common_created(), defaultVisible: false },
+		{ id: 'updatedAt', label: m.deployment_last_updated(), defaultVisible: true }
 	];
 
 	let mobileFieldVisibility = $state<Record<string, boolean>>({});
@@ -152,15 +153,16 @@
 			: ''} {item.desiredTasks && item.runningTasks != null && item.runningTasks < item.desiredTasks ? 'text-destructive' : ''}"
 		>{item.runningTasks ?? m.unavailable()} / {item.desiredTasks ?? m.unavailable()}</ResourceNameLink
 	>{/snippet}
-{#snippet SourceCell({ item }: { item: StackRow })}{item.hasSource ? m.saved_compose() : m.not_imported()}{/snippet}
-{#snippet DeploymentOwnerCell()}{m.common_unknown()}{/snippet}
+{#snippet SourceCell({ item }: { item: StackRow })}{item.hasSource
+		? m.deployment_saved_stack()
+		: m.deployment_discovered()}{/snippet}
 
 {#snippet CreatedCell({ value }: { value: unknown })}
 	<span class="text-sm">{formatRelativeTime(String(value ?? '')) || m.common_unknown()}</span>
 {/snippet}
 
 {#snippet UpdatedCell({ value }: { value: unknown })}
-	<span class="text-sm">{formatRelativeTime(String(value ?? '')) || m.common_unknown()}</span>
+	<span class="text-sm">{formatOptionalDateTime(String(value ?? ''))}</span>
 {/snippet}
 
 {#snippet StackMobileCardSnippet({
@@ -179,7 +181,7 @@
 		title={(item: StackRow) => item.name}
 		href={stackHref}
 		subtitle={(item: StackRow) =>
-			(mobileFieldVisibility['createdAt'] ?? true) ? formatRelativeTime(item.createdAt) || m.common_unknown() : null}
+			(mobileFieldVisibility['createdAt'] ?? false) ? formatRelativeTime(item.createdAt) || m.common_unknown() : null}
 		fields={[
 			{
 				label: m.services(),
@@ -189,11 +191,25 @@
 				show: mobileFieldVisibility['services'] ?? true
 			},
 			{
-				label: m.common_updated(),
-				getValue: (item: StackRow) => formatRelativeTime(item.updatedAt) || m.common_unknown(),
+				label: m.tasks(),
+				type: 'component',
+				getValue: (item: StackRow) => ({ item }),
+				component: TasksCell,
+				show: mobileFieldVisibility['tasks'] ?? true
+			},
+			{
+				label: m.source(),
+				getValue: (item: StackRow) => (item.hasSource ? m.deployment_saved_stack() : m.deployment_discovered()),
+				icon: ConfigurationIcon,
+				iconVariant: 'gray' as const,
+				show: mobileFieldVisibility['source'] ?? true
+			},
+			{
+				label: m.deployment_last_updated(),
+				getValue: (item: StackRow) => formatOptionalDateTime(item.updatedAt),
 				icon: CalendarIcon,
 				iconVariant: 'gray' as const,
-				show: mobileFieldVisibility['updatedAt'] ?? false
+				show: mobileFieldVisibility['updatedAt'] ?? true
 			}
 		]}
 		rowActions={RowActions}
@@ -208,7 +224,7 @@
 				{ value: 'overview', label: m.common_overview(), icon: OverviewIcon },
 				{
 					value: 'compose',
-					label: m.compose(),
+					label: m.deploy(),
 					icon: ConfigurationIcon,
 					visible: hasPermission('swarm-stacks:read', item.environmentId)
 				},

@@ -1372,7 +1372,8 @@ func (s *Service) deleteStackSource(ctx context.Context, environmentID, stackNam
 	if s.kv != nil && !independentServiceSource(ctx) {
 		key := stackDeploymentKey(environmentID, stackName)
 		s.scheduler.RemoveJob(ctx, key)
-		return errors.Join(s.kv.Delete(ctx, key), s.kv.Delete(ctx, stackActivationKey(environmentID, stackName)))
+		resultKey := stackResultPrefix + projects.SanitizeProjectName(environmentID) + ":" + projects.SanitizeProjectName(stackName)
+		return errors.Join(s.kv.Delete(ctx, key), s.kv.Delete(ctx, stackActivationKey(environmentID, stackName)), s.kv.Delete(ctx, resultKey))
 	}
 	return nil
 }
