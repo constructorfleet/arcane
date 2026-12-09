@@ -222,6 +222,7 @@ test('read-only users cannot open the join workflow or use a Node details link',
 		}
 	});
 	await page.goto('/swarm/cluster?tab=hosts');
+	await expect(page.getByRole('tab', { name: 'Secrets & Keys', exact: true })).toHaveCount(0);
 	await expect(
 		page.getByText(resourceEnvironment.name, { exact: true }).filter({ visible: true })
 	).toBeVisible();
@@ -234,5 +235,31 @@ test('read-only users cannot open the join workflow or use a Node details link',
 		.click();
 	await expect(page.getByRole('menuitem', { name: 'Easy Join' })).toHaveCount(0);
 	await page.goto('/swarm/cluster/join?env=manager-a');
-	await expect(page.getByText('Access denied - 403', { exact: true })).toBeVisible();
+	await expect(page.getByText(/Access denied\s*-\s*403/)).toBeVisible();
+});
+
+test('Cluster stores multiple age keys and shows only public recipients', async ({ page }) => {
+	let recipients = ['age1-public-fixture-a'];
+	await installResourcePageAPI(page, {
+		responses: {
+			'/swarm/status': result({ enabled: true, clusterId: 'qa-cluster' }),
+			'/swarm/info': result({})
+		}
+	});
+	await page.route('**/api/agents/manager-a/swarm/sops-keys', async (route) => {
+		if (route.request().method() === 'POST') {
+			expect(route.request().postDataJSON()).toEqual({ identity: 'AGE-SECRET-KEY-QA-FIXTURE' });
+			recipients = [...recipients, 'age1-public-fixture-b'];
+		}
+		await route.fulfill({ json: result(recipients) });
+	});
+	await page.goto('/swarm/cluster');
+	await page.getByRole('tab', { name: 'Secrets & Keys' }).click();
+	await expect(page.getByText('age1-public-fixture-a', { exact: true })).toBeVisible();
+	const key = page.getByLabel('Private age key', { exact: true });
+	await key.fill('AGE-SECRET-KEY-QA-FIXTURE');
+	await expect(key).toHaveAttribute('type', 'password');
+	await page.getByRole('button', { name: 'Add key', exact: true }).click();
+	await expect(page.getByText('age1-public-fixture-b', { exact: true })).toBeVisible();
+	await expect(key).toHaveValue('');
 });

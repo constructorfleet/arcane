@@ -171,7 +171,7 @@ for (const kind of ['stack', 'compose'] as const) {
 		const reviews: unknown[] = [];
 		const saves: unknown[] = [];
 		const reviewRevision = 'b'.repeat(64);
-		await page.route('**/api/agents/*/gitops/stack-source/review', async (route) => {
+		await page.route('**/api/agents/*/gitops/*-source/review', async (route) => {
 			expect(route.request().method()).toBe('POST');
 			reviews.push(route.request().postDataJSON());
 			await route.fulfill({
@@ -256,7 +256,10 @@ for (const kind of ['stack', 'compose'] as const) {
 		const row = page.getByRole('row').filter({ hasText: 'demo/compose.yml' });
 		const name = kind === 'stack' ? 'Stack name' : 'Project name';
 		await expect(row.getByRole('textbox', { name, exact: true })).toHaveValue('demo');
-		const importButton = page.getByRole('button', { name: 'Import', exact: true });
+		const importButton = page.getByRole('button', {
+			name: kind === 'compose' ? 'Review projects' : 'Review stacks',
+			exact: true
+		});
 		const selectAll = page.getByRole('checkbox', { name: 'Select all', exact: true });
 		await expect(importButton).toBeDisabled();
 		await selectAll.check();
@@ -270,23 +273,27 @@ for (const kind of ['stack', 'compose'] as const) {
 			.getByRole('checkbox', { name: 'Select row' })
 			.check();
 		await importButton.click();
-		if (kind !== 'compose') {
-			await expect(page.getByRole('heading', { name: 'Review repository bundles' })).toBeVisible();
-			expect(saves).toHaveLength(0);
-			expect(reviews).toEqual([
-				expect.objectContaining({
-					repositoryId: 'source',
-					branch: 'main',
-					composePath: 'demo/compose.yml',
-					revision: 'a'.repeat(40),
-					stackName: 'demo'
-				}),
-				expect.objectContaining({ stackName: 'other', composePath: 'other/compose.yml' })
-			]);
-			await page.getByRole('button', { name: 'Import', exact: true }).click();
-		} else {
-			expect(reviews).toHaveLength(0);
-		}
+		await expect(
+			page.getByRole('tab', { name: kind === 'compose' ? 'Review projects' : 'Review stacks' })
+		).toHaveAttribute('aria-selected', 'true');
+		expect(saves).toHaveLength(0);
+		const nameField = kind === 'compose' ? 'projectName' : 'stackName';
+		expect(reviews).toEqual([
+			expect.objectContaining({
+				repositoryId: 'source',
+				branch: 'main',
+				composePath: 'demo/compose.yml',
+				revision: 'a'.repeat(40),
+				[nameField]: 'demo'
+			}),
+			expect.objectContaining({ [nameField]: 'other', composePath: 'other/compose.yml' })
+		]);
+		await page
+			.getByRole('button', {
+				name: kind === 'compose' ? 'Save projects' : 'Save stacks',
+				exact: true
+			})
+			.click();
 		await row.getByRole('link', { name: /Imported.*demo/ }).click();
 		await expect(page).toHaveURL(
 			kind === 'compose' ? /\/projects\/project-contract/ : /\/swarm\/stacks\/demo/
@@ -297,7 +304,8 @@ for (const kind of ['stack', 'compose'] as const) {
 				branch: 'main',
 				composePath: 'demo/compose.yml',
 				revision: 'a'.repeat(40),
-				...(kind === 'compose' ? { projectName: 'demo' } : { stackName: 'demo', reviewRevision })
+				reviewRevision,
+				...(kind === 'compose' ? { projectName: 'demo' } : { stackName: 'demo' })
 			}),
 			expect.objectContaining({ composePath: 'other/compose.yml' })
 		]);

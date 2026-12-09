@@ -6,6 +6,7 @@ declare global {
 		interface Error {
 			message: string;
 			status?: number;
+			moduleLoadFailed?: boolean;
 		}
 	}
 }

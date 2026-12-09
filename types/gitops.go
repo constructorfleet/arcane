@@ -6,14 +6,15 @@ import (
 
 type (
 	GitStackSourceImportRequest struct {
-		RepositoryID    string `json:"repositoryId" minLength:"1" maxLength:"128"`
-		Branch          string `json:"branch" minLength:"1" maxLength:"255"`
-		ComposePath     string `json:"composePath" minLength:"1" maxLength:"512"`
-		StackName       string `json:"stackName" minLength:"1" maxLength:"128"`
-		Revision        string `json:"revision,omitempty" pattern:"^[a-f0-9]{40}$"`
-		ReviewRevision  string `json:"reviewRevision,omitempty" pattern:"^[a-f0-9]{64}$"`
-		SOPSAgeIdentity string `json:"sopsAgeIdentity,omitempty" writeOnly:"true"`
-		ServiceSource   bool   `json:"serviceSource,omitempty" doc:"Standalone service repository import is retired. Omit this field."`
+		SecretReplacements map[string]string `json:"secretReplacements,omitempty" writeOnly:"true"`
+		RepositoryID       string            `json:"repositoryId" minLength:"1" maxLength:"128"`
+		Branch             string            `json:"branch" minLength:"1" maxLength:"255"`
+		ComposePath        string            `json:"composePath" minLength:"1" maxLength:"512"`
+		StackName          string            `json:"stackName" minLength:"1" maxLength:"128"`
+		Revision           string            `json:"revision,omitempty" pattern:"^[a-f0-9]{40}$"`
+		ReviewRevision     string            `json:"reviewRevision,omitempty" pattern:"^[a-f0-9]{64}$"`
+		SOPSAgeIdentity    string            `json:"sopsAgeIdentity,omitempty" writeOnly:"true"`
+		ServiceSource      bool              `json:"serviceSource,omitempty" doc:"Standalone service repository import is retired. Omit this field."`
 	}
 
 	StackImportReview struct {
@@ -25,9 +26,10 @@ type (
 	}
 
 	StackImportReconciliation struct {
-		ReviewRevision  string           `json:"reviewRevision,omitempty" pattern:"^[a-f0-9]{64}$"`
-		SOPSAgeIdentity string           `json:"sopsAgeIdentity,omitempty" writeOnly:"true"`
-		Candidate       SwarmStackSource `json:"candidate"`
+		ReviewRevision     string            `json:"reviewRevision,omitempty" pattern:"^[a-f0-9]{64}$"`
+		SOPSAgeIdentity    string            `json:"sopsAgeIdentity,omitempty" writeOnly:"true"`
+		SecretReplacements map[string]string `json:"secretReplacements,omitempty" writeOnly:"true"`
+		Candidate          SwarmStackSource  `json:"candidate"`
 	}
 
 	StackImportResult struct {
@@ -36,11 +38,14 @@ type (
 	}
 
 	GitComposeSourceImportRequest struct {
-		RepositoryID string `json:"repositoryId" minLength:"1" maxLength:"128"`
-		Branch       string `json:"branch" minLength:"1" maxLength:"255"`
-		ComposePath  string `json:"composePath" minLength:"1" maxLength:"512"`
-		ProjectName  string `json:"projectName" minLength:"1" maxLength:"128"`
-		Revision     string `json:"revision,omitempty" pattern:"^[a-f0-9]{40}$"`
+		SecretReplacements map[string]string `json:"secretReplacements,omitempty" writeOnly:"true"`
+		RepositoryID       string            `json:"repositoryId" minLength:"1" maxLength:"128"`
+		Branch             string            `json:"branch" minLength:"1" maxLength:"255"`
+		ComposePath        string            `json:"composePath" minLength:"1" maxLength:"512"`
+		ProjectName        string            `json:"projectName" minLength:"1" maxLength:"128"`
+		Revision           string            `json:"revision,omitempty" pattern:"^[a-f0-9]{40}$"`
+		ReviewRevision     string            `json:"reviewRevision,omitempty" pattern:"^[a-f0-9]{64}$"`
+		SOPSAgeIdentity    string            `json:"sopsAgeIdentity,omitempty" writeOnly:"true"`
 	}
 
 	GitComposeSourceImportResponse struct {

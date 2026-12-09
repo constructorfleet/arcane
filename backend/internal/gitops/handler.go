@@ -297,6 +297,18 @@ func (h *GitOpsSyncHandler) ImportComposeSource(ctx context.Context, input *Impo
 	}, nil
 }
 
+func (h *GitOpsSyncHandler) ReviewComposeSource(ctx context.Context, input *ImportGitComposeSourceInput) (*handlerutil.Out[types.StackImportReview], error) {
+	permissions, _ := middleware.PermissionsFromContext(ctx)
+	if !permissions.Allows(authz.PermGitReposRead, "") {
+		return nil, huma.Error403Forbidden("permission denied: " + authz.PermGitReposRead)
+	}
+	review, err := h.syncService.ReviewComposeSource(ctx, input.EnvironmentID, input.Body)
+	if err != nil {
+		return nil, huma.NewError(common.ToAPIError(err).HTTPStatus(), "Failed to review Compose source: "+err.Error())
+	}
+	return &handlerutil.Out[types.StackImportReview]{Body: types.ApiResponse[types.StackImportReview]{Success: true, Data: *review}}, nil
+}
+
 func (h *GitOpsSyncHandler) ReviewImportedStack(ctx context.Context, input *ImportGitStackSourceInput) (*handlerutil.Out[types.StackImportReview], error) {
 	permissions, _ := middleware.PermissionsFromContext(ctx)
 	if !permissions.Allows(authz.PermGitReposRead, "") {

@@ -129,20 +129,20 @@ test('repository discovery imports selected stacks from a single revision withou
 		.filter({ hasText: 'existing/compose/compose.yaml' })
 		.getByRole('checkbox')
 		.check();
-	await page.getByRole('button', { name: 'Import', exact: true }).click();
+	await page.getByRole('button', { name: 'Review stacks', exact: true }).click();
 	expect(imported).toHaveLength(0);
-	await page.getByRole('button', { name: 'Import', exact: true }).click();
+	await page.getByRole('button', { name: 'Save stacks', exact: true }).click();
 	await expect(page.getByRole('link', { name: 'Imported · new-web' })).toBeVisible();
 	await page.getByRole('button', { name: 'Actions for worker' }).click();
 	await page.getByRole('menuitem', { name: 'Import', exact: true }).click();
-	await page.getByRole('button', { name: 'Import', exact: true }).click();
+	await page.getByRole('button', { name: 'Save stacks', exact: true }).click();
 	await expect(page.getByRole('link', { name: 'Imported · worker' })).toBeVisible();
 	await selectAll.check();
-	await page.getByRole('button', { name: 'Import', exact: true }).click();
+	await page.getByRole('button', { name: 'Review stacks', exact: true }).click();
 	await expect(page.getByRole('dialog')).toHaveCount(0);
-	await expect(page.getByRole('heading', { name: 'Review repository bundles' })).toBeVisible();
+	await expect(page.getByRole('tab', { name: 'Review stacks' })).toBeVisible();
 	expect(imported).toHaveLength(2);
-	await page.getByRole('button', { name: 'Import', exact: true }).click();
+	await page.getByRole('button', { name: 'Save stacks', exact: true }).click();
 	await expect(page.getByRole('link', { name: 'Imported · batch' })).toBeVisible();
 	await page.getByRole('link', { name: 'Imported · new-web' }).click();
 	await expect(page).toHaveURL(/\/swarm\/stacks\/new-web\?env=manager-a&tab=compose/);
@@ -320,7 +320,7 @@ test('only eligible repositories offer import and browsing actions', async ({ pa
 	await page.getByRole('button', { name: 'Actions for Unassigned repository' }).click();
 	await page.getByRole('menuitem', { name: 'Browse stacks' }).click();
 	await expect(page).toHaveURL(/\/gitops\/repositories\/source-only\/stacks/);
-	await expect(page.getByRole('button', { name: 'Import', exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Review stacks', exact: true })).toBeVisible();
 	await page.goto('/gitops/repositories/fixture-repo/stacks');
 	await expect(page.getByRole('button', { name: 'Managed Storage' })).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Backups' })).toBeVisible();
@@ -898,3 +898,83 @@ test('opening a standalone service Compose file stays inside Managed Storage', a
 	).toBeVisible();
 	expect(api.mutations).toEqual([]);
 });
+
+for (const [kind, label, apiPath] of [
+	['stack', 'stacks', 'stack-source'],
+	['compose', 'projects', 'compose-source']
+] as const) {
+	test(`import review for ${label} shows partial and complete secret resolution`, async ({
+		page
+	}) => {
+		await installResourcePageAPI(page, {
+			responses: {
+				'/gitops/repositories': resourcePage([{ ...repository, uses: ['import'] }]),
+				'/gitops/repositories/fixture-repo/branches': {
+					success: true,
+					data: { branches: [{ name: 'main', isDefault: true }] }
+				},
+				'/gitops/repositories/fixture-repo/files': {
+					success: true,
+					data: {
+						revision,
+						files: [{ name: 'compose.yml', type: 'file', path: `${label}/demo/compose.yml` }]
+					}
+				},
+				'/swarm/managed-storage': { success: true, data: { ...inventory, repositoryId: '' } },
+				'/projects': resourcePage([])
+			}
+		});
+		await page.route(`**/api/agents/*/gitops/${apiPath}/review`, async (route) => {
+			const body = route.request().postDataJSON();
+			const keys = (body.sopsAgeIdentity ?? '').split('\n');
+			const files = ['first', 'second']
+				.filter((name) => !keys.includes(name + '-key'))
+				.map((name) => 'secrets/' + name);
+			await route.fulfill({
+				json: {
+					success: true,
+					data: {
+						revision: 'b'.repeat(64),
+						match: 'new',
+						observed: false,
+						differences: [],
+						outstanding: files
+					}
+				}
+			});
+		});
+		const saves: unknown[] = [];
+		await page.route(`**/api/agents/*/gitops/${apiPath}`, async (route) => {
+			saves.push(route.request().postDataJSON());
+			await route.fulfill({
+				json: { success: true, data: { ...bundle, id: 'saved-demo', name: 'demo', files: [] } }
+			});
+		});
+		await page.goto(
+			`/gitops/repositories/import?kind=${kind}&env=manager-a&repository=fixture-repo`
+		);
+		await page.getByRole('checkbox', { name: 'Select all', exact: true }).check();
+		await page.getByRole('button', { name: `Review ${label}`, exact: true }).click();
+		await expect(page.getByRole('tab', { name: `Review ${label}` })).toHaveAttribute(
+			'aria-selected',
+			'true'
+		);
+		await expect(page.getByText('2 secrets need attention', { exact: true })).toBeVisible();
+		await page.getByLabel('Private age key (SOPS)', { exact: true }).fill('first-key');
+		await page.getByRole('button', { name: 'Check key', exact: true }).click();
+		await expect(page.getByText('1 secret needs attention', { exact: true })).toBeVisible();
+		await expect(page.getByLabel('Replacement for secrets/first')).toHaveCount(0);
+		await page.getByLabel('Replacement for secrets/second').fill('replacement-fixture');
+		await expect(page.getByText('No action needed', { exact: true })).toBeVisible();
+		await page.getByLabel('Replacement for secrets/second').clear();
+		await page.getByLabel('Private age key (SOPS)', { exact: true }).fill('second-key');
+		await page.getByRole('button', { name: 'Check key', exact: true }).click();
+		await expect(page.getByText('No action needed', { exact: true })).toBeVisible();
+		await expect(page.getByLabel('Replacement for secrets/second')).toHaveCount(0);
+		expect(saves).toHaveLength(0);
+		await page.getByRole('button', { name: `Save ${label}`, exact: true }).click();
+		await expect
+			.poll(() => saves)
+			.toEqual([expect.objectContaining({ sopsAgeIdentity: 'first-key\nsecond-key' })]);
+	});
+}

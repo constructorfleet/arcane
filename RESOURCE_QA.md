@@ -655,6 +655,45 @@ The project and shared-value follow-ups below remain open. The repo review
 reports affected service fields and resource definitions. More elaborate
 semantic diffing and project host matching still need their own coverage.
 
+### Repository import with a request-only SOPS identity
+
+- [x] Reproduced the live `pkgnest` error with a valid repository identity
+      and no managed-storage recipients. In isolated browser QA, review and
+      save succeeded, the original ciphertext was identical on disk, and the
+      secret stayed flagged. Saving left Swarm services unchanged.
+
+### Cluster SOPS keys and import review
+
+- [x] Acceptance checks caught the old observed-match label and the false
+      differences caused by comparing reconstructed Swarm fields to Compose.
+      The review now reports observed service membership and normalized image
+      changes. Saved bundles still compare their declared Compose settings.
+- [x] Desktop and mobile browser checks cover the Cluster key form, the
+      recipient-only list, and inline secret replacements in repository review.
+- [x] In isolated QA with a socketless control plane and a Swarm manager
+      agent, used Cluster → Secrets & Keys to add one key and the review
+      checkbox to save a second. Two source files encrypted to distinct
+      recipients stayed byte-for-byte intact. A third file was replaced in
+      review and saved encrypted to the cluster recipients. Saving did not
+      change the running service. Deploying verified all three mounted values.
+- [x] Restarted the QA agent and redeployed from saved storage with no SOPS
+      environment keys. Docker restored the service after it was scaled to
+      zero and mounted all three expected values.
+
+### Safari detail page module loading
+
+- [ ] Native Safari reproduced a regular 500 opening resource details.
+      BookStack's links worked in the sidebar browser. The affected Safari tab
+      reported “Importing a module script failed” before requesting secret
+      metadata. The same BookStack secret link opened from a fresh Safari tab.
+      The cause of the failing tab's specific module load remains open.
+- [x] Before the change, a blocked detail module produced the same generic
+      500 screen. Desktop and mobile browser checks now verify that the
+      recovery link targets the original resource URL, including its
+      navigation context. Verified the link in WebKit against an actual QA
+      Swarm secret by interrupting the module load and then reopening the
+      original detail in a fresh tab.
+
 ### Host-aware Project import
 
 - [x] Verified in QA with a socketless control plane and two isolated Docker
@@ -1168,3 +1207,9 @@ The updated build passed 64 backup and repository acceptance checks. The populat
       node row links to that tab in the same manager scope. Desktop and mobile
       checks covered read-only access and label editing. The QA preview added,
       edited, and removed a temporary label on the isolated Swarm node.
+
+### Multi-stack import review design
+
+- [x] Approved the import preview with the compact resource-detail title, resource icon, shared counters, and labeled back links. Stack and Project previews use the same Select and Review page, with fixture data and simulated actions.
+
+- [x] The real shared import review opens from the Stack and Project candidate tables. Before implementation, both acceptance checks failed because the Review step was missing. In isolated QA, imported one Stack and one Project with two secrets encrypted to different age keys. Both showed two amber items, then one amber item after the first key, then green after the second. Both saved encrypted bundles without changing running workloads.

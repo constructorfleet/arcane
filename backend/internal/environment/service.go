@@ -61,7 +61,8 @@ type (
 		*Lister
 		RemoteTransport
 
-		remoteSyncs remoteSyncQueue
+		remoteSyncs   remoteSyncQueue
+		syncSwarmSOPS func(context.Context, string) error
 
 		variableSyncer   VariableSyncer
 		db               *database.DB
@@ -846,12 +847,20 @@ func (s *EnvironmentService) SyncResourcesToEnvironment(ctx context.Context, env
 	})
 }
 
+func (s *EnvironmentService) SetSwarmSOPSSync(deliver func(context.Context, string) error) {
+	s.syncSwarmSOPS = deliver
+}
+
 func (s *EnvironmentService) resourceSyncs() []resourceSync {
-	return []resourceSync{
+	resources := []resourceSync{
 		{kind: "container registries", sync: s.SyncRegistriesToEnvironment},
 		{kind: "S3 destinations", sync: s.SyncS3DestinationsToEnvironment},
 		{kind: "git repositories", sync: s.SyncRepositoriesToEnvironment},
 	}
+	if s.syncSwarmSOPS != nil {
+		resources = append(resources, resourceSync{kind: "Swarm SOPS keys", sync: s.syncSwarmSOPS})
+	}
+	return resources
 }
 
 func DisplayName(environmentID, storedName string) string {

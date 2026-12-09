@@ -1,3 +1,13 @@
+# 3.0.1-cf.133
+
+- Preserve repository ciphertext when the import key works but the deploy agent cannot re-encrypt the secret for later use. Keep the input flagged and explain what is needed before deployment.
+- Offer a fresh-tab recovery link when a browser cannot load a page module.
+
+- Use shared Select and Review tabs to import Stacks and Projects from Git. Keep the source name and Compose path together, with a separate editable destination name.
+- Review secret files before saving. Each key can unlock part of a bundle, and the card turns green once all required files are resolved. Replacements and unlocked files are saved encrypted.
+- Manage multiple Swarm age keys under Cluster → Secrets & Keys. Project imports use the selected deploy host’s SOPS configuration.
+- Isolated QA verified partial and complete key resolution for both resource types, and confirmed that saving does not start or replace Docker workloads.
+
 # 3.0.1-cf.132
 
 - Import Projects on the chosen deploy host. A same-named Project on another host stays independent. Saving source leaves running containers alone.

@@ -113,6 +113,7 @@ var (
 		{Method: http.MethodPatch, PathPattern: "/api/agents/{id}/projects/{projectId}/tags", CommandName: "project.tags.update"},
 
 		{Method: http.MethodPost, PathPattern: "/api/agents/{id}/gitops/compose-source", CommandName: "project.source.import"},
+		{Method: http.MethodPost, PathPattern: "/api/agents/{id}/gitops/compose-source/review", CommandName: "project.source.import.review"},
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/gitops/syncs", CommandName: "gitops_sync.list"},
 		{Method: http.MethodPost, PathPattern: "/api/agents/{id}/gitops/syncs", CommandName: "gitops_sync.create"},
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/gitops/syncs/{syncId}", CommandName: "gitops_sync.inspect"},
@@ -252,6 +253,7 @@ var (
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/swarm/stacks/{name}/services", CommandName: "swarm.stack.services"},
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/swarm/stacks/{name}/tasks", CommandName: "swarm.stack.tasks"},
 		{Method: http.MethodPost, PathPattern: "/api/agents/{id}/swarm/stacks/config/render", CommandName: "swarm.stack.config.render"},
+		{Method: http.MethodPost, PathPattern: "/api/agents/{id}/swarm/sops-keys/sync", CommandName: "swarm.sops.keys.sync"},
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/swarm/status", CommandName: "swarm.status"},
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/swarm/info", CommandName: "swarm.info"},
 		{Method: http.MethodPost, PathPattern: "/api/agents/{id}/swarm/init", CommandName: "swarm.init"},

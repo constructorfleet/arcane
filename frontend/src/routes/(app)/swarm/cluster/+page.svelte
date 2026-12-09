@@ -7,23 +7,28 @@
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import { useUrlTab } from '#lib/hooks/use-url-tab.svelte.js';
-	import { AgentIcon, AlertIcon, OverviewIcon } from '#lib/icons/index.js';
+	import { AgentIcon, AlertIcon, ApiKeyIcon, OverviewIcon } from '#lib/icons/index.js';
 	import { ResourcePageLayout, type ActionButton } from '#lib/layouts/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { swarmService } from '#lib/services/swarm-service.js';
 	import type { EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
+	import userStore from '#lib/stores/user-store.svelte.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { readableEnvironments, readEachEnvironment } from '#lib/utils/environments.js';
 
 	import ClusterHostsTable from './components/cluster-hosts-table.svelte';
 	import ClusterOverview from './components/cluster-overview.svelte';
+	import ClusterSecretsKeys from './components/cluster-secrets-keys.svelte';
 
-	const tabs = [
+	const tabs = $derived([
 		{ value: 'overview', label: m.common_overview(), icon: OverviewIcon },
-		{ value: 'hosts', label: m.swarm_cluster_hosts(), icon: AgentIcon }
-	] as const;
-	const urlTab = useUrlTab<'overview' | 'hosts'>({
+		{ value: 'hosts', label: m.swarm_cluster_hosts(), icon: AgentIcon },
+		...(userStore.isGlobalAdmin()
+			? [{ value: 'secrets-keys' as const, label: m.swarm_cluster_secrets_keys(), icon: ApiKeyIcon }]
+			: [])
+	] as const);
+	const urlTab = useUrlTab<'overview' | 'hosts' | 'secrets-keys'>({
 		history: true,
 		validTabs: () => tabs.map(({ value }) => value),
 		defaultTab: () => 'overview'
@@ -132,6 +137,24 @@
 						<ClusterHostsTable {rows} {clusters} {revision} loading={statusQuery.isPending} />
 					{/if}
 				</Tabs.Content>
+				{#if userStore.isGlobalAdmin()}
+					<Tabs.Content value="secrets-keys">
+						{#if urlTab.value === 'secrets-keys'}
+							<div class="space-y-4">
+								<p class="text-sm text-muted-foreground">{m.swarm_cluster_sops_description()}</p>
+								{#each clusters as [clusterId, managers] (clusterId)}
+									{#if managers[0]}
+										<ClusterSecretsKeys {clusterId} environmentId={managers[0].id} />
+									{/if}
+								{:else}
+									<p class="text-sm text-muted-foreground">
+										{statusQuery.isPending ? m.common_loading() : m.swarm_cluster_no_managers()}
+									</p>
+								{/each}
+							</div>
+						{/if}
+					</Tabs.Content>
+				{/if}
 			</Tabs.Root>
 		</div>
 	{/snippet}

@@ -44,6 +44,21 @@ test('Project import saves to the selected host without requesting a deploy', as
 			}
 		}
 	});
+	const reviewRevision = 'a'.repeat(64);
+	await page.route('**/api/agents/worker-b/gitops/compose-source/review', (route) =>
+		route.fulfill({
+			json: {
+				success: true,
+				data: {
+					revision: reviewRevision,
+					match: 'new',
+					observed: false,
+					differences: [],
+					outstanding: []
+				}
+			}
+		})
+	);
 	let submitted: unknown;
 	await page.route('**/api/agents/worker-b/gitops/compose-source', async (route) => {
 		submitted = route.request().postDataJSON();
@@ -57,7 +72,7 @@ test('Project import saves to the selected host without requesting a deploy', as
 	await page.getByRole('menuitem', { name: 'Import from repository', exact: true }).click();
 	await expect(page).toHaveURL(/\/gitops\/repositories\/import/);
 	const header = page
-		.locator('header')
+		.locator('[data-slot="resource-detail-titlebar"]')
 		.filter({ has: page.getByRole('heading', { name: 'Import projects', exact: true }) });
 	await expect(
 		header.getByText('Select repository resources to save as managed sources.', { exact: true })
@@ -90,6 +105,12 @@ test('Project import saves to the selected host without requesting a deploy', as
 	await expect(page.getByRole('textbox', { name: 'Project name' })).toHaveValue('copy');
 	await page.getByRole('button', { name: 'Actions for copy', exact: true }).click();
 	await page.getByRole('menuitem', { name: 'Import', exact: true }).click();
+	await expect(page.getByRole('tab', { name: 'Review projects', exact: true })).toHaveAttribute(
+		'aria-selected',
+		'true'
+	);
+	expect(submitted).toBeUndefined();
+	await page.getByRole('button', { name: 'Save projects', exact: true }).click();
 	await page.getByRole('link', { name: 'Imported · copy', exact: true }).click();
 	await expect(page).toHaveURL(
 		new RegExp(`/projects/${contractProject.id}.*env=worker-b.*tab=compose`)
@@ -98,7 +119,8 @@ test('Project import saves to the selected host without requesting a deploy', as
 		repositoryId: 'fixture-repo',
 		branch: 'main',
 		composePath: 'copy/compose.yaml',
-		projectName: 'copy'
+		projectName: 'copy',
+		reviewRevision
 	});
 	expect(api.mutations).toEqual([]);
 });

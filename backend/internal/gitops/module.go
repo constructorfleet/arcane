@@ -52,6 +52,14 @@ func RegisterGitOpsSyncs(api huma.API, syncService *GitOpsSyncService) {
 
 	handlerutil.RegisterSecured(
 		api,
+		handlerutil.Operation("reviewGitComposeSource", http.MethodPost, "/agents/{id}/gitops/compose-source/review",
+			"Review a Compose project source", "Check whether the deploy host can read repository secret files", "GitOps Syncs"),
+		authz.PermProjectsCreate,
+		h.ReviewComposeSource,
+	)
+
+	handlerutil.RegisterSecured(
+		api,
 		handlerutil.Operation("reviewGitStackSource", http.MethodPost, "/agents/{id}/gitops/stack-source/review",
 			"Review a Swarm stack bundle", "Compare a repository bundle with managed and observed stack state", "GitOps Syncs"),
 		authz.PermSwarmStacksCreate,

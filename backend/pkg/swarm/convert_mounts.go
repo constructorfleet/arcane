@@ -223,7 +223,7 @@ func resolveFileObjectContent(
 		if err != nil {
 			return nil, err
 		}
-		return DecryptSourceFile(data, filename)
+		return DecryptSourceFileWithContext(ctx, data, filename)
 	}
 	return nil, errors.New("config or secret content is required")
 }

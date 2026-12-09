@@ -99,6 +99,13 @@ func (s *Service) saveSharedInput(ctx context.Context, environmentID string, cha
 	if !sharedInputKey.MatchString(change.Key) {
 		return nil, badSharedInput("enter a valid shared input key")
 	}
+	if change.Secret {
+		var keyErr error
+		ctx, keyErr = s.clusterSOPS(ctx)
+		if keyErr != nil {
+			return nil, keyErr
+		}
+	}
 	db := s.db.WithContext(ctx)
 	input := stackSharedInput{EnvironmentID: environmentID, Key: change.Key}
 	if err := db.Transaction(func(tx *gorm.DB) error {
@@ -284,7 +291,11 @@ func validInputPath(filename string) bool {
 }
 
 func (s *Service) protectSharedBytes(ctx context.Context, filename, content string) ([]byte, error) {
-	data, err := libswarm.EncryptSourceSecret([]byte(content), filename, s.settingsService.GetStringSetting(ctx, "swarmSopsAgeRecipients"))
+	ctx, err := s.clusterSOPS(ctx)
+	if err != nil {
+		return nil, err
+	}
+	data, err := libswarm.EncryptSourceSecret([]byte(content), filename, s.sopsRecipients(ctx))
 	if err != nil {
 		return nil, fmt.Errorf("protect shared input: %w", err)
 	}

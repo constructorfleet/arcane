@@ -73,10 +73,23 @@
 				<ErrorNotFoundIcon class="size-20 text-destructive" aria-hidden="true" />
 			</Empty.Media>
 			<Empty.Title role="heading" aria-level={1}>{showConnectionError ? connectionErrorTitle : title}</Empty.Title>
-			<Empty.Description>{showConnectionError ? connectionErrorMessage : message} - {status}</Empty.Description>
+			<Empty.Description
+				>{showConnectionError
+					? connectionErrorMessage
+					: message}{#if !page.error?.moduleLoadFailed}{` - ${status}`}{/if}</Empty.Description
+			>
 		</Empty.Header>
 		<Empty.Content>
 			<div class="flex flex-col gap-3">
+				{#if page.error?.moduleLoadFailed}
+					<ArcaneButton
+						action="base"
+						customLabel={m.open_this_page_in_a_new_tab()}
+						href={page.url.href}
+						target="_blank"
+						rel="noopener"
+					/>
+				{/if}
 				{#if showButton}
 					<ArcaneButton action="base" customLabel={actionLabel} onclick={() => goto(actionHref)} />
 				{/if}

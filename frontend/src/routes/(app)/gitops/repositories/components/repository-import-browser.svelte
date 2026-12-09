@@ -5,17 +5,19 @@
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { untrack } from 'svelte';
 
+	import { ActionButtonGroup } from '#lib/components/action-button-group/index.js';
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import ArcaneTable from '#lib/components/arcane-table/arcane-table.svelte';
 	import { UniversalMobileCard, type ColumnSpec } from '#lib/components/arcane-table/index.js';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
-	import TableIdentityCell from '#lib/components/arcane-table/table-identity-cell.svelte';
-	import SearchableSelect from '#lib/components/form/searchable-select.svelte';
+	import ResourceHeaderIdentity from '#lib/components/resource-detail/resource-header-identity.svelte';
+	import StatCard from '#lib/components/stat-card.svelte';
 	import { swarmEnvironmentsQueryOptions } from '#lib/components/swarm/swarm-environments.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
-	import { Input } from '#lib/components/ui/input/index.js';
+	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import { ArrowLeftIcon, CheckIcon, ProjectsIcon, StacksIcon } from '#lib/icons/index.js';
 	import { ResourcePageLayout, type ActionButton, type StatCardConfig } from '#lib/layouts/index.js';
+	import TabbedPageLayout from '#lib/layouts/tabbed-page-layout.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import { gitRepositoryListQuery } from '#lib/query/git-repositories.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
@@ -24,6 +26,7 @@
 	import { projectService } from '#lib/services/project-service.js';
 	import { swarmService, type StackGitImportReview, type StackGitImportRequest } from '#lib/services/swarm-service.js';
 	import settingsStore from '#lib/stores/config-store.svelte.js';
+	import userStore from '#lib/stores/user-store.svelte.js';
 	import type { GitBranchesResponse, GitRepository } from '#lib/types/gitops.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
@@ -31,6 +34,11 @@
 	import { readableEnvironments } from '#lib/utils/environments.js';
 	import { composeResourceLabel } from '#lib/utils/resource-actions.js';
 	import { previousResourcePath, resourceDetailHref } from '#lib/utils/resource-navigation.js';
+
+	import RepositoryImportCandidateIdentity from './repository-import-candidate-identity.svelte';
+	import RepositoryImportDestinationName from './repository-import-destination-name.svelte';
+	import RepositoryImportReview from './repository-import-review.svelte';
+	import RepositoryImportSelectors from './repository-import-selectors.svelte';
 
 	let {
 		id,
@@ -102,7 +110,32 @@
 		!chooseRepository && repository ? m.git_repository_stacks_title({ repository: repository.name }) : importTitle
 	);
 
+	const selectTitle = $derived(kind === 'compose' ? m.repository_import_select_projects() : m.repository_import_select_stacks());
+	const reviewTitle = $derived(kind === 'compose' ? m.repository_import_review_projects() : m.repository_import_review_stacks());
+	const saveTitle = $derived(kind === 'compose' ? m.repository_import_save_projects() : m.repository_import_save_stacks());
+
+	function setSelectedIds(ids: string[]) {
+		if (ids.length !== selectedIds.length || ids.some((id) => !selectedIds.includes(id))) {
+			if (!importing) clearReview();
+			selectedIds = ids;
+		}
+	}
+
+	function renameCandidate(entry: ImportEntry, name: string) {
+		if (entry.name === name) return;
+		entry.name = name;
+		clearReview();
+	}
+
+	function selectHost(host: string) {
+		clearReview();
+		target = host;
+		selectedIds = [];
+		entries = entries.map(({ id, path, sourceName, name }) => ({ id, path, sourceName, name }));
+	}
+
 	function selectBranch(name: string) {
+		clearReview();
 		const url = new URL(page.url.href);
 		url.searchParams.set('branch', name);
 		void goto(url, { replaceState: true });
@@ -152,7 +185,22 @@
 	let revision = $state<string>();
 	let importing = $state(false);
 	let sourceIdentity = $state('');
+	let step = $state<'select' | 'review'>('select');
 	let reviewedIdentity = $state('');
+	let saveSourceIdentity = $state(false);
+	let reviewError = $state('');
+	let replacements = $state<Record<string, Record<string, string>>>({});
+	const canReplaceSecrets = $derived(
+		kind === 'compose' ? hasPermission('projects:create', env) : hasPermission('swarm-secrets:update', env)
+	);
+	function canReplaceFile(filename: string) {
+		return canReplaceSecrets && (kind === 'compose' || filename.startsWith('secrets/'));
+	}
+
+	function replacementsFor(id: string, outstanding: string[]) {
+		const entries = Object.entries(replacements[id] ?? {}).filter(([file, value]) => value && outstanding.includes(file));
+		return entries.length ? Object.fromEntries(entries) : undefined;
+	}
 	let reviewed = $state<{ entry: ImportEntry; request: StackGitImportRequest; review: StackGitImportReview }[]>([]);
 	const storage = createQuery(() => ({
 		queryKey: ['managed-storage', env],
@@ -195,7 +243,7 @@
 		const eligibleIds = new Set(eligible.map(({ id }) => id));
 		const current = untrack(() => selectedIds);
 		const next = current.filter((id) => eligibleIds.has(id));
-		if (current.length !== next.length) selectedIds = next;
+		if (current.length !== next.length) untrack(() => setSelectedIds(next));
 	});
 	const isDatastore = $derived(repositoryUses.storageRepositoryIds.has(id));
 	const isBackup = $derived(repositoryUses.backupRepositoryIds.has(id));
@@ -269,6 +317,13 @@
 	const repositoriesHref = resolve('/(app)/gitops/repositories');
 	const backHref = $derived(previousResourcePath(page.url.href, repositoriesHref));
 	const backLabel = $derived(backHref.split('?')[0] === repositoriesHref ? m.git_repositories_back() : m.common_back());
+	const selectionBackLabel = $derived(
+		backHref.split('?')[0] === repositoriesHref
+			? m.git_repositories_title()
+			: kind === 'compose'
+				? m.projects_title()
+				: m.swarm_stacks_title()
+	);
 	const roleActions = $derived<ActionButton[]>([
 		...(isDatastore
 			? [
@@ -319,7 +374,7 @@
 					{
 						id: 'import',
 						action: 'pull',
-						label: m.import(),
+						label: reviewTitle,
 						placement: 'primary',
 						disabled: !ready || !selected.length,
 						loading: importing,
@@ -330,7 +385,8 @@
 	);
 
 	function importEntries(list: ImportEntry[]) {
-		return kind === 'compose' ? saveEntries(list) : reviewEntries(list);
+		clearReview();
+		return reviewEntries(list);
 	}
 
 	async function saveEntries(list: ImportEntry[]) {
@@ -339,19 +395,21 @@
 		try {
 			for (const entry of list) {
 				try {
-					const request = { repositoryId: id, branch, composePath: entry.path, ...(revision ? { revision } : {}) };
+					const item = reviewed.find(({ entry: candidate }) => candidate.id === entry.id);
+					if (!item) continue;
+					const { stackName, ...sourceRequest } = item.request;
+					const request = {
+						...sourceRequest,
+						reviewRevision: item.review.revision,
+						...(reviewedIdentity ? { sopsAgeIdentity: reviewedIdentity } : {}),
+						secretReplacements: replacementsFor(entry.id, item.review.outstanding)
+					};
 					if (kind === 'compose') {
-						const saved = await projectService.importGitSource(env, { ...request, projectName: entry.name });
+						const saved = await projectService.importGitSource(env, { ...request, projectName: stackName });
 						entry.savedProjectId = saved.id;
 						entry.matchedObserved = saved.matchedObserved;
 					} else {
-						const review = reviewed.find(({ entry: candidate }) => candidate.id === entry.id);
-						const saved = await swarmService.importStackSource(env, {
-							...(review?.request ?? request),
-							...(review ? { reviewRevision: review.review.revision } : {}),
-							...(review && reviewedIdentity ? { sopsAgeIdentity: reviewedIdentity } : {}),
-							stackName: entry.name
-						});
+						const saved = await swarmService.importStackSource(env, { ...request, stackName });
 						entry.needsSopsKey = saved.files?.some((file) => file.needsSopsKey);
 					}
 					entry.status = 'saved';
@@ -362,7 +420,13 @@
 					entry.error = extractApiErrorMessage(cause);
 				}
 			}
-			clearReview();
+			const failures = reviewed.filter(({ entry }) => entry.status !== 'saved');
+			if (failures.length) {
+				reviewed = failures;
+				reviewError = failures.map(({ entry }) => `${entry.name}: ${entry.error ?? ''}`).join('\n');
+			} else {
+				clearReview();
+			}
 			if (storage.isEnabled) await storage.refetch();
 			if (kind === 'compose') void queryClient.invalidateQueries({ queryKey: queryKeys.projects.all });
 		} finally {
@@ -370,12 +434,17 @@
 		}
 	}
 
-	async function reviewEntries(list: ImportEntry[], identity = '') {
+	async function reviewEntries(list: ImportEntry[], identity = '', saveKey = false) {
 		if (!ready || !list.length || importing || list.some(({ id }) => badNames.has(id))) return;
 		importing = true;
 		const results: typeof reviewed = [];
-		const pendingIdentity = identity.trim();
+		let pendingIdentity = [reviewedIdentity, identity.trim()].filter(Boolean).join('\n');
+		reviewError = '';
 		try {
+			if (saveKey && pendingIdentity) {
+				await swarmService.addClusterSopsKey(env, identity.trim());
+				pendingIdentity = reviewedIdentity;
+			}
 			for (const entry of list) {
 				const request = {
 					repositoryId: id,
@@ -385,10 +454,18 @@
 					...(revision ? { revision } : {})
 				};
 				try {
-					const review = await swarmService.reviewImportedStack(env, {
-						...request,
-						...(pendingIdentity ? { sopsAgeIdentity: pendingIdentity } : {})
-					});
+					const keys = pendingIdentity ? { sopsAgeIdentity: pendingIdentity } : {};
+					const review =
+						kind === 'compose'
+							? await projectService.reviewGitSource(env, {
+									repositoryId: request.repositoryId,
+									branch: request.branch,
+									composePath: request.composePath,
+									revision: request.revision,
+									projectName: request.stackName,
+									...keys
+								})
+							: await swarmService.reviewImportedStack(env, { ...request, ...keys });
 					results.push({ entry, request, review });
 					entry.status = undefined;
 					entry.error = undefined;
@@ -397,18 +474,30 @@
 					entry.error = extractApiErrorMessage(cause);
 				}
 			}
-			reviewed = results;
-			reviewedIdentity = pendingIdentity;
-			sourceIdentity = '';
+			if (identity && results.length !== list.length) {
+				reviewError = list.find(({ error }) => error)?.error ?? m.error_generic();
+			} else {
+				reviewed = results;
+				reviewedIdentity = pendingIdentity;
+				if (results.length) step = 'review';
+			}
+		} catch (cause) {
+			reviewError = extractApiErrorMessage(cause);
 		} finally {
+			sourceIdentity = '';
+			saveSourceIdentity = false;
 			importing = false;
 		}
 	}
 
 	function clearReview() {
+		step = 'select';
 		reviewed = [];
 		reviewedIdentity = '';
 		sourceIdentity = '';
+		saveSourceIdentity = false;
+		reviewError = '';
+		replacements = {};
 	}
 
 	function savedPath(entry: ImportEntry) {
@@ -423,10 +512,7 @@
 </script>
 
 {#snippet SourceResource({ item }: { item: ImportEntry })}
-	<TableIdentityCell icon={resourceIcon}>
-		<span class="break-all">{item.sourceName}</span>
-		{#snippet secondary()}<span class="text-sm break-all text-muted-foreground" title={item.path}>{item.path}</span>{/snippet}
-	</TableIdentityCell>
+	<RepositoryImportCandidateIdentity icon={resourceIcon} name={item.sourceName} path={item.path} />
 {/snippet}
 
 {#snippet DestinationName({ item }: { item: ImportEntry })}
@@ -435,8 +521,12 @@
 		{#if item.matchedObserved}<p class="text-sm text-muted-foreground">{m.existing_project_matched()}</p>{/if}
 		{#if item.needsSopsKey}<p class="text-sm text-muted-foreground">{m.swarm_secret_needs_sops_key()}</p>{/if}
 	{:else}
-		<Input aria-label={nameLabel} bind:value={item.name} disabled={importing} />
-		{#if badNames.has(item.id)}<p class="text-sm text-destructive">{m.stack_name_conflict()}</p>{/if}
+		<RepositoryImportDestinationName
+			label={nameLabel}
+			bind:value={() => item.name, (name) => renameCandidate(item, name)}
+			disabled={importing}
+			invalid={badNames.has(item.id)}
+		/>
 		{#if item.status === 'failed'}<p role="alert" class="text-sm text-destructive">{item.error}</p>{/if}
 	{/if}
 {/snippet}
@@ -460,162 +550,159 @@
 	</UniversalMobileCard>
 {/snippet}
 
-<ResourcePageLayout
-	{title}
-	subtitle={m.repository_import_subtitle()}
-	statCards={canOnboard || chooseRepository ? statCards : []}
-	actionButtons={reviewed.length ? [] : actionButtons}
->
-	{#snippet leading()}
-		<ArcaneButton
-			action="base"
-			tone="outline"
-			icon={ArrowLeftIcon}
-			customLabel={backLabel}
-			size="icon"
-			onclick={() => goto(backHref)}
-		/>
-	{/snippet}
-	{#snippet mainContent()}
-		{#if reviewed.length}
-			<section class="flex flex-col gap-4" aria-label={m.git_stack_review_title()}>
-				<h2 class="text-lg font-semibold">{m.git_stack_review_title()}</h2>
-				<p class="text-sm text-muted-foreground">{m.git_stack_review_hint()}</p>
-				{#each reviewed as { entry, review } (entry.id)}
-					<div class="rounded-md border p-4">
-						<h3 class="font-medium break-all">{entry.name}</h3>
-						<p>{reviewLabels[review.match]()}</p>
-						{#if review.differences.length}
-							<p class="mt-2 font-medium">{m.git_stack_review_differences()}</p>
-							<ul class="list-disc pl-5">
-								{#each review.differences as item (item)}<li class="break-all">{item}</li>{/each}
-							</ul>
-						{/if}
-						{#if review.outstanding.length}
-							<p class="mt-2 font-medium">{m.git_stack_review_outstanding()}</p>
-							<ul class="list-disc pl-5">
-								{#each review.outstanding as item (item)}<li class="break-all">{item}</li>{/each}
-							</ul>
-						{/if}
-					</div>
-				{/each}
-				{#if reviewed.some(({ review }) => review.outstanding.some((file) => file.startsWith('secrets/')))}
-					<div class="flex flex-wrap items-end gap-2">
-						<label class="grid max-w-md gap-2">
-							<span>{m.git_stack_import_age_identity()}</span>
-							<Input type="password" bind:value={sourceIdentity} autocomplete="off" disabled={importing} />
-						</label>
-						<ArcaneButton
-							action="base"
-							tone="outline"
-							customLabel={m.git_stack_review_with_key()}
-							disabled={importing || !sourceIdentity.trim()}
-							onclick={() =>
-								reviewEntries(
-									reviewed.map(({ entry }) => entry),
-									sourceIdentity
-								)}
-						/>
-					</div>
-				{/if}
-				<div class="flex flex-wrap gap-2">
-					<ArcaneButton action="base" tone="outline" customLabel={m.common_cancel()} disabled={importing} onclick={clearReview} />
-					<ArcaneButton
-						action="save"
-						customLabel={m.import()}
-						loading={importing}
-						onclick={() => saveEntries(reviewed.map(({ entry }) => entry))}
-					/>
-				</div>
-			</section>
-		{:else}
-			<div class="flex flex-col gap-2 sm:flex-row">
-				{#if chooseRepository || (canOnboard && branchOptions.length > 1)}
-					<div class="grid w-full max-w-lg auto-cols-fr grid-flow-col gap-2">
-						{#if chooseRepository}
-							<SearchableSelect
-								items={repositoryOptions}
-								value={id}
-								aria-label={m.git_sync_repository()}
-								selectText={repositories.isPending ? m.common_loading() : m.git_sync_repository()}
-								disabled={importing}
-								class="w-full min-w-0"
-								menuWidth="wide"
-								onSelect={selectRepository}
-							/>
-						{/if}
-						{#if canOnboard && branchOptions.length > 1}
-							<SearchableSelect
-								items={branchOptions.map(({ name }) => ({ value: name, label: name }))}
-								value={branch}
-								aria-label={m.git_sync_branch()}
-								onSelect={selectBranch}
-								disabled={importing}
-								class="w-full min-w-0"
-								menuWidth="wide"
-							/>
-						{/if}
-					</div>
-				{/if}
-				{#if kind === 'compose' && environments.length}
-					<div class="w-full max-w-xs">
-						<SearchableSelect
-							items={environments.map(({ id, name }) => ({ value: id, label: name }))}
-							value={env}
-							aria-label={m.deploy_host()}
-							selectText={m.deploy_host()}
-							disabled={importing}
-							class="w-full min-w-0"
-							onSelect={(host) => {
-								target = host;
-								selectedIds = [];
-								entries = entries.map(({ id, path, sourceName, name }) => ({ id, path, sourceName, name }));
-							}}
-						/>
-					</div>
-				{/if}
+{#snippet SelectionContent()}
+	<RepositoryImportSelectors
+		repository={chooseRepository ? { items: repositoryOptions, value: id, onSelect: selectRepository } : undefined}
+		branch={canOnboard && branchOptions.length > 1
+			? { items: branchOptions.map(({ name }) => ({ value: name, label: name })), value: branch, onSelect: selectBranch }
+			: undefined}
+		host={kind === 'compose' && environments.length
+			? { items: environments.map(({ id, name }) => ({ value: id, label: name })), value: env, onSelect: selectHost }
+			: undefined}
+		loadingRepositories={repositories.isPending}
+		disabled={importing}
+	/>
+	{#if chooseRepository && !id && repositories.isSuccess && !repositoryOptions.length}
+		<p>{m.git_repository_no_import_sources()}</p>
+	{/if}
+	{#if !isDatastore && !isBackup}
+		{#if loadError || repositories.isError}<p role="alert">{loadError || extractApiErrorMessage(repositories.error)}</p>{/if}
+	{/if}
+	{#if canOnboard}
+		{#if scanning}
+			<p role="status">{m.git_repository_scanning()}</p>
+		{:else if discovery.isError}
+			<p role="alert">{extractApiErrorMessage(discovery.error)}</p>
+			<ArcaneButton action="base" customLabel={m.common_retry()} onclick={() => discovery.refetch()} />
+		{:else if loadedBranch && loadedBranch === branch}
+			<ArcaneTable
+				contract="repository-import-candidates"
+				{items}
+				{columns}
+				bind:selectedIds={() => selectedIds, setSelectedIds}
+				bind:requestOptions
+				rowActions={RowActions}
+				mobileCard={MobileCard}
+				canSelectRow={canImportEntry}
+				selectionDisabled={importing}
+				withoutFilters
+				withoutPagination
+				allowMobileList
+				listOnly
+			>
+				{#snippet emptyState()}
+					<p>
+						{requestOptions.search?.trim()
+							? m.common_no_results_found()
+							: {
+									stack: m.git_repository_no_stacks,
+									compose: m.git_repository_no_projects
+								}[kind]()}
+					</p>
+				{/snippet}
+			</ArcaneTable>
+		{/if}
+	{/if}
+{/snippet}
+
+{#if chooseRepository || canOnboard}
+	<TabbedPageLayout
+		selectedTab={step}
+		onTabChange={(value) => {
+			if (value === 'select' || (value === 'review' && reviewed.length)) step = value;
+		}}
+		tabItems={[
+			{ value: 'select', label: selectTitle, disabled: importing && step === 'review' },
+			{ value: 'review', label: reviewTitle, disabled: !reviewed.length || importing }
+		]}
+		showFloatingHeader={false}
+	>
+		{#snippet headerInfo()}
+			<div class="flex items-center gap-2">
+				<ArcaneButton
+					action="base"
+					tone="outline"
+					icon={ArrowLeftIcon}
+					customLabel={step === 'review'
+						? kind === 'compose'
+							? m.repository_import_back_project_selection()
+							: m.repository_import_back_stack_selection()
+						: selectionBackLabel}
+					disabled={importing}
+					onclick={() => {
+						if (step === 'review') step = 'select';
+						else void goto(backHref);
+					}}
+				/>
+				<ResourceHeaderIdentity icon={resourceIcon} {title} />
 			</div>
-			{#if chooseRepository && !id && repositories.isSuccess && !repositoryOptions.length}
-				<p>{m.git_repository_no_import_sources()}</p>
+		{/snippet}
+		{#snippet headerActions()}
+			{#if step === 'review'}
+				<ArcaneButton
+					action="save"
+					customLabel={saveTitle}
+					loading={importing}
+					disabled={!!sourceIdentity.trim()}
+					onclick={() => saveEntries(reviewed.map(({ entry }) => entry))}
+				/>
+			{:else}
+				<ActionButtonGroup buttons={actionButtons} />
 			{/if}
-		{/if}
-		{#if !isDatastore && !isBackup}
-			{#if loadError || repositories.isError}<p role="alert">{loadError || extractApiErrorMessage(repositories.error)}</p>{/if}
-		{/if}
-		{#if canOnboard && !reviewed.length}
-			{#if scanning}
-				<p role="status">{m.git_repository_scanning()}</p>
-			{:else if discovery.isError}
-				<p role="alert">{extractApiErrorMessage(discovery.error)}</p>
-				<ArcaneButton action="base" customLabel={m.common_retry()} onclick={() => discovery.refetch()} />
-			{:else if loadedBranch && loadedBranch === branch}
-				<ArcaneTable
-					contract="repository-import-candidates"
-					{items}
-					{columns}
-					bind:selectedIds
-					bind:requestOptions
-					rowActions={RowActions}
-					mobileCard={MobileCard}
-					canSelectRow={canImportEntry}
-					selectionDisabled={importing}
-					withoutFilters
-					withoutPagination
-					allowMobileList
-					listOnly
-				>
-					{#snippet emptyState()}
-						<p>
-							{requestOptions.search?.trim()
-								? m.common_no_results_found()
-								: {
-										stack: m.git_repository_no_stacks,
-										compose: m.git_repository_no_projects
-									}[kind]()}
-						</p>
-					{/snippet}
-				</ArcaneTable>
-			{/if}
-		{/if}
-	{/snippet}
-</ResourcePageLayout>
+		{/snippet}
+		{#snippet subHeader()}
+			<p class="mt-1 text-sm text-muted-foreground">
+				{step === 'review' ? m.git_stack_review_hint() : m.repository_import_subtitle()}
+			</p>
+			<div class="mt-2 flex flex-wrap items-center gap-3">
+				{#each step === 'review' ? [{ ...statCards[0]!, value: reviewed.length }] : statCards as card (card.title)}
+					<StatCard variant="mini" title={card.title} value={card.value} icon={card.icon} iconColor={card.iconColor} />
+				{/each}
+			</div>
+		{/snippet}
+		{#snippet tabContent()}
+			<Tabs.Content value="select">
+				<div class="space-y-3">{@render SelectionContent()}</div>
+			</Tabs.Content>
+			<Tabs.Content value="review">
+				<RepositoryImportReview
+					entries={reviewed.map(({ entry, review }) => ({
+						id: entry.id,
+						name: entry.name,
+						files: review.outstanding,
+						match: kind === 'compose' ? '' : reviewLabels[review.match]()
+					}))}
+					icon={resourceIcon}
+					canReplace={canReplaceFile}
+					canKeepKey={kind === 'stack' && userStore.isGlobalAdmin()}
+					project={kind === 'compose'}
+					busy={importing}
+					error={reviewError}
+					bind:key={sourceIdentity}
+					bind:keepKey={saveSourceIdentity}
+					bind:replacements
+					checkKey={() =>
+						reviewEntries(
+							reviewed.map(({ entry }) => entry),
+							sourceIdentity,
+							saveSourceIdentity
+						)}
+				/>
+			</Tabs.Content>
+		{/snippet}
+	</TabbedPageLayout>
+{:else}
+	<ResourcePageLayout {title} subtitle={m.repository_import_subtitle()} {actionButtons}>
+		{#snippet leading()}
+			<ArcaneButton
+				action="base"
+				tone="outline"
+				icon={ArrowLeftIcon}
+				customLabel={backLabel}
+				size="icon"
+				onclick={() => goto(backHref)}
+			/>
+		{/snippet}
+		{#snippet mainContent()}{@render SelectionContent()}{/snippet}
+	</ResourcePageLayout>
+{/if}

@@ -75,6 +75,22 @@ async function assertReadableLinks(page: import('@playwright/test').Page) {
 	}
 }
 
+test('a failed detail module offers to reopen the same resource in a fresh tab', async ({
+	page
+}) => {
+	await installResourcePageAPI(page, { responses: responses() });
+	await page.goto('/swarm/stacks/observability?env=manager-a&tab=secrets');
+	const link = page.getByRole('link', { name: secret.spec.Name, exact: true }).first();
+	await expect(link).toBeVisible();
+	const destination = await link.getAttribute('href');
+	await page.route('**/_app/immutable/nodes/*.js', (route) => route.abort('failed'));
+	await link.click();
+	const reopen = page.getByRole('link', { name: 'Open this page in a new tab', exact: true });
+	await expect(reopen).toBeVisible();
+	await expect(reopen).toHaveAttribute('target', '_blank');
+	await expect(reopen).toHaveAttribute('href', new URL(destination!, page.url()).href);
+});
+
 test('actual Stack opens an accessible Overview with every resource tab', async ({ page }) => {
 	const api = await installResourcePageAPI(page, { responses: responses() });
 	await page.goto('/swarm/stacks/observability?env=manager-a');
@@ -1058,11 +1074,16 @@ test('Create stack imports from Git and opens the saved bundle', async ({ page }
 	await expect(page.getByRole('textbox', { name: 'Stack name' })).toHaveValue('observability');
 	await page.getByRole('button', { name: 'Actions for observability', exact: true }).click();
 	await page.getByRole('menuitem', { name: 'Import', exact: true }).click();
-	await expect(page.getByText('Onboard existing stack', { exact: true })).toBeVisible();
-	await expect(page.getByText('prometheus: image', { exact: true })).toBeVisible();
+	await expect(page.getByText('Matches a running stack', { exact: true })).toBeVisible();
+	await expect(page.getByText('prometheus: image', { exact: true })).toHaveCount(0);
 	await expect(page.getByText('secrets/password', { exact: true })).toBeVisible();
+	await expect(page.getByText(/Supply a replacement value or use an age key/)).toBeVisible();
 	expect(requestedImport).toBeUndefined();
-	await page.getByRole('button', { name: 'Import', exact: true }).click();
+	await page.getByLabel('Replacement for secrets/password', { exact: true }).fill('qa-replacement');
+	await page.getByRole('button', { name: 'Save stacks', exact: true }).click();
+	await expect
+		.poll(() => requestedImport)
+		.toMatchObject({ secretReplacements: { 'secrets/password': 'qa-replacement' } });
 	const savedStack = page.getByRole('link', { name: 'Imported · observability', exact: true });
 	await expect(savedStack).toBeVisible();
 	await savedStack.click();
@@ -1091,7 +1112,8 @@ test('Create stack imports from Git and opens the saved bundle', async ({ page }
 		branch: 'main',
 		composePath: 'observability/compose/compose.yml',
 		stackName: 'observability',
-		reviewRevision: 'reviewed-fixture'
+		reviewRevision: 'reviewed-fixture',
+		secretReplacements: { 'secrets/password': 'qa-replacement' }
 	});
 	expect(api.mutations).toEqual([]);
 });

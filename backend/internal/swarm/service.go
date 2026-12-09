@@ -164,6 +164,9 @@ func NewSwarmService(p SwarmServiceParams) *SwarmService {
 	})
 	s.configs = configs.NewService(p.DockerService, s.ensureSwarmManager)
 	s.secrets = secrets.NewService(p.DockerService, s.ensureSwarmManager)
+	if p.EnvironmentService != nil && p.Config != nil && !p.Config.AgentEnabled {
+		p.EnvironmentService.SetSwarmSOPSSync(s.syncClusterSOPSKeys)
+	}
 	return s
 }
 
@@ -326,10 +329,11 @@ func (s *SwarmService) GetStatus(ctx context.Context) (types.SwarmRuntimeStatus,
 	if err != nil {
 		slog.DebugContext(ctx, "Skipping swarm cluster ID", "error", err)
 	}
-	return types.SwarmRuntimeStatus{
-		Enabled:   true,
-		ClusterID: kit.FromPtr(info.Swarm.Cluster).ID,
-	}, nil
+	status := types.SwarmRuntimeStatus{Enabled: true}
+	if info.Swarm.ControlAvailable {
+		status.ClusterID = kit.FromPtr(info.Swarm.Cluster).ID
+	}
+	return status, nil
 }
 
 func (s *SwarmService) AggregateStatus(ctx context.Context) (types.ApiResponse[types.SwarmRuntimeStatus], error) {

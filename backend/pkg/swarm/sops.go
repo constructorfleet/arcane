@@ -31,7 +31,33 @@ type (
 		identity *SourceAgeIdentity
 		keyservice.Server
 	}
+	sourceAgeIdentityContextKey struct{}
 )
+
+func WithSourceAgeIdentity(ctx context.Context, identity *SourceAgeIdentity) context.Context {
+	return context.WithValue(ctx, sourceAgeIdentityContextKey{}, identity)
+}
+
+func DecryptSourceFileWithContext(ctx context.Context, data []byte, filename string) ([]byte, error) {
+	if identity, ok := ctx.Value(sourceAgeIdentityContextKey{}).(*SourceAgeIdentity); ok && encryptedSourceFormat(data, filename) != "" {
+		if plaintext, err := identity.Decrypt(data, filename); err == nil {
+			return plaintext, nil
+		}
+	}
+	return DecryptSourceFile(data, filename)
+}
+
+func ParseSourceAgeKeyring(keys []string) (*SourceAgeIdentity, error) {
+	keyring := &SourceAgeIdentity{}
+	for _, key := range keys {
+		identity, err := ParseSourceAgeIdentity(key)
+		if err != nil {
+			return nil, err
+		}
+		keyring.identities = append(keyring.identities, identity.identities...)
+	}
+	return keyring, nil
+}
 
 // Decrypt only the bytes that will go to Docker. The saved and cloned files stay encrypted.
 func DecryptSourceFile(data []byte, filename string) ([]byte, error) {

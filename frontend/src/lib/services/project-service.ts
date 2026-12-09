@@ -18,6 +18,18 @@ import { readNdjsonStream } from '#lib/utils/streaming.js';
 import { transformPaginationParams } from '#lib/utils/tables.js';
 
 import BaseAPIService, { type APIRequestConfig, withSessionSignal } from './api-service';
+import type { StackGitImportReview } from './swarm-service.js';
+
+export type ProjectGitImportRequest = {
+	repositoryId: string;
+	branch: string;
+	composePath: string;
+	projectName: string;
+	revision?: string;
+	reviewRevision?: string;
+	sopsAgeIdentity?: string;
+	secretReplacements?: Record<string, string>;
+};
 
 class ProjectService extends BaseAPIService {
 	async getProjectsForEnvironment(
@@ -34,9 +46,13 @@ class ProjectService extends BaseAPIService {
 		return this.handleResponse(this.api.post(`/agents/${environmentId}/projects/adopt-compose`, { containerId }));
 	}
 
+	async reviewGitSource(environmentId: string, source: ProjectGitImportRequest): Promise<StackGitImportReview> {
+		return this.handleResponse(this.api.post(`/agents/${environmentId}/gitops/compose-source/review`, source));
+	}
+
 	async importGitSource(
 		environmentId: string,
-		source: { repositoryId: string; branch: string; composePath: string; projectName: string; revision?: string }
+		source: ProjectGitImportRequest
 	): Promise<{ id: string; name: string; matchedObserved?: boolean }> {
 		return this.handleResponse(this.api.post(`/agents/${environmentId}/gitops/compose-source`, source));
 	}

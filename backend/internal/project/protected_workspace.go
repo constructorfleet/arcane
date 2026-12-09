@@ -99,7 +99,7 @@ func projectWorkspaceProtectedView(file *types.WorkspaceFileContent, reveal, dec
 }
 
 // collectDeclaredProjectFiles records only local file references, never values.
-func collectDeclaredProjectFiles(paths map[string]bool, composePath string, data []byte, lookup template.Mapping) ([]string, error) {
+func collectDeclaredProjectFiles(paths map[string]bool, composePath string, data []byte, lookup template.Mapping, secretsOnly bool) ([]string, error) {
 	type source struct {
 		File string `yaml:"file"`
 	}
@@ -111,7 +111,11 @@ func collectDeclaredProjectFiles(paths map[string]bool, composePath string, data
 	if len(data) == 0 || yaml.Unmarshal(data, &doc) != nil {
 		return nil, nil
 	}
-	for _, entries := range []map[string]source{doc.Configs, doc.Secrets} {
+	sections := []map[string]source{doc.Secrets}
+	if !secretsOnly {
+		sections = append(sections, doc.Configs)
+	}
+	for _, entries := range sections {
 		for _, entry := range entries {
 			filename, err := resolveProtectedProjectPath(entry.File, lookup)
 			if err != nil {
@@ -206,6 +210,10 @@ func projectUploadProtectionForSave(
 }
 
 func projectUploadProtection(files map[string][]byte, entryPoints []string, environment projects.EnvMap) (map[string]bool, error) {
+	return projectFileProtection(files, entryPoints, environment, false)
+}
+
+func projectFileProtection(files map[string][]byte, entryPoints []string, environment projects.EnvMap, secretsOnly bool) (map[string]bool, error) {
 	protected := make(map[string]bool)
 	seen := make(map[string]bool)
 	for len(entryPoints) != 0 {
@@ -219,7 +227,7 @@ func projectUploadProtection(files map[string][]byte, entryPoints []string, envi
 			value, ok := environment[key]
 			return value, ok
 		}
-		includes, err := collectDeclaredProjectFiles(protected, entry, files[entry], lookup)
+		includes, err := collectDeclaredProjectFiles(protected, entry, files[entry], lookup, secretsOnly)
 		if err != nil {
 			return nil, err
 		}

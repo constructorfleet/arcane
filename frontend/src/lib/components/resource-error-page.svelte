@@ -35,6 +35,15 @@
 		</Empty.Header>
 		<Empty.Content>
 			<div class="flex flex-col items-center gap-3">
+				{#if page.error?.moduleLoadFailed}
+					<ArcaneButton
+						action="base"
+						customLabel={m.open_this_page_in_a_new_tab()}
+						href={page.url.href}
+						target="_blank"
+						rel="noopener"
+					/>
+				{/if}
 				<ArcaneButton action="base" customLabel={backLabel} onclick={() => goto(backHref)} />
 			</div>
 		</Empty.Content>

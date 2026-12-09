@@ -106,7 +106,7 @@ func (m *EnvironmentMiddleware) Handle(c *echo.Context, next echo.HandlerFunc) e
 	if m.controlPlane && hasMarker && envID == m.localID {
 		suffix := strings.TrimPrefix(req.URL.Path, apiEnvironmentsPrefix+envID)
 		if suffix == "/settings" || strings.HasPrefix(suffix, "/settings/") ||
-			(req.Method == http.MethodPost && suffix == "/gitops/compose-source") {
+			(req.Method == http.MethodPost && (suffix == "/gitops/compose-source" || suffix == "/gitops/compose-source/review")) {
 			return next(c)
 		}
 		return writeProxyError(c, http.StatusNotFound, "the control plane has no local Docker agent")
@@ -340,7 +340,8 @@ func IsManagerLocalPath(method, suffix string) bool {
 	}
 
 	switch method + " " + suffix {
-	case "GET /swarm/managed-storage", "POST /gitops/compose-source", "POST /gitops/stack-source", "POST /gitops/stack-source/review", "POST /projects/adopt-compose",
+	case "GET /swarm/sops-keys", "POST /swarm/sops-keys", "GET /swarm/managed-storage",
+		"POST /gitops/compose-source", "POST /gitops/compose-source/review", "POST /gitops/stack-source", "POST /gitops/stack-source/review", "POST /projects/adopt-compose",
 		"GET /events", "GET /swarm/join/candidates", "GET /swarm/nodes", "POST /swarm/join/agents", "POST /swarm/nodes/agents/reconcile",
 		"POST /system/upgrade/jobs", "GET /system/upgrade/jobs/current", "POST /tunnel/restart":
 		return true

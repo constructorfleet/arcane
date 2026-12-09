@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/containerd/errdefs"
+	"github.com/distribution/reference"
 	"github.com/moby/moby/client"
 	"go.yaml.in/yaml/v4"
 
@@ -46,6 +47,9 @@ func CheckStackImportPermission(ctx context.Context, environmentID string, reque
 	if request.Candidate.ServiceSource {
 		required = append(required, authz.PermSwarmServicesCreate)
 	}
+	if request.SOPSAgeIdentity != "" || len(request.SecretReplacements) > 0 {
+		required = append(required, authz.PermSwarmSecretsUpdate)
+	}
 	for _, permission := range required {
 		if !permissions.Allows(permission, environmentID) {
 			return common.Classify(common.ErrForbidden, fmt.Errorf("permission denied: %s", permission))
@@ -60,6 +64,10 @@ func (s *Service) ReconcileStackImport(ctx context.Context, environmentID, name 
 	}
 	ctx, unlock := s.lockSource(IndependentServiceSource(ctx, request.Candidate.ServiceSource))
 	defer unlock()
+	ctx, err := s.clusterSOPS(ctx)
+	if err != nil {
+		return nil, err
+	}
 	store, err := s.sourceStore(ctx, environmentID)
 	if err != nil {
 		return nil, err
@@ -105,17 +113,12 @@ func (s *Service) ReconcileStackImport(ctx context.Context, environmentID, name 
 			return nil, common.Classify(common.ErrBadRequest, err)
 		}
 	}
-	var identity *libswarm.SourceAgeIdentity
-	if request.SOPSAgeIdentity != "" {
-		if !permissions.Allows(authz.PermSwarmSecretsUpdate, environmentID) {
-			return nil, common.Classify(common.ErrForbidden, errors.New("permission denied to resolve secret files"))
-		}
-		identity, err = libswarm.ParseSourceAgeIdentity(request.SOPSAgeIdentity)
-		if err != nil {
-			return nil, common.Classify(common.ErrBadRequest, err)
-		}
+	identity, err := stackImportIdentity(permissions, environmentID, request)
+	if err != nil {
+		return nil, err
 	}
-	candidate, review, err := reviewStackImport(candidate, saved, observed, identity)
+	recipients := s.sopsRecipients(ctx)
+	candidate, review, err := reviewStackImport(ctx, candidate, saved, observed, identity, recipients)
 	if err != nil {
 		return nil, common.Classify(common.ErrBadRequest, err)
 	}
@@ -125,6 +128,9 @@ func (s *Service) ReconcileStackImport(ctx context.Context, environmentID, name 
 	}
 	if request.ReviewRevision != review.Revision {
 		return nil, common.Classify(common.ErrConflict, errors.New("the repository, observed state, or saved bundle changed; review the import again"))
+	}
+	if replaceErr := applySecretReplacements(ctx, &candidate, &result.Review, request.SecretReplacements, recipients); replaceErr != nil {
+		return nil, common.Classify(common.ErrBadRequest, replaceErr)
 	}
 	if saved == nil {
 		result.Source, err = s.CreateStackSource(ctx, environmentID, name, candidate)
@@ -148,6 +154,50 @@ func (s *Service) ReconcileStackImport(ctx context.Context, environmentID, name 
 		Submitted: map[string]bool{"composeContent": true, "overrideContent": true, "envContent": true, "files": true},
 	})
 	return result, err
+}
+
+func stackImportIdentity(permissions *authz.PermissionSet, environmentID string, request types.StackImportReconciliation) (*libswarm.SourceAgeIdentity, error) {
+	if (request.SOPSAgeIdentity != "" || len(request.SecretReplacements) > 0) && !permissions.Allows(authz.PermSwarmSecretsUpdate, environmentID) {
+		return nil, common.Classify(common.ErrForbidden, errors.New("permission denied to resolve secret files"))
+	}
+	if request.SOPSAgeIdentity == "" {
+		return nil, nil
+	}
+	identity, err := libswarm.ParseSourceAgeIdentity(request.SOPSAgeIdentity)
+	if err != nil {
+		return nil, common.Classify(common.ErrBadRequest, err)
+	}
+	return identity, nil
+}
+
+func applySecretReplacements(ctx context.Context, candidate *types.SwarmStackSource, review *types.StackImportReview, replacements map[string]string, recipients string) error {
+	if len(replacements) == 0 {
+		return nil
+	}
+	files := stackImportFiles(candidate.Files)
+	for path, value := range replacements {
+		if !strings.HasPrefix(path, "secrets/") || !slices.Contains(review.Outstanding, path) {
+			return errors.New("only outstanding secret files in this review can be replaced")
+		}
+		if value == "" || len(value) > 500*1024 {
+			return errors.New("each replacement must contain between 1 and 512000 bytes")
+		}
+		protected, err := libswarm.EncryptSourceSecret([]byte(value), path, recipients)
+		if err != nil {
+			return fmt.Errorf("could not protect %s: %w", path, err)
+		}
+		if stackSecretNeedsKey(ctx, path, protected) {
+			return fmt.Errorf("could not decrypt the protected replacement for %s with the deployment keys", path)
+		}
+		files[path] = types.SwarmSyncFile{RelativePath: path, Content: protected}
+	}
+	candidate.Files = slices.Collect(maps.Values(files))
+	slices.SortFunc(candidate.Files, func(a, b types.SwarmSyncFile) int { return strings.Compare(a.RelativePath, b.RelativePath) })
+	review.Outstanding = slices.DeleteFunc(review.Outstanding, func(path string) bool {
+		_, resolved := replacements[path]
+		return resolved
+	})
+	return nil
 }
 
 func bindImportedService(content, id string) (string, error) {
@@ -234,7 +284,9 @@ func stackImportFile(composePath string, definition map[string]any) string {
 }
 
 func reviewStackImport(
-	candidate types.SwarmStackSource, saved *types.SwarmStackSource, observed *types.SwarmObservedCompose, identity *libswarm.SourceAgeIdentity,
+	ctx context.Context,
+	candidate types.SwarmStackSource, saved *types.SwarmStackSource, observed *types.SwarmObservedCompose,
+	identity *libswarm.SourceAgeIdentity, recipients string,
 ) (types.SwarmStackSource, types.StackImportReview, error) {
 	review := types.StackImportReview{Match: "new", Observed: observed != nil, Differences: []string{}, Outstanding: []string{}}
 	composeDir := path.Dir(candidate.ComposePath)
@@ -252,7 +304,6 @@ func reviewStackImport(
 	}
 
 	var previous importCompose
-	var baseline importCompose
 	var fromSaved map[string]types.SwarmSyncFile
 	if saved != nil {
 		review.Match = "saved"
@@ -260,7 +311,6 @@ func reviewStackImport(
 		if err != nil {
 			return candidate, review, err
 		}
-		baseline = previous
 		fromSaved = stackImportFiles(saved.Files)
 	}
 	var fromObserved map[string]types.SwarmSyncFile
@@ -268,24 +318,22 @@ func reviewStackImport(
 		if saved == nil {
 			review.Match = "observed"
 		}
-		baseline, err = parseStackImport(types.SwarmStackSource{ComposeContent: observed.ComposeContent})
-		if err != nil {
-			return candidate, review, err
-		}
 		fromObserved = observed.OwnedConfigs
 	}
-	if review.Match != "new" {
-		review.Differences = stackImportDifferences(baseline, incoming)
-	}
-	if saved != nil && observed != nil {
-		for _, difference := range stackImportDifferences(previous, incoming) {
-			review.Differences = append(review.Differences, "Saved bundle · "+difference)
+	switch review.Match {
+	case "observed":
+		baseline, baselineErr := parseStackImport(types.SwarmStackSource{ComposeContent: observed.ComposeContent})
+		if baselineErr != nil {
+			return candidate, review, baselineErr
 		}
+		review.Differences = observedServiceDifferences(baseline, incoming)
+	case "saved":
+		review.Differences = stackImportDifferences(previous, incoming)
 	}
 	original := candidate
 	recovered, outstanding, unlocked, err := recoverStackImportFiles(
-		candidate, stackImportInputs{configs: incoming.Configs, secrets: incoming.Secrets},
-		saved, previous, fromSaved, fromObserved, identity,
+		ctx, candidate, stackImportInputs{configs: incoming.Configs, secrets: incoming.Secrets},
+		saved, previous, fromSaved, fromObserved, identity, recipients,
 	)
 	if err != nil {
 		return candidate, review, err
@@ -293,11 +341,12 @@ func reviewStackImport(
 	candidate = recovered
 	review.Outstanding = outstanding
 	encoded, err := json.Marshal(struct {
-		Saved     *types.SwarmStackSource
-		Observed  *types.SwarmObservedCompose
-		Unlocked  []string
-		Candidate types.SwarmStackSource
-	}{saved, observed, unlocked, original}, json.Deterministic(true))
+		Saved       *types.SwarmStackSource
+		Observed    *types.SwarmObservedCompose
+		Unlocked    []string
+		Outstanding []string
+		Candidate   types.SwarmStackSource
+	}{saved, observed, unlocked, outstanding, original}, json.Deterministic(true))
 	if err != nil {
 		return candidate, review, err
 	}
@@ -307,12 +356,14 @@ func reviewStackImport(
 }
 
 func recoverStackImportFiles(
+	ctx context.Context,
 	candidate types.SwarmStackSource,
 	inputs stackImportInputs,
 	saved *types.SwarmStackSource,
 	previous importCompose,
 	fromSaved, fromObserved map[string]types.SwarmSyncFile,
 	identity *libswarm.SourceAgeIdentity,
+	recipients string,
 ) (types.SwarmStackSource, []string, []string, error) {
 	outstanding := []string{}
 	var unlocked []string
@@ -359,21 +410,20 @@ func recoverStackImportFiles(
 				candidate.Files = append(candidate.Files, file)
 				available[filename] = file
 			}
-			if section.isSecret && stackSecretNeedsKey(filename, file.Content) {
-				if identity != nil {
-					plaintext, decryptErr := identity.Decrypt(file.Content, filename)
-					if decryptErr == nil {
-						index := slices.IndexFunc(candidate.Files, func(file types.SwarmSyncFile) bool {
-							return file.RelativePath == filename
-						})
-						candidate.Files[index].Content = plaintext
-						unlocked = append(unlocked, filename)
-						available[filename] = candidate.Files[index]
-						continue
-					}
-				}
-				outstanding = append(outstanding, filename)
+			if !section.isSecret || !stackSecretNeedsKey(ctx, filename, file.Content) {
+				continue
 			}
+			protected, usable := protectImportedSecret(ctx, identity, file.Content, filename, recipients)
+			if !usable {
+				outstanding = append(outstanding, filename)
+				continue
+			}
+			index := slices.IndexFunc(candidate.Files, func(file types.SwarmSyncFile) bool {
+				return file.RelativePath == filename
+			})
+			candidate.Files[index].Content = protected
+			unlocked = append(unlocked, filename)
+			available[filename] = candidate.Files[index]
 		}
 	}
 	slices.Sort(outstanding)
@@ -382,12 +432,62 @@ func recoverStackImportFiles(
 	return candidate, outstanding, unlocked, nil
 }
 
+// An import-only key can unlock a file for re-encryption, but the saved copy
+// must still be readable by the deployment agent after the request ends.
+func protectImportedSecret(ctx context.Context, identity *libswarm.SourceAgeIdentity, ciphertext []byte, filename, recipients string) ([]byte, bool) {
+	if identity == nil || strings.TrimSpace(recipients) == "" {
+		return nil, false
+	}
+	plaintext, err := identity.Decrypt(ciphertext, filename)
+	if err != nil {
+		return nil, false
+	}
+	protected, err := libswarm.EncryptSourceSecret(plaintext, filename, recipients)
+	if err != nil || stackSecretNeedsKey(ctx, filename, protected) {
+		return nil, false
+	}
+	return protected, true
+}
+
 func stackImportFiles(files []types.SwarmSyncFile) map[string]types.SwarmSyncFile {
 	out := make(map[string]types.SwarmSyncFile, len(files))
 	for _, file := range files {
 		out[file.RelativePath] = file
 	}
 	return out
+}
+
+// The runtime export reconstructs defaults and normalizes Compose forms. Compare
+// only service membership and unambiguous image references for observed stacks.
+func observedServiceDifferences(baseline, incoming importCompose) []string {
+	differences := []string{}
+	for _, name := range slices.Sorted(maps.Keys(baseline.Services)) {
+		if _, exists := incoming.Services[name]; !exists {
+			differences = append(differences, name+": service removed")
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(incoming.Services)) {
+		next := incoming.Services[name]
+		current, exists := baseline.Services[name]
+		if !exists {
+			differences = append(differences, name+": service added")
+		} else if observedImageChanged(current, next) {
+			differences = append(differences, name+": image")
+		}
+	}
+	return differences
+}
+
+func observedImageChanged(current, next map[string]any) bool {
+	before, _ := current["image"].(string)
+	after, _ := next["image"].(string)
+	if !strings.Contains(after, "@") {
+		before, _, _ = strings.Cut(before, "@")
+	}
+	beforeImage, beforeErr := reference.ParseNormalizedNamed(before)
+	afterImage, afterErr := reference.ParseNormalizedNamed(after)
+	return beforeErr == nil && afterErr == nil &&
+		reference.TagNameOnly(beforeImage).String() != reference.TagNameOnly(afterImage).String()
 }
 
 func stackImportDifferences(baseline, incoming importCompose) []string {

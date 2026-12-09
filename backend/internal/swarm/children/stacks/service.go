@@ -280,6 +280,11 @@ func (s *Service) DeployStack(ctx context.Context, environmentID string, req typ
 }
 
 func (s *Service) applyStack(ctx context.Context, environmentID string, req types.SwarmStackDeployRequest, save bool) (*types.SwarmStackDeployResponse, error) {
+	var keyErr error
+	ctx, keyErr = s.clusterSOPS(ctx)
+	if keyErr != nil {
+		return nil, keyErr
+	}
 	ctx, unlock := s.lockSource(ctx)
 	defer unlock()
 
@@ -434,6 +439,11 @@ func (s *Service) GetStack(ctx context.Context, environmentID, stackName string)
 }
 
 func (s *Service) GetStackSource(ctx context.Context, environmentID, stackName string) (*types.SwarmStackSource, error) {
+	var keyErr error
+	ctx, keyErr = s.clusterSOPS(ctx)
+	if keyErr != nil {
+		return nil, keyErr
+	}
 	nested := ctx.Value(stackSourceLockKey{}) == s
 	ctx, unlock := s.lockSource(ctx)
 	defer unlock()
@@ -503,7 +513,7 @@ func (s *Service) GetStackSource(ctx context.Context, environmentID, stackName s
 			files = append(files, types.SwarmSyncFile{
 				RelativePath: relativePath,
 				Content:      content,
-				NeedsSOPSKey: stackSecretNeedsKey(relativePath, content),
+				NeedsSOPSKey: stackSecretNeedsKey(ctx, relativePath, content),
 			})
 			return nil
 		},
@@ -523,15 +533,20 @@ func (s *Service) GetStackSource(ctx context.Context, environmentID, stackName s
 	}, nil
 }
 
-func stackSecretNeedsKey(filename string, content []byte) bool {
+func stackSecretNeedsKey(ctx context.Context, filename string, content []byte) bool {
 	if !strings.HasPrefix(filename, "secrets/") || !libswarm.IsEncryptedSourceFile(content, filename) {
 		return false
 	}
-	_, err := libswarm.DecryptSourceFile(content, filename)
+	_, err := libswarm.DecryptSourceFileWithContext(ctx, content, filename)
 	return err != nil
 }
 
 func (s *Service) ReadStackSourceSecret(ctx context.Context, environmentID, stackName, filename string) (*types.SwarmSyncFile, error) {
+	var keyErr error
+	ctx, keyErr = s.clusterSOPS(ctx)
+	if keyErr != nil {
+		return nil, keyErr
+	}
 	nested := ctx.Value(stackSourceLockKey{}) == s
 	ctx, unlock := s.lockSource(ctx)
 	defer unlock()
@@ -566,7 +581,7 @@ func (s *Service) ReadStackSourceSecret(ctx context.Context, environmentID, stac
 	if isConfig && !libswarm.IsEncryptedSourceFile(content, filename) {
 		return nil, common.Classify(common.ErrBadRequest, errors.New("this config file is not SOPS-encrypted"))
 	}
-	plaintext, err := libswarm.DecryptSourceFile(content, filename)
+	plaintext, err := libswarm.DecryptSourceFileWithContext(ctx, content, filename)
 	if err != nil {
 		return nil, common.Classify(common.ErrBadRequest, err)
 	}
@@ -1146,6 +1161,11 @@ func (s *Service) waitForRemovedServiceTasks(ctx context.Context, stackName stri
 }
 
 func (s *Service) upsertStackSource(ctx context.Context, environmentID, stackName string, source *types.SwarmStackSource) error {
+	var keyErr error
+	ctx, keyErr = s.clusterSOPS(ctx)
+	if keyErr != nil {
+		return keyErr
+	}
 	stackName = strings.TrimSpace(stackName)
 	if stackName == "" {
 		return errors.New("stack name is required")
@@ -1261,7 +1281,7 @@ func (s *Service) stackSourceFiles(ctx context.Context, source *types.SwarmStack
 		})
 	}
 
-	recipients := s.settingsService.GetStringSetting(ctx, "swarmSopsAgeRecipients")
+	recipients := s.sopsRecipients(ctx)
 	source.Files = slices.Clone(source.Files)
 	for i, file := range source.Files {
 		relativePath := filepath.ToSlash(filepath.Clean(file.RelativePath))
@@ -1291,7 +1311,7 @@ func (s *Service) stackSourceFiles(ctx context.Context, source *types.SwarmStack
 				return nil, common.Classify(common.ErrBadRequest, fmt.Errorf("could not protect %s: %w", relativePath, err))
 			}
 			file.Content = encrypted
-			file.NeedsSOPSKey = stackSecretNeedsKey(relativePath, encrypted)
+			file.NeedsSOPSKey = stackSecretNeedsKey(ctx, relativePath, encrypted)
 			source.Files[i] = file
 		}
 		syncFiles = append(syncFiles, projects.SyncFile{RelativePath: relativePath, Content: file.Content})

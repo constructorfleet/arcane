@@ -3,7 +3,14 @@
 
 	import { cn } from '#lib/utils.js';
 
-	let { ref = $bindable(null), class: className, ...restProps }: AccordionPrimitive.ItemProps = $props();
+	let {
+		ref = $bindable(null),
+		class: className,
+		variant = 'default',
+		...restProps
+	}: AccordionPrimitive.ItemProps & {
+		variant?: 'default' | 'plain';
+	} = $props();
 </script>
 
-<AccordionPrimitive.Item bind:ref class={cn('border-b', className)} {...restProps} />
+<AccordionPrimitive.Item bind:ref class={cn(variant === 'default' && 'border-b', className)} {...restProps} />

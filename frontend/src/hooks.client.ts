@@ -20,6 +20,15 @@ export const handleError: HandleClientError = async ({ kind, error }) => {
 	}
 
 	recordError(error, 'sveltekit.handleError');
+	if (
+		error instanceof Error &&
+		/failed to fetch dynamically imported module|importing a module script failed|error loading dynamically imported module/i.test(
+			error.message
+		)
+	) {
+		return { message: m.error_page_files_unavailable(), moduleLoadFailed: true };
+	}
+
 	if (error && typeof error === 'object' && 'response' in error) {
 		const responseStatus = (error as { response?: { status?: number } }).response?.status;
 		const apiErrorMessage = extractApiErrorMessage(error);

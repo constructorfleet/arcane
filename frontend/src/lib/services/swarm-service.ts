@@ -62,6 +62,7 @@ export type StackGitImportRequest = {
 	revision?: string;
 	reviewRevision?: string;
 	sopsAgeIdentity?: string;
+	secretReplacements?: Record<string, string>;
 };
 
 export type StackGitImportReview = {
@@ -331,6 +332,14 @@ class SwarmService extends BaseAPIService {
 		services: string[];
 	}> {
 		return this.handleResponse(this.api.get(`/agents/${environmentId}/swarm/managed-storage`));
+	}
+
+	async listClusterSopsKeys(environmentId: string): Promise<string[]> {
+		return this.handleResponse(this.api.get(`/agents/${environmentId}/swarm/sops-keys`));
+	}
+
+	async addClusterSopsKey(environmentId: string, identity: string): Promise<string[]> {
+		return this.handleResponse(this.api.post(`/agents/${environmentId}/swarm/sops-keys`, { identity }));
 	}
 
 	async reviewImportedStack(environmentId: string, request: StackGitImportRequest): Promise<StackGitImportReview> {

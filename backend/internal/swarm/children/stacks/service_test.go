@@ -73,7 +73,7 @@ func setupSwarmServiceTestDB(t *testing.T) *database.DB {
 	t.Setenv("ARCANE_PROJECTS_DIRECTORY", t.TempDir())
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&settings.SettingVariable{}, &environment.Environment{}))
+	require.NoError(t, db.AutoMigrate(&settings.SettingVariable{}, &environment.Environment{}, &swarmSOPSKey{}))
 	return &database.DB{DB: db}
 }
 
@@ -715,6 +715,8 @@ func newSharedStackTestService(t *testing.T, db *database.DB, settingsSvc *setti
 			(strings.HasPrefix(resource, "/networks/") || strings.HasPrefix(resource, "/configs/") || strings.HasPrefix(resource, "/secrets/")):
 			w.WriteHeader(http.StatusNotFound)
 			_, _ = w.Write([]byte(`{"message":"owned resource not found"}`))
+		case r.Method == http.MethodGet && resource == "/info":
+			_, _ = w.Write([]byte(`{"Swarm":{"ControlAvailable":true,"Cluster":{"ID":"qa-cluster"}}}`))
 		case r.Method == http.MethodGet:
 			_, _ = w.Write([]byte(`[]`))
 		case r.Method == http.MethodPost && resource == "/networks/create":

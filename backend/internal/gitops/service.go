@@ -932,6 +932,44 @@ func (s *GitOpsSyncService) DeleteSync(ctx context.Context, environmentID, id st
 func (s *GitOpsSyncService) ImportComposeSource(ctx context.Context, environmentID string, req types.GitComposeSourceImportRequest, actor types.Actor) (*types.GitComposeSourceImportResponse, error) {
 	ctx, cancel := context.WithTimeout(ctx, defaultGitSyncTimeout)
 	defer cancel()
+	target, err := s.composeImportTarget(ctx, environmentID, req)
+	if err != nil {
+		return nil, err
+	}
+	if environmentID == types.LocalDockerEnvironmentID {
+		return s.sync.ImportComposeSource(ctx, target, actor, req)
+	}
+	var response types.ApiResponse[types.GitComposeSourceImportResponse]
+	if proxyErr := s.proxyComposeImport(ctx, environmentID, req, "/api/agents/0/gitops/compose-source", &response); proxyErr != nil {
+		return nil, proxyErr
+	}
+	if !response.Success || response.Data.ID == "" {
+		return nil, errors.New("project deploy host did not return a saved project")
+	}
+	return &response.Data, nil
+}
+
+func (s *GitOpsSyncService) ReviewComposeSource(ctx context.Context, environmentID string, req types.GitComposeSourceImportRequest) (*types.StackImportReview, error) {
+	ctx, cancel := context.WithTimeout(ctx, defaultGitSyncTimeout)
+	defer cancel()
+	target, err := s.composeImportTarget(ctx, environmentID, req)
+	if err != nil {
+		return nil, err
+	}
+	if environmentID == types.LocalDockerEnvironmentID {
+		return s.sync.ReviewComposeSource(ctx, target, req)
+	}
+	var response types.ApiResponse[types.StackImportReview]
+	if proxyErr := s.proxyComposeImport(ctx, environmentID, req, "/api/agents/0/gitops/compose-source/review", &response); proxyErr != nil {
+		return nil, proxyErr
+	}
+	if !response.Success || response.Data.Revision == "" {
+		return nil, errors.New("project deploy host did not return an import review")
+	}
+	return &response.Data, nil
+}
+
+func (s *GitOpsSyncService) composeImportTarget(ctx context.Context, environmentID string, req types.GitComposeSourceImportRequest) (*projectpkg.GitOpsSync, error) {
 	repository, err := s.repoService.GetRepositoryByID(ctx, req.RepositoryID)
 	if err != nil {
 		return nil, err
@@ -939,49 +977,42 @@ func (s *GitOpsSyncService) ImportComposeSource(ctx context.Context, environment
 	if !repository.Enabled {
 		return nil, common.Classify(common.ErrBadRequest, errors.New("git repository is disabled"))
 	}
-	if environmentID != types.LocalDockerEnvironmentID {
-		return s.importComposeSourceOnHost(ctx, environmentID, req)
-	}
 	maxFiles, maxSize, maxBinary := s.getEnvironmentSyncLimits(ctx)
-	return s.sync.ImportComposeSource(ctx, &projectpkg.GitOpsSync{
+	return &projectpkg.GitOpsSync{
 		Repository: repository, EnvironmentID: environmentID,
 		ProjectName: strings.TrimSpace(req.ProjectName), Branch: strings.TrimSpace(req.Branch),
 		ComposePath: strings.TrimSpace(req.ComposePath), SyncDirectory: true,
 		MaxSyncFiles: maxFiles, MaxSyncTotalSize: maxSize, MaxSyncBinarySize: maxBinary,
-	}, actor, req.Revision)
+	}, nil
 }
 
-func (s *GitOpsSyncService) importComposeSourceOnHost(ctx context.Context, environmentID string, req types.GitComposeSourceImportRequest) (*types.GitComposeSourceImportResponse, error) {
+func (s *GitOpsSyncService) proxyComposeImport(ctx context.Context, environmentID string, req types.GitComposeSourceImportRequest, endpoint string, response any) error {
 	var host environment.Environment
 	if err := s.db.WithContext(ctx).Where("id = ? AND enabled = ?", environmentID, true).Take(&host).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, common.Classify(common.ErrNotFound, errors.New("project deploy host is unavailable"))
+			return common.Classify(common.ErrNotFound, errors.New("project deploy host is unavailable"))
 		}
-		return nil, err
+		return err
 	}
 	if err := s.projectImportTransport.SyncRepositoriesToEnvironment(ctx, environmentID); err != nil {
-		return nil, fmt.Errorf("sync repositories to project deploy host: %w", err)
+		return fmt.Errorf("sync repositories to project deploy host: %w", err)
 	}
 	body, err := json.Marshal(req)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	var response types.ApiResponse[types.GitComposeSourceImportResponse]
-	if proxyErr := s.projectImportTransport.ProxyJSONRequest(ctx, environmentID, http.MethodPost, "/api/agents/0/gitops/compose-source", body, &response); proxyErr != nil {
+	if proxyErr := s.projectImportTransport.ProxyJSONRequest(ctx, environmentID, http.MethodPost, endpoint, body, response); proxyErr != nil {
 		if status, ok := errors.AsType[*agent.StatusError](proxyErr); ok {
 			switch status.StatusCode {
 			case http.StatusBadRequest:
-				return nil, common.Classify(common.ErrBadRequest, proxyErr)
+				return common.Classify(common.ErrBadRequest, proxyErr)
 			case http.StatusConflict:
-				return nil, common.Classify(common.ErrConflict, proxyErr)
+				return common.Classify(common.ErrConflict, proxyErr)
 			}
 		}
-		return nil, fmt.Errorf("import source on project deploy host: %w", proxyErr)
+		return fmt.Errorf("import source on project deploy host: %w", proxyErr)
 	}
-	if !response.Success || response.Data.ID == "" {
-		return nil, errors.New("project deploy host did not return a saved project")
-	}
-	return &response.Data, nil
+	return nil
 }
 
 func (s *GitOpsSyncService) readImportedStack(ctx context.Context, environmentID string, req types.GitStackSourceImportRequest) (*types.SwarmStackSource, error) {
@@ -1027,10 +1058,14 @@ func (s *GitOpsSyncService) ImportStackSource(ctx context.Context, environmentID
 	}
 	name := strings.TrimSpace(req.StackName)
 	if req.ReviewRevision == "" {
+		if len(req.SecretReplacements) > 0 {
+			return nil, common.Classify(common.ErrBadRequest, errors.New("review the repository before supplying replacements"))
+		}
 		return s.swarmService.CreateStackSource(ctx, environmentID, name, *source)
 	}
 	result, err := s.swarmService.ReconcileStackImport(ctx, environmentID, name, types.StackImportReconciliation{
 		Candidate: *source, ReviewRevision: req.ReviewRevision, SOPSAgeIdentity: req.SOPSAgeIdentity,
+		SecretReplacements: req.SecretReplacements,
 	})
 	if err != nil {
 		return nil, err
