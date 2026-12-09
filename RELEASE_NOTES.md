@@ -1,3 +1,8 @@
+# 3.0.1-cf.135
+
+- Clear Stack import warnings as each secret becomes deployable. HiveMind can provision a cluster deployment key when a temporary repository key unlocks a secret and the cluster has no key. Choosing to keep the repository key uses it directly.
+- Verified both options in isolated QA with two secrets encrypted by different keys. Saving preserved encrypted backing files and left running workloads alone. Explicit deployment could read both saved secrets.
+
 # 3.0.1-cf.134
 
 - Align Stack and Project inventory and detail views with shared status dots, runtime counts, source labels, and timestamps.

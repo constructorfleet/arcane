@@ -60,6 +60,7 @@ type (
 		settingsService  *settings.SettingsService
 		db               *database.DB
 		sourceMu         sync.Mutex
+		sopsKeyMu        sync.Mutex
 	}
 
 	ServiceParams struct {

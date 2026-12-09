@@ -5222,5 +5222,6 @@
   "deployment_stop_to_change_host": "Stop the Project to change its deploy host.",
   "deployment_host_move_details": "The saved source moves to the selected host. Host-local data stays in place.",
   "deployment_rules_configured": "Configured",
-  "deployment_rule_select_stack": "Select a saved stack"
+  "deployment_rule_select_stack": "Select a saved stack",
+  "git_stack_review_deployment_key_needed": "Repository key accepted. Configure a cluster deployment key to save this secret for deployment."
 }

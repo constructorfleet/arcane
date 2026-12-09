@@ -9,7 +9,7 @@
 	import { ApiKeyIcon, type IconType } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 
-	type Entry = { id: string; name: string; match: string; files: string[] };
+	type Entry = { id: string; name: string; match: string; files: string[]; needsDeploymentKey: string[] };
 	let {
 		entries,
 		icon,
@@ -81,7 +81,12 @@
 										{entry.files.every(canReplace) ? m.repository_review_secret_values() : m.repository_review_backing_files()}
 									</h3>
 									{#each entry.files as file (file)}
-										{#if canReplace(file)}
+										{#if entry.needsDeploymentKey.includes(file)}
+											<div class="grid gap-1">
+												<code class="text-xs-plus break-all">{file}</code>
+												<p class="text-sm text-warning">{m.git_stack_review_deployment_key_needed()}</p>
+											</div>
+										{:else if canReplace(file)}
 											<label class="grid items-center gap-1 sm:max-w-2xl sm:grid-cols-2 sm:gap-3">
 												<code class="text-xs-plus break-all">{file}</code>
 												<Input

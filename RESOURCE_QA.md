@@ -664,6 +664,14 @@ semantic diffing and project host matching still need their own coverage.
 
 ### Cluster SOPS keys and import review
 
+- [x] Fixed the Stack import review reported by live QA. In isolated QA,
+      two separately encrypted secrets went from two warnings to one to zero.
+      With a temporary import key and an empty keyring, HiveMind generated one
+      deployment key. With Keep this key selected, HiveMind used the supplied
+      key as the cluster's only key. In both cases the saved bundle contained
+      encrypted secrets, saving left Docker alone, and deployment started a
+      replica that could read both secrets. Verified in QA only.
+
 - [x] Acceptance checks caught the old observed-match label and the false
       differences caused by comparing reconstructed Swarm fields to Compose.
       The review now reports observed service membership and normalized image

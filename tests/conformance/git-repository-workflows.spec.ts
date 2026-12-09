@@ -926,7 +926,8 @@ for (const [kind, label, apiPath] of [
 		});
 		await page.route(`**/api/agents/*/gitops/${apiPath}/review`, async (route) => {
 			const body = route.request().postDataJSON();
-			const keys = (body.sopsAgeIdentity ?? '').split('\n');
+			const keys: string[] = (body.sopsAgeIdentity ?? '').split('\n');
+			const blocked = kind === 'stack' && keys.includes('source-only-key');
 			const files = ['first', 'second']
 				.filter((name) => !keys.includes(name + '-key'))
 				.map((name) => 'secrets/' + name);
@@ -938,7 +939,8 @@ for (const [kind, label, apiPath] of [
 						match: 'new',
 						observed: false,
 						differences: [],
-						outstanding: files
+						outstanding: files,
+						needsDeploymentKey: blocked ? ['secrets/first'] : []
 					}
 				}
 			});
@@ -960,6 +962,21 @@ for (const [kind, label, apiPath] of [
 			'true'
 		);
 		await expect(page.getByText('2 secrets need attention', { exact: true })).toBeVisible();
+		if (kind === 'stack') {
+			await page.getByLabel('Private age key (SOPS)', { exact: true }).fill('source-only-key');
+			await page.getByRole('button', { name: 'Check key', exact: true }).click();
+			await expect(
+				page.getByText(
+					'Repository key accepted. Configure a cluster deployment key to save this secret for deployment.',
+					{ exact: true }
+				)
+			).toBeVisible();
+			await expect(page.getByLabel('Replacement for secrets/first')).toHaveCount(0);
+			await expect(page.getByText('2 secrets need attention', { exact: true })).toBeVisible();
+			await page.reload();
+			await page.getByRole('checkbox', { name: 'Select all', exact: true }).check();
+			await page.getByRole('button', { name: 'Review stacks', exact: true }).click();
+		}
 		await page.getByLabel('Private age key (SOPS)', { exact: true }).fill('first-key');
 		await page.getByRole('button', { name: 'Check key', exact: true }).click();
 		await expect(page.getByText('1 secret needs attention', { exact: true })).toBeVisible();

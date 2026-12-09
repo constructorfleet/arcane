@@ -39,7 +39,14 @@ type (
 		configs map[string]map[string]any
 		secrets map[string]map[string]any
 	}
+	stackImportResolution struct {
+		outstanding        []string
+		unlocked           []string
+		needsDeploymentKey []string
+	}
 )
+
+var errImportDeploymentKey = errors.New("the cluster needs a deployment key to protect the replacement")
 
 func CheckStackImportPermission(ctx context.Context, environmentID string, request types.StackImportReconciliation) error {
 	permissions, _ := middleware.PermissionsFromContext(ctx)
@@ -130,6 +137,10 @@ func (s *Service) ReconcileStackImport(ctx context.Context, environmentID, name 
 		return nil, common.Classify(common.ErrConflict, errors.New("the repository, observed state, or saved bundle changed; review the import again"))
 	}
 	if replaceErr := applySecretReplacements(ctx, &candidate, &result.Review, request.SecretReplacements, recipients); replaceErr != nil {
+		if errors.Is(replaceErr, errImportDeploymentKey) && s.db != nil {
+			result.Review.NeedsDeploymentKey = slices.Sorted(maps.Keys(request.SecretReplacements))
+			return result, nil
+		}
 		return nil, common.Classify(common.ErrBadRequest, replaceErr)
 	}
 	if saved == nil {
@@ -182,12 +193,15 @@ func applySecretReplacements(ctx context.Context, candidate *types.SwarmStackSou
 		if value == "" || len(value) > 500*1024 {
 			return errors.New("each replacement must contain between 1 and 512000 bytes")
 		}
+		if strings.TrimSpace(recipients) == "" {
+			return errImportDeploymentKey
+		}
 		protected, err := libswarm.EncryptSourceSecret([]byte(value), path, recipients)
 		if err != nil {
 			return fmt.Errorf("could not protect %s: %w", path, err)
 		}
 		if stackSecretNeedsKey(ctx, path, protected) {
-			return fmt.Errorf("could not decrypt the protected replacement for %s with the deployment keys", path)
+			return errImportDeploymentKey
 		}
 		files[path] = types.SwarmSyncFile{RelativePath: path, Content: protected}
 	}
@@ -331,7 +345,7 @@ func reviewStackImport(
 		review.Differences = stackImportDifferences(previous, incoming)
 	}
 	original := candidate
-	recovered, outstanding, unlocked, err := recoverStackImportFiles(
+	recovered, resolution, err := recoverStackImportFiles(
 		ctx, candidate, stackImportInputs{configs: incoming.Configs, secrets: incoming.Secrets},
 		saved, previous, fromSaved, fromObserved, identity, recipients,
 	)
@@ -339,14 +353,15 @@ func reviewStackImport(
 		return candidate, review, err
 	}
 	candidate = recovered
-	review.Outstanding = outstanding
+	review.Outstanding = resolution.outstanding
+	review.NeedsDeploymentKey = resolution.needsDeploymentKey
 	encoded, err := json.Marshal(struct {
 		Saved       *types.SwarmStackSource
 		Observed    *types.SwarmObservedCompose
 		Unlocked    []string
 		Outstanding []string
 		Candidate   types.SwarmStackSource
-	}{saved, observed, unlocked, outstanding, original}, json.Deterministic(true))
+	}{saved, observed, resolution.unlocked, resolution.outstanding, original}, json.Deterministic(true))
 	if err != nil {
 		return candidate, review, err
 	}
@@ -364,9 +379,8 @@ func recoverStackImportFiles(
 	fromSaved, fromObserved map[string]types.SwarmSyncFile,
 	identity *libswarm.SourceAgeIdentity,
 	recipients string,
-) (types.SwarmStackSource, []string, []string, error) {
-	outstanding := []string{}
-	var unlocked []string
+) (types.SwarmStackSource, stackImportResolution, error) {
+	resolution := stackImportResolution{outstanding: []string{}}
 	candidate.Files = slices.Clone(candidate.Files)
 	available := stackImportFiles(candidate.Files)
 	for _, section := range []struct {
@@ -382,12 +396,12 @@ func recoverStackImportFiles(
 			filename := stackImportFile(candidate.ComposePath, definition)
 			if filename == "" {
 				if _, fileBacked := definition["file"]; fileBacked {
-					return candidate, nil, nil, fmt.Errorf("%s backing file must use a literal bundle-relative path", key)
+					return candidate, resolution, fmt.Errorf("%s backing file must use a literal bundle-relative path", key)
 				}
 				continue
 			}
 			if section.isSecret && !strings.HasPrefix(filename, "secrets/") {
-				return candidate, nil, nil, fmt.Errorf("secret %s must be stored under secrets/", key)
+				return candidate, resolution, fmt.Errorf("secret %s must be stored under secrets/", key)
 			}
 			file, exists := available[filename]
 			if !exists && saved != nil {
@@ -402,7 +416,7 @@ func recoverStackImportFiles(
 				file, exists = fromObserved[name]
 			}
 			if !exists {
-				outstanding = append(outstanding, filename)
+				resolution.outstanding = append(resolution.outstanding, filename)
 				continue
 			}
 			if _, present := available[filename]; !present {
@@ -413,29 +427,34 @@ func recoverStackImportFiles(
 			if !section.isSecret || !stackSecretNeedsKey(ctx, filename, file.Content) {
 				continue
 			}
-			protected, usable := protectImportedSecret(ctx, identity, file.Content, filename, recipients)
-			if !usable {
-				outstanding = append(outstanding, filename)
+			protected, decrypted := protectImportedSecret(ctx, identity, file.Content, filename, recipients)
+			if protected == nil {
+				if decrypted {
+					resolution.needsDeploymentKey = append(resolution.needsDeploymentKey, filename)
+				}
+				resolution.outstanding = append(resolution.outstanding, filename)
 				continue
 			}
 			index := slices.IndexFunc(candidate.Files, func(file types.SwarmSyncFile) bool {
 				return file.RelativePath == filename
 			})
 			candidate.Files[index].Content = protected
-			unlocked = append(unlocked, filename)
+			resolution.unlocked = append(resolution.unlocked, filename)
 			available[filename] = candidate.Files[index]
 		}
 	}
-	slices.Sort(outstanding)
-	outstanding = slices.Compact(outstanding)
+	slices.Sort(resolution.outstanding)
+	resolution.outstanding = slices.Compact(resolution.outstanding)
+	slices.Sort(resolution.needsDeploymentKey)
+	resolution.needsDeploymentKey = slices.Compact(resolution.needsDeploymentKey)
 	slices.SortFunc(candidate.Files, func(a, b types.SwarmSyncFile) int { return strings.Compare(a.RelativePath, b.RelativePath) })
-	return candidate, outstanding, unlocked, nil
+	return candidate, resolution, nil
 }
 
 // An import-only key can unlock a file for re-encryption, but the saved copy
 // must still be readable by the deployment agent after the request ends.
 func protectImportedSecret(ctx context.Context, identity *libswarm.SourceAgeIdentity, ciphertext []byte, filename, recipients string) ([]byte, bool) {
-	if identity == nil || strings.TrimSpace(recipients) == "" {
+	if identity == nil {
 		return nil, false
 	}
 	plaintext, err := identity.Decrypt(ciphertext, filename)
@@ -444,7 +463,7 @@ func protectImportedSecret(ctx context.Context, identity *libswarm.SourceAgeIden
 	}
 	protected, err := libswarm.EncryptSourceSecret(plaintext, filename, recipients)
 	if err != nil || stackSecretNeedsKey(ctx, filename, protected) {
-		return nil, false
+		return nil, true
 	}
 	return protected, true
 }

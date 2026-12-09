@@ -670,6 +670,7 @@
 						id: entry.id,
 						name: entry.name,
 						files: review.outstanding,
+						needsDeploymentKey: review.needsDeploymentKey ?? [],
 						match: kind === 'compose' ? '' : reviewLabels[review.match]()
 					}))}
 					icon={resourceIcon}

@@ -61,6 +61,24 @@ func (s *Service) StoreClusterSOPSKey(ctx context.Context, clusterID, identity s
 	return s.db.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}).Create(&record).Error
 }
 
+// EnsureClusterSOPSKey creates a dedicated deployment identity for an unconfigured cluster.
+func (s *Service) EnsureClusterSOPSKey(ctx context.Context, clusterID string) (bool, error) {
+	s.sopsKeyMu.Lock()
+	defer s.sopsKeyMu.Unlock()
+	recipients, err := s.ListClusterSOPSKeys(ctx, clusterID)
+	if err != nil || len(recipients) > 0 {
+		return false, err
+	}
+	identity, err := age.GenerateX25519Identity()
+	if err != nil {
+		return false, err
+	}
+	if storeErr := s.StoreClusterSOPSKey(ctx, clusterID, identity.String()); storeErr != nil {
+		return false, storeErr
+	}
+	return true, nil
+}
+
 func (s *Service) ListClusterSOPSKeys(ctx context.Context, clusterID string) ([]string, error) {
 	recipients := []string{}
 	err := s.db.WithContext(ctx).Model(&swarmSOPSKey{}).Where("cluster_id = ?", clusterID).

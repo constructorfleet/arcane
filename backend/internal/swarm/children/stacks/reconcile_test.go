@@ -2,6 +2,7 @@ package stacks
 
 import (
 	"context"
+	"encoding/json/v2"
 	"os"
 	"path/filepath"
 	"testing"
@@ -151,11 +152,39 @@ func TestRepositoryImportSavesCiphertextWhenOnlyTheSourceIdentityIsAvailable(t *
 	request.ReviewRevision = review.Review.Revision
 	saved, err := service.ReconcileStackImport(ctx, "0", "repository-secret", request)
 	require.NoError(t, err)
+	encoded, err := json.Marshal(review.Review)
+	require.NoError(t, err)
+	require.Contains(t, string(encoded), `"needsDeploymentKey":["secrets/repository-token"]`)
 	require.Equal(t, []string{secret}, review.Review.Outstanding)
 	require.True(t, stackImportFiles(saved.Source.Files)[secret].NeedsSOPSKey)
 	onDisk, err := os.ReadFile(filepath.Join(root, "stacks", "repository-secret", secret))
 	require.NoError(t, err)
 	require.Equal(t, ciphertext, onDisk)
+
+	crypto.InitEncryption(crypto.Config{EncryptionKey: "test-encryption-key-for-testing-32bytes-min", Environment: "test"})
+	service.db = db
+	require.NoError(t, db.AutoMigrate(&stackSharedInput{}, &stackInputBinding{}))
+	created, err := service.EnsureClusterSOPSKey(ctx, "qa-cluster")
+	require.NoError(t, err)
+	require.True(t, created)
+	createdAgain, err := service.EnsureClusterSOPSKey(ctx, "qa-cluster")
+	require.NoError(t, err)
+	require.False(t, createdAgain)
+	registered, err := service.ListClusterSOPSKeys(ctx, "qa-cluster")
+	require.NoError(t, err)
+	require.Len(t, registered, 1)
+	require.NotContains(t, registered, key.Recipient().String())
+
+	request.ReviewRevision = ""
+	review, err = service.ReconcileStackImport(ctx, "0", "generated-key", request)
+	require.NoError(t, err)
+	require.Empty(t, review.Review.Outstanding)
+	request.ReviewRevision = review.Review.Revision
+	_, err = service.ReconcileStackImport(ctx, "0", "generated-key", request)
+	require.NoError(t, err)
+	secretFile, err := service.ReadStackSourceSecret(ctx, "0", "generated-key", secret)
+	require.NoError(t, err)
+	require.Equal(t, "disposable test token", string(secretFile.Content))
 }
 
 func TestObservedImportOmitsDifferencesFromRuntimeRepresentation(t *testing.T) {

@@ -72,6 +72,7 @@ export type StackGitImportReview = {
 	observed: boolean;
 	differences: string[];
 	outstanding: string[];
+	needsDeploymentKey?: string[];
 };
 
 class SwarmService extends BaseAPIService {

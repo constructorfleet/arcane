@@ -18,11 +18,12 @@ type (
 	}
 
 	StackImportReview struct {
-		Revision    string   `json:"revision"`
-		Match       string   `json:"match" enum:"new,observed,saved"`
-		Differences []string `json:"differences"`
-		Outstanding []string `json:"outstanding"`
-		Observed    bool     `json:"observed"`
+		Revision           string   `json:"revision"`
+		Match              string   `json:"match" enum:"new,observed,saved"`
+		Differences        []string `json:"differences"`
+		Outstanding        []string `json:"outstanding"`
+		NeedsDeploymentKey []string `json:"needsDeploymentKey,omitempty"`
+		Observed           bool     `json:"observed"`
 	}
 
 	StackImportReconciliation struct {

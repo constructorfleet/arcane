@@ -224,6 +224,23 @@ func (s *SwarmService) ReconcileStackImport(ctx context.Context, environmentID, 
 	if err := stacks.CheckStackImportPermission(ctx, environmentID, request); err != nil {
 		return nil, err
 	}
+	result, err := s.reconcileStackImport(ctx, environmentID, name, request)
+	if err != nil || len(result.Review.NeedsDeploymentKey) == 0 ||
+		(request.ReviewRevision != "" && result.Source != nil) {
+		return result, err
+	}
+
+	if keyErr := s.ensureImportDeploymentKey(ctx, environmentID); keyErr != nil {
+		return nil, keyErr
+	}
+	result, err = s.reconcileStackImport(ctx, environmentID, name, request)
+	if err == nil && request.ReviewRevision != "" && result.Source == nil {
+		return nil, common.Classify(common.ErrBadRequest, errors.New("the cluster deployment keys could not protect the secret replacements"))
+	}
+	return result, err
+}
+
+func (s *SwarmService) reconcileStackImport(ctx context.Context, environmentID, name string, request types.StackImportReconciliation) (*types.StackImportResult, error) {
 	if environmentID == "" || environmentID == environment.LocalEnvironmentID {
 		return s.stacks.ReconcileStackImport(ctx, environmentID, name, request)
 	}

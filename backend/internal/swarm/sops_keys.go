@@ -118,6 +118,30 @@ func (s *SwarmService) clusterSOPSTarget(ctx context.Context, environmentID stri
 	return remote.Data.ClusterID, nil
 }
 
+func (s *SwarmService) ensureImportDeploymentKey(ctx context.Context, environmentID string) error {
+	if s.config.AgentEnabled {
+		return nil
+	}
+	if environmentID == "" {
+		environmentID = environment.LocalEnvironmentID
+	}
+	clusterID, err := s.clusterSOPSTarget(ctx, environmentID)
+	if err != nil {
+		return err
+	}
+	created, err := s.stacks.EnsureClusterSOPSKey(ctx, clusterID)
+	if err != nil {
+		return err
+	}
+	if created {
+		s.environmentService.QueueRemoteSync(ctx, "Swarm SOPS keys", s.syncClusterSOPSKeys)
+	}
+	if environmentID != environment.LocalEnvironmentID {
+		return s.deliverClusterSOPSKeys(ctx, environmentID, clusterID)
+	}
+	return nil
+}
+
 func (s *SwarmService) syncClusterSOPSKeys(ctx context.Context, environmentID string) error {
 	available, err := s.stacks.HasClusterSOPSKeys(ctx)
 	if err != nil || !available {
