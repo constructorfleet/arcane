@@ -162,6 +162,7 @@ var (
 		"container_update": event.EventTypeContainerUpdate,
 	}
 	updateLabelPolicy = updater.LabelPolicy{
+		TagPolicyFunc: imageref.SameTagUpdatePolicy,
 		UnmanagedReasonFunc: func(l map[string]string) string {
 			return kit.Ternary(types.QuadletUnit(l) != "", "managed by a Podman quadlet; updates run through Podman auto-update", "")
 		},
@@ -391,7 +392,10 @@ func (s *UpdaterService) pendingContainerIDs(ctx context.Context, options types.
 		return s.recordContainerIDs(ctx, frozen)
 	}
 	var records []imageupdate.ImageUpdateRecord
-	if err := s.deps.DB.WithContext(ctx).Select("container_id", "repository", "tag").Where("has_update = ? AND project_id = ?", true, "").Find(&records).Error; err != nil {
+	if err := s.deps.DB.WithContext(ctx).Select("container_id", "repository", "tag").
+		Where("has_update = ? AND project_id = ?", true, "").
+		Where("update_type IS NULL OR update_type <> ?", imageupdate.UpdateTypeTag).
+		Find(&records).Error; err != nil {
 		return nil, fmt.Errorf("query pending image updates: %w", err)
 	}
 	pending := make([]updater.ImageUpdateRecord, 0, len(records))
@@ -1065,7 +1069,7 @@ func (s *UpdaterService) loadPendingImageUpdates(ctx context.Context) ([]updater
 	scoped, isScoped := ctx.Value(scopedPendingKey{}).(map[string]string)
 	outOfScope := func(record updater.ImageUpdateRecord) bool {
 		_, inScope := scoped[record.ContainerID]
-		return isScoped && !inScope
+		return record.UpdateType == updater.UpdateTypeTag || (isScoped && !inScope)
 	}
 	if records, ok := s.recovery.FrozenRecords(ctx); ok {
 		return slices.DeleteFunc(records, outOfScope), nil
@@ -1110,7 +1114,7 @@ func (s *UpdaterService) loadPendingImageUpdates(ctx context.Context) ([]updater
 			configured, _ := s.deps.Docker.Call(ctx, func(ctx context.Context, dockerClient *client.Client) (string, error) {
 				return imageref.ConfiguredImage(ctx, dockerClient, cnt), nil
 			})
-			resolved, policyErr := tagpolicy.Resolve(configured, updater.DefaultLabelPolicy().TagPolicy(cnt.Labels))
+			resolved, policyErr := tagpolicy.Resolve(configured, imageref.SameTagUpdatePolicy(cnt.Labels))
 			if policyErr != nil || resolved.Strategy == "tag" {
 				continue
 			}
@@ -1146,7 +1150,10 @@ func (s *UpdaterService) loadPendingImageUpdates(ctx context.Context) ([]updater
 			return nil, nil
 		}
 		var found []imageupdate.ImageUpdateRecord
-		if findErr := s.deps.DB.WithContext(ctx).Where("has_update = ? AND id IN ?", true, kit.Unique(kit.TrimNonEmpty(slices.Collect(maps.Values(scoped))))).Find(&found).Error; findErr != nil {
+		if findErr := s.deps.DB.WithContext(ctx).
+			Where("has_update = ? AND id IN ?", true, kit.Unique(kit.TrimNonEmpty(slices.Collect(maps.Values(scoped))))).
+			Where("update_type IS NULL OR update_type <> ?", imageupdate.UpdateTypeTag).
+			Find(&found).Error; findErr != nil {
 			return nil, fmt.Errorf("query project update checks: %w", findErr)
 		}
 		return found, nil
@@ -1233,7 +1240,7 @@ func (s *UpdaterService) ClearImageUpdateRecord(ctx context.Context, record upda
 		configured, _ := s.deps.Docker.Call(ctx, func(ctx context.Context, dockerClient *client.Client) (string, error) {
 			return imageref.ConfiguredImage(ctx, dockerClient, cnt), nil
 		})
-		resolved, policyErr := tagpolicy.Resolve(configured, updater.DefaultLabelPolicy().TagPolicy(cnt.Labels))
+		resolved, policyErr := tagpolicy.Resolve(configured, imageref.SameTagUpdatePolicy(cnt.Labels))
 		if !isProject && (policyErr != nil || resolved.Strategy == "tag") {
 			continue
 		}
@@ -1972,12 +1979,11 @@ func (s *UpdaterService) ListTags(ctx context.Context, imageRef string) ([]strin
 	return s.deps.RegistryDigestResolver.ListImageTags(ctx, imageRef, credentials)
 }
 
-func (s *UpdaterService) UpdateServiceImages(ctx context.Context, projectID string, changes map[string]updatertypes.ServiceImageChange) error {
-	s.appendAutoUpdateActivityMessage(ctx, activityIDFromContext(ctx), "Updating Compose image references", "Persisting image updates", 50)
-	return s.deps.Projects.UpdateProjectServiceImages(ctx, projectID, changes, projectpkg.ServiceUpdateOptions{
-		PinnedImages: approvedImageRefs(ctx),
-		User:         s.deps.SystemUser,
-	})
+func (s *UpdaterService) UpdateServiceImages(_ context.Context, _ string, changes map[string]updatertypes.ServiceImageChange) error {
+	if len(changes) == 0 {
+		return nil
+	}
+	return common.Classify(common.ErrBadRequest, errors.New("change image tags in the deployment editor"))
 }
 
 func (s *UpdaterService) CheckProjectUpdates(ctx context.Context, projectID string) (*types.ProjectUpdateInfo, error) {
@@ -2058,7 +2064,7 @@ func (s *UpdaterService) checkProjectService(ctx context.Context, projectID stri
 		}
 		result, resultErr := s.engine.CheckImageUpdate(ctx, updatertypes.CheckRequest{
 			ImageRef: service.Image,
-			Policy:   updater.DefaultLabelPolicy().TagPolicy(service.Labels),
+			Policy:   imageref.SameTagUpdatePolicy(service.Labels),
 		})
 		if resultErr != nil {
 			return updatertypes.CheckResult{}, resultErr
@@ -2112,8 +2118,8 @@ func (s *UpdaterService) checkProjectService(ctx context.Context, projectID stri
 func (s *UpdaterService) RegisterWorkflows(engine *flow.Engine) error {
 	autoUpdate, err := engine.Define(flow.Definition{
 		Name:        "auto-update",
-		Version:     5,
-		Fingerprint: "91e27dc48df6737110ec334dfa9c2e2e032a6cc4285e8f1dd08dc40741e6d5b9",
+		Version:     6,
+		Fingerprint: "d8d498483b96e0c4ae07c5b84f00961e28c8f27e0f10b999bb8d30d0ad7bf7a8",
 		Concurrency: 1,
 		Timeout:     2 * time.Hour,
 		Activity: activitylib.StartRequest{

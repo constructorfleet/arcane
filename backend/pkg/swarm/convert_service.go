@@ -40,6 +40,8 @@ func buildServiceSpec(
 		serviceLabels = mergeLabels(service.Deploy.Labels, serviceLabels)
 	}
 
+	serviceLabels[deployedImageLabel] = service.Image
+
 	mounts, err := convertServiceMounts(service.Volumes, ns, projectVolumes, stackLabels)
 	if err != nil {
 		return swarm.ServiceSpec{}, err

@@ -19,6 +19,8 @@ func TestResolveCommandName(t *testing.T) {
 		shouldHit bool
 	}{
 		{name: "project repository import", method: "POST", path: "/api/agents/0/gitops/compose-source", command: "project.source.import", shouldHit: true},
+		{name: "stack image refresh", method: "POST", path: "/api/agents/0/swarm/stacks/demo/update-images", command: "swarm.stack.images.update", shouldHit: true},
+		{name: "service image refresh", method: "POST", path: "/api/agents/0/swarm/services/service-id/update-image", command: "swarm.service.image.update", shouldHit: true},
 		{name: "stack source reconciliation", method: "POST", path: "/api/agents/0/swarm/stacks/demo/source/reconcile", command: "swarm.stack.source.reconcile", shouldHit: true},
 		{name: "container list", method: "GET", path: "/api/agents/0/containers", command: "container.list", shouldHit: true},
 		{name: "container edit config", method: "GET", path: "/api/agents/0/containers/abc/config", command: "container.edit_config", shouldHit: true},

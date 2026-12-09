@@ -24,7 +24,6 @@
 		sources: { environmentId: string; environmentName?: string; imageId?: string; volumeName?: string }[];
 	} = $props();
 	const queryClient = useQueryClient();
-	let selectedIds = $state<string[]>([]);
 	let requestOptions = $state<SearchPaginationSortRequest>({ pagination: { page: 1, limit: 20 } });
 	const targets = $derived(sources.filter((source) => hasPermission('containers:list', source.environmentId)));
 	const environments = $derived(
@@ -171,7 +170,6 @@
 			scope={environments.map((environment) => environment.id).join(',')}
 			invalidateKey={['resources', 'scoped-containers', identity]}
 			containers={containers.data}
-			bind:selectedIds
 			bind:requestOptions
 			onRetry={() => containers.refetch()}
 		/>

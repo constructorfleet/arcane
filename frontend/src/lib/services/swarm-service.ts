@@ -55,6 +55,13 @@ import { tryCatch } from '#lib/utils/try-catch.js';
 
 import BaseAPIService, { APIError, type APIRequestConfig } from './api-service';
 
+type SwarmImageRefreshResult = {
+	updated: number;
+	unchanged: number;
+	skipped: number;
+	warnings?: string[];
+};
+
 export type StackGitImportRequest = {
 	repositoryId: string;
 	branch: string;
@@ -116,6 +123,14 @@ class SwarmService extends BaseAPIService {
 		return this.handleResponse(
 			this.api.post(`/agents/${environmentId}/swarm/services/${serviceId}`, undefined, { params: { action: 'rollback' } })
 		);
+	}
+
+	async updateServiceImage(id: string, environmentId: string): Promise<SwarmImageRefreshResult> {
+		return this.handleResponse(this.api.post(`/agents/${environmentId}/swarm/services/${encodeURIComponent(id)}/update-image`));
+	}
+
+	async updateStackImages(name: string, environmentId: string): Promise<SwarmImageRefreshResult> {
+		return this.handleResponse(this.api.post(`/agents/${environmentId}/swarm/stacks/${encodeURIComponent(name)}/update-images`));
 	}
 
 	async forceUpdateService(serviceId: string, environmentId: string): Promise<SwarmServiceUpdateResponse> {
@@ -291,9 +306,17 @@ class SwarmService extends BaseAPIService {
 		);
 	}
 
-	async getStackSource(name: string, environmentId: string, serviceSource?: boolean): Promise<SwarmStackSource> {
+	async getStackSource(
+		name: string,
+		environmentId: string,
+		serviceSource?: boolean,
+		options?: Pick<APIRequestConfig, 'timeout'>
+	): Promise<SwarmStackSource> {
 		return this.handleResponse(
-			this.api.get(`/agents/${environmentId}/swarm/stacks/${encodeURIComponent(name)}/source`, { params: { serviceSource } })
+			this.api.get(`/agents/${environmentId}/swarm/stacks/${encodeURIComponent(name)}/source`, {
+				...options,
+				params: { serviceSource }
+			})
 		);
 	}
 

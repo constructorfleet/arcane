@@ -11,6 +11,7 @@ import (
 )
 
 func RegisterRoutes(api huma.API, h *Handler) {
+	registerSwarmImageRefresh(api, h)
 	registerSharedInputs(api, h)
 	handlerutil.RegisterSecured(api,
 		handlerutil.Operation("reconcile-swarm-stack-import", http.MethodPost, "/agents/{id}/swarm/stacks/{name}/source/reconcile",

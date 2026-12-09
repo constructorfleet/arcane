@@ -43,18 +43,8 @@ func TestUpdatePolicyKeyTracksMonitoringNotInstallation(t *testing.T) {
 	unmonitored := map[string]string{labels.LabelUpdateStrategy: "tag", labels.LabelUpdateConstraint: "3.x", UpdateCheckLabel: "false"}
 	require.Equal(t, UpdatePolicyKey("example:3.1.0", base), UpdatePolicyKey("example:3.1.0", installExcluded), "changing installation eligibility keeps results current")
 	require.NotEqual(t, UpdatePolicyKey("example:3.1.0", base), UpdatePolicyKey("example:3.1.0", unmonitored), "changing monitoring eligibility invalidates results")
-	require.NotEqual(
-		t,
-		UpdatePolicyKey(
-			"example:3.1.0",
-			base,
-		),
-		UpdatePolicyKey(
-			"example:3.1.0",
-			map[string]string{
-				labels.LabelUpdateStrategy:   "tag",
-				labels.LabelUpdateConstraint: "4.x",
-			},
-		),
-	)
+	require.Equal(t, UpdatePolicyKey("example:3.1.0", nil), UpdatePolicyKey("example:3.1.0", base),
+		"legacy tag advancement labels do not affect current-tag update checks")
+	require.NotEqual(t, UpdatePolicyKey("example:3.1.0", base), UpdatePolicyKey("example:3.2.0", base),
+		"editing the deployed tag invalidates the old check")
 }

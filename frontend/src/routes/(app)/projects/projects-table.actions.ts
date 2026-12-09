@@ -4,35 +4,22 @@ import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 import { m } from '#lib/paraglide/messages.js';
 import { projectService } from '#lib/services/project-service.js';
 import { deployOptionsStore } from '#lib/stores/deploy-options.store.svelte.js';
-import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 import { activityToastOptions, extractActivityId } from '#lib/utils/activity-toast.js';
 import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
-import { bulkConfirmAndRun } from '#lib/utils/bulk-actions.js';
 import { rowKey } from '#lib/utils/environments.js';
-import type { TableActionConfig, TableBulkActionConfig } from '#lib/utils/table-action-types.js';
+import type { TableActionConfig } from '#lib/utils/table-action-types.js';
 import { tryCatch } from '#lib/utils/try-catch.js';
 
 import type { ActionStatus } from './projects-table.helpers';
 
-type BulkLoadingState = {
-	up: boolean;
-	down: boolean;
-	redeploy: boolean;
-	archive: boolean;
-};
-
 type ActionDeps = {
-	getRequestOptions: () => SearchPaginationSortRequest;
-	refreshProjects: (options?: SearchPaginationSortRequest) => Promise<void>;
-	setSelectedIds: (next: string[]) => void;
+	refreshProjects: () => Promise<void>;
 	actionStatus: Record<string, ActionStatus>;
-	isBulkLoading: BulkLoadingState;
 };
 
 type ProjectActionKind = 'start' | 'stop' | 'restart' | 'redeploy' | 'archive' | 'unarchive';
 
 type ProjectActionConfig = TableActionConfig<ActionStatus>;
-type BulkActionConfig = TableBulkActionConfig<keyof BulkLoadingState>;
 
 type DestroyConfirmResult = {
 	checkboxes?: {
@@ -46,10 +33,6 @@ type DestroyConfirmResult = {
 type ProjectActions = {
 	performProjectAction: (action: ProjectActionKind, id: string, environmentId: string) => Promise<void>;
 	handleDestroyProject: (id: string, environmentId: string) => Promise<void>;
-	handleBulkUp: (ids: string[]) => Promise<void>;
-	handleBulkDown: (ids: string[]) => Promise<void>;
-	handleBulkRedeploy: (ids: string[]) => Promise<void>;
-	handleBulkArchive: (ids: string[]) => Promise<void>;
 };
 
 const projectActionConfigs: Record<ProjectActionKind, ProjectActionConfig> = {
@@ -131,13 +114,7 @@ export async function runProjectAction({
 	}
 }
 
-export function createProjectActions({
-	getRequestOptions,
-	refreshProjects,
-	setSelectedIds,
-	actionStatus,
-	isBulkLoading
-}: ActionDeps): ProjectActions {
+export function createProjectActions({ refreshProjects, actionStatus }: ActionDeps): ProjectActions {
 	async function performProjectAction(action: ProjectActionKind, id: string, environmentId: string): Promise<void> {
 		const key = rowKey({ id, environmentId, environmentTagged: true });
 		await runProjectAction({
@@ -186,95 +163,5 @@ export function createProjectActions({
 		});
 	}
 
-	async function runBulkAction(ids: string[], config: BulkActionConfig): Promise<void> {
-		if (!ids || ids.length === 0) return;
-
-		bulkConfirmAndRun({
-			ids,
-			title: config.title(ids.length),
-			message: config.message(ids.length),
-			confirmLabel: config.label,
-			destructive: config.destructive ?? false,
-			runInEnvironment: (id, environmentId) => config.run(id, environmentId),
-			messages: {
-				success: config.success,
-				partial: config.partial,
-				failure: config.failure
-			},
-			setLoading: (loading) => {
-				isBulkLoading[config.loadingKey] = loading;
-			},
-			onComplete: () => refreshProjects(getRequestOptions()),
-			clearSelection: () => setSelectedIds([])
-		});
-	}
-
-	async function handleBulkUp(ids: string[]): Promise<void> {
-		// One snapshot for the whole batch — the consuming read would otherwise
-		// apply the recreate-volumes opt-in to only the first project. Taken
-		// lazily so cancelling the confirm dialog doesn't spend the opt-in.
-		let deployOptions: ReturnType<typeof deployOptionsStore.takeRequestOptions> | undefined;
-		await runBulkAction(ids, {
-			title: (count) => m.projects_bulk_up_confirm_title({ count }),
-			message: (count) => m.projects_bulk_up_confirm_message({ count }),
-			label: m.common_up(),
-			loadingKey: 'up',
-			run: (id, environmentId) =>
-				projectService.deployProject(id, 'up', (deployOptions ??= deployOptionsStore.takeRequestOptions()), environmentId),
-			success: (count) => m.projects_bulk_up_success({ count }),
-			partial: (success, total, failed) => m.projects_bulk_up_partial({ success, total, failed }),
-			failure: () => m.compose_start_failed()
-		});
-	}
-
-	async function handleBulkDown(ids: string[]): Promise<void> {
-		await runBulkAction(ids, {
-			title: (count) => m.projects_bulk_down_confirm_title({ count }),
-			message: (count) => m.projects_bulk_down_confirm_message({ count }),
-			label: m.common_down(),
-			loadingKey: 'down',
-			run: (id, environmentId) => projectService.downProject(id, environmentId),
-			success: (count) => m.projects_bulk_down_success({ count }),
-			partial: (success, total, failed) => m.projects_bulk_down_partial({ success, total, failed }),
-			failure: () => m.compose_stop_failed()
-		});
-	}
-
-	async function handleBulkRedeploy(ids: string[]): Promise<void> {
-		// One lazy snapshot per batch, matching handleBulkUp.
-		let deployOptions: ReturnType<typeof deployOptionsStore.takeRequestOptions> | undefined;
-		await runBulkAction(ids, {
-			title: (count) => m.projects_bulk_redeploy_confirm_title({ count }),
-			message: (count) => m.projects_bulk_redeploy_confirm_message({ count }),
-			label: m.compose_pull_redeploy(),
-			loadingKey: 'redeploy',
-			run: (id, environmentId) =>
-				projectService.deployProject(id, 'redeploy', (deployOptions ??= deployOptionsStore.takeRequestOptions()), environmentId),
-			success: (count) => m.projects_bulk_redeploy_success({ count }),
-			partial: (success, total, failed) => m.projects_bulk_redeploy_partial({ success, total, failed }),
-			failure: () => m.compose_pull_failed()
-		});
-	}
-
-	async function handleBulkArchive(ids: string[]): Promise<void> {
-		await runBulkAction(ids, {
-			title: (count) => m.projects_bulk_archive_confirm_title({ count }),
-			message: (count) => m.projects_bulk_archive_confirm_message({ count }),
-			label: m.projects_archive(),
-			loadingKey: 'archive',
-			run: (id, environmentId) => projectService.archiveProject(id, environmentId),
-			success: (count) => m.projects_bulk_archive_success({ count }),
-			partial: (success, total, failed) => m.projects_bulk_archive_partial({ success, total, failed }),
-			failure: () => m.compose_archive_failed()
-		});
-	}
-
-	return {
-		performProjectAction,
-		handleDestroyProject,
-		handleBulkUp,
-		handleBulkDown,
-		handleBulkRedeploy,
-		handleBulkArchive
-	};
+	return { performProjectAction, handleDestroyProject };
 }

@@ -29,8 +29,6 @@ import (
 	"kit.getarcane.app/cache"
 	"kit.getarcane.app/concurrency"
 	"kit.getarcane.app/docker"
-	"kit.getarcane.app/updater"
-	"kit.getarcane.app/updater/pkg/utils/tagpolicy"
 	"kit.getarcane.app/updater/refs"
 
 	"getarcane.dev/arcane/v3/internal/activity"
@@ -1019,7 +1017,10 @@ func (s *ImageService) GetUpdateInfoByImageIDs(ctx context.Context, imageIDs []s
 	}
 
 	var updateRecords []imageupdate.ImageUpdateRecord
-	if err := s.db.WithContext(ctx).Where("container_id = ? AND project_id = ? AND id IN ?", "", "", imageIDs).Find(&updateRecords).Error; err != nil {
+	if err := s.db.WithContext(ctx).
+		Where("container_id = ? AND project_id = ? AND id IN ?", "", "", imageIDs).
+		Where("update_type IS NULL OR update_type <> ?", imageupdate.UpdateTypeTag).
+		Find(&updateRecords).Error; err != nil {
 		return nil, fmt.Errorf("failed to fetch update records: %w", err)
 	}
 
@@ -1033,64 +1034,46 @@ func (s *ImageService) GetUpdateInfoByImageIDs(ctx context.Context, imageIDs []s
 
 func (s *ImageService) GetUpdateInfoByContainers(ctx context.Context, containers []container.Summary) (map[string]*types.ImageUpdateInfo, error) {
 	result := make(map[string]*types.ImageUpdateInfo)
-	if len(containers) == 0 {
-		return result, nil
-	}
-	digestImageIDs := make(map[string]string, len(containers))
-	digestImageRefs := make(map[string]string, len(containers))
-	tagContainerIDs := make([]string, 0, len(containers))
-	policies := make(map[string]string, len(containers))
+	imageIDs := make([]string, 0, len(containers))
 	for _, cnt := range containers {
-		if cnt.ID == "" || imageref.IsUpdateCheckDisabled(cnt.Labels) {
-			continue
-		}
-		policy, policyErr := tagpolicy.Resolve(cnt.Image, updater.DefaultLabelPolicy().TagPolicy(cnt.Labels))
-		if policyErr == nil && policy.Strategy == "digest" {
-			if imageID := strings.TrimSpace(cnt.ImageID); imageID != "" {
-				digestImageIDs[cnt.ID] = imageID
-				digestImageRefs[cnt.ID] = refs.NormalizeImageUpdateRef(cnt.Image)
-			}
-			continue
-		}
-		tagContainerIDs = append(tagContainerIDs, cnt.ID)
-		policies[cnt.ID] = imageref.UpdatePolicyKey(cnt.Image, cnt.Labels)
-	}
-
-	if len(digestImageIDs) > 0 {
-		imageIDs := kit.Unique(slices.Collect(maps.Values(digestImageIDs)))
-		byImageID, err := s.GetUpdateInfoByImageIDs(ctx, imageIDs)
-		if err != nil {
-			return nil, err
-		}
-		var tagRecords []imageupdate.ImageUpdateRecord
-		if fetchErr := s.db.WithContext(ctx).Where("container_id = ? AND project_id = ? AND image_id IN ?", "", "", imageIDs).Find(&tagRecords).Error; fetchErr != nil {
-			return nil, fmt.Errorf("failed to fetch image tag update records: %w", fetchErr)
-		}
-		for containerID, imageID := range digestImageIDs {
-			if index := slices.IndexFunc(tagRecords, func(record imageupdate.ImageUpdateRecord) bool {
-				return record.ImageID == imageID && digestImageRefs[containerID] != "" &&
-					refs.NormalizeImageUpdateRef(record.Repository+":"+record.Tag) == digestImageRefs[containerID]
-			}); index >= 0 {
-				result[containerID] = tagRecords[index].UpdateInfo()
-				continue
-			}
-			if info := byImageID[imageID]; info != nil {
-				// Each container gets its own copy so aggregation never mutates a shared record.
-				result[containerID] = new(*info)
-			}
+		if cnt.ID != "" && cnt.ImageID != "" && !imageref.IsUpdateCheckDisabled(cnt.Labels) {
+			imageIDs = append(imageIDs, cnt.ImageID)
 		}
 	}
-
-	if len(tagContainerIDs) == 0 {
+	if len(imageIDs) == 0 {
 		return result, nil
 	}
+	imageIDs = kit.Unique(imageIDs)
 	var records []imageupdate.ImageUpdateRecord
-	if err := s.db.WithContext(ctx).Where("container_id IN ?", tagContainerIDs).Find(&records).Error; err != nil {
-		return nil, fmt.Errorf("failed to fetch container update records: %w", err)
+	if err := s.db.WithContext(ctx).
+		Where("container_id = ? AND project_id = ? AND (id IN ? OR image_id IN ?)", "", "", imageIDs, imageIDs).
+		Where("update_type IS NULL OR update_type <> ?", imageupdate.UpdateTypeTag).
+		Order("check_time DESC").Find(&records).Error; err != nil {
+		return nil, fmt.Errorf("failed to fetch container image digest checks: %w", err)
 	}
+	type imageKey struct{ id, ref string }
+	checks := make(map[imageKey]*imageupdate.ImageUpdateRecord, len(records))
 	for i := range records {
-		if records[i].PolicyKey == policies[records[i].ContainerID] {
-			result[records[i].ContainerID] = records[i].UpdateInfo()
+		record := &records[i]
+		key := imageKey{id: cmp.Or(record.ImageID, record.ID)}
+		if record.Repository != "" && record.Tag != "" {
+			key.ref = refs.NormalizeImageUpdateRef(record.Repository + ":" + record.Tag)
+		}
+		if _, found := checks[key]; !found {
+			checks[key] = record
+		}
+	}
+	for _, cnt := range containers {
+		if cnt.ID == "" || cnt.ImageID == "" || imageref.IsUpdateCheckDisabled(cnt.Labels) || refs.IsDigestPinnedReference(cnt.Image) {
+			continue
+		}
+		ref := refs.NormalizeImageUpdateRef(cnt.Image)
+		record := checks[imageKey{id: cnt.ImageID, ref: ref}]
+		if record == nil {
+			record = checks[imageKey{id: cnt.ImageID}]
+		}
+		if record != nil {
+			result[cnt.ID] = record.UpdateInfo()
 		}
 	}
 	return result, nil
@@ -1105,6 +1088,9 @@ func (s *ImageService) GetUpdateInfoByImageRefs(ctx context.Context, imageRefs [
 	lookups := make([]imageRefUpdateLookup, 0, len(imageRefs))
 	seenRefs := make(map[string]struct{}, len(imageRefs))
 	for _, rawRef := range imageRefs {
+		if refs.IsDigestPinnedReference(rawRef) {
+			continue
+		}
 		originalRef, tag, repositoryCandidates, ok := imageref.ParseUpdateLookup(rawRef)
 		if !ok {
 			continue
@@ -1138,6 +1124,7 @@ func (s *ImageService) GetUpdateInfoByImageRefs(ctx context.Context, imageRefs [
 	var updateRecords []imageupdate.ImageUpdateRecord
 	if err := s.db.WithContext(ctx).
 		Where("container_id = ? AND project_id = ? AND tag IN ? AND repository IN ?", "", "", tags, repositoryCandidates).
+		Where("update_type IS NULL OR update_type <> ?", imageupdate.UpdateTypeTag).
 		Order("check_time DESC").
 		Find(&updateRecords).Error; err != nil {
 		return nil, fmt.Errorf("failed to fetch update records by image refs: %w", err)
@@ -1420,22 +1407,22 @@ func BuildVolumeUsageMap(containers []container.Summary, projectIDByName map[str
 func buildUpdateMap(records []imageupdate.ImageUpdateRecord) map[string]*imageupdate.ImageUpdateRecord {
 	updateMap := make(map[string]*imageupdate.ImageUpdateRecord, len(records))
 	for i := range records {
-		if records[i].ContainerID == "" {
+		if records[i].ContainerID == "" && !records[i].IsTagUpdate() {
 			updateMap[records[i].ID] = &records[i]
 		}
 	}
 	unblocked := map[string]bool{}
 	for _, record := range records {
-		if record.HasUpdate && kit.FromPtr(record.BlockedReason) == "" {
+		if record.HasUpdate && !record.IsTagUpdate() && kit.FromPtr(record.BlockedReason) == "" {
 			unblocked[cmp.Or(record.ImageID, record.ID)] = true
 		}
 	}
 	for i := range records {
 		record := &records[i]
-		if record.ImageID == "" || !record.HasUpdate {
+		if record.ImageID == "" || !record.HasUpdate || record.IsTagUpdate() {
 			continue
 		}
-		// A shared image can have several container policies and target tags.
+		// Multiple containers can share the same checked image.
 		updateMap[record.ImageID] = &imageupdate.ImageUpdateRecord{
 			ID:            record.ImageID,
 			HasUpdate:     true,

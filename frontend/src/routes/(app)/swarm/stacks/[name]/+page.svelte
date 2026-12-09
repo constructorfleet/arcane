@@ -2,7 +2,7 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { createQuery } from '@tanstack/svelte-query';
-	import { onMount, untrack } from 'svelte';
+	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
 	import { ActionButtonGroup } from '#lib/components/action-button-group/index.js';
@@ -25,6 +25,7 @@
 		EditIcon,
 		StopIcon,
 		PlayIcon,
+		UpdateIcon,
 		NetworksIcon,
 		VolumesIcon,
 		ConfigsIcon,
@@ -37,12 +38,13 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { swarmStackQuery, swarmStackServiceListQuery, swarmStackTaskListQuery } from '#lib/query/swarm.js';
+	import { APIError } from '#lib/services/api-service.js';
 	import { swarmService } from '#lib/services/swarm-service.js';
-	import type { SwarmStackSource } from '#lib/types/swarm.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { formatOptionalDateTime, formatRelativeTime } from '#lib/utils/formatting.js';
 	import { resourceDetailHref } from '#lib/utils/resource-navigation.js';
+	import { confirmUpdateSwarmImages } from '#lib/utils/swarm-image-actions.js';
 	import { declaredExternalResources } from '#lib/utils/swarm-resource-relations.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
@@ -53,8 +55,6 @@
 
 	let { data } = $props();
 
-	let source = $derived<SwarmStackSource | null>(data.source);
-	let sourceState = $derived<'loading' | 'available' | 'missing' | 'forbidden' | 'error'>(data.sourceState);
 	let servicesRequestOptions = $state(untrack(() => data.servicesRequestOptions));
 	let tasksRequestOptions = $state(untrack(() => data.tasksRequestOptions));
 
@@ -65,13 +65,30 @@
 	const stack = $derived(stackQuery.data ?? data.stack);
 
 	type StackTab = 'overview' | 'compose' | 'services' | 'tasks' | 'networks' | 'volumes' | 'secrets' | 'configs' | 'inputs';
-	const isLoading = $state({ refresh: false, remove: false, down: false, up: false });
-	const isMutating = $derived(isLoading.remove || isLoading.down || isLoading.up);
+	const isLoading = $state({ refresh: false, remove: false, down: false, up: false, updateImages: false });
+	const isMutating = $derived(isLoading.remove || isLoading.down || isLoading.up || isLoading.updateImages);
 
 	const stackName = $derived(stack?.name ?? data.stackName);
 	const hasLiveStack = $derived((stack?.services ?? 0) > 0);
 	const envId = $derived(data.envId);
 	const canReadStackSource = $derived(hasPermission('swarm-stacks:read', envId));
+	const savedSource = createQuery(() => ({
+		queryKey: ['swarm', envId, 'saved-stack-source', data.stackName] as const,
+		queryFn: ({ queryKey: [, environmentId, , name] }) =>
+			swarmService.getStackSource(name, environmentId, undefined, { timeout: 30_000 }),
+		enabled: canReadStackSource,
+		retry: false
+	}));
+	const source = $derived(savedSource.data ?? null);
+	const sourceState = $derived.by(() => {
+		if (!canReadStackSource) return 'forbidden';
+		if (source) return 'available';
+		if (savedSource.isPending) return 'loading';
+		const failure = savedSource.error;
+		if (failure instanceof APIError && failure.status === 404) return 'missing';
+		if (failure instanceof APIError && failure.status === 403) return 'forbidden';
+		return 'error';
+	});
 	const canViewSource = $derived(canReadStackSource && sourceState !== 'forbidden');
 	const tabItems = $derived<TabItem[]>([
 		{ value: 'overview', label: m.common_overview(), icon: OverviewIcon },
@@ -125,36 +142,10 @@
 	}));
 
 	async function refreshSource(showErrorToast = false) {
-		if (!canReadStackSource) {
-			source = null;
-			sourceState = 'forbidden';
-			return;
-		}
-		const operationResult = await tryCatch(
-			(async () => {
-				source = await swarmService.getStackSource(stackName, envId);
-				sourceState = 'available';
-			})()
-		);
-		if (operationResult.error !== null) {
-			const err = operationResult.error;
-
-			if ('status' in err && err.status === 404) {
-				source = null;
-				sourceState = 'missing';
-				return;
-			}
-			if ('status' in err && err.status === 403) {
-				source = null;
-				sourceState = 'forbidden';
-				return;
-			}
-
-			source = null;
-			sourceState = 'error';
-			if (showErrorToast) {
-				toast.error(m.common_refresh_failed({ resource: `saved source (${stackName})` }));
-			}
+		if (!canReadStackSource) return;
+		const result = await savedSource.refetch();
+		if (showErrorToast && result.isError && sourceState === 'error') {
+			toast.error(m.common_refresh_failed({ resource: `saved source (${stackName})` }));
 		}
 	}
 
@@ -185,12 +176,6 @@
 			isLoading.refresh = false;
 		}
 	}
-
-	onMount(() => {
-		if (canReadStackSource) {
-			void refreshSource();
-		}
-	});
 
 	function handleDelete() {
 		openConfirmDialog({
@@ -312,6 +297,27 @@
 						label: m.swarm_stack_prune_file_versions(),
 						icon: TrashIcon,
 						onclick: pruneFileVersions
+					}
+				]
+			: []),
+		...(hasLiveStack && sourceState === 'available' && hasPermission('swarm-stacks:update', envId)
+			? [
+					{
+						id: 'update-images',
+						action: 'base' as const,
+						placement: 'menu' as const,
+						group: 'deploy' as const,
+						label: m.swarm_stack_update_images(),
+						icon: UpdateIcon,
+						loading: isLoading.updateImages,
+						disabled: isMutating,
+						onclick: () =>
+							confirmUpdateSwarmImages({
+								target: { kind: 'stack', name: stackName },
+								environmentId: envId,
+								setLoading: (loading) => (isLoading.updateImages = loading),
+								onSuccess: refresh
+							})
 					}
 				]
 			: []),
@@ -477,27 +483,31 @@
 				{/if}
 			</Tabs.Content>
 			<Tabs.Content value="compose">
-				{#if sourceState === 'available' && source}
-					{#if selectedTab === 'compose'}<StackDeploymentCard name={stackName} environmentId={envId} />{/if}
-					{#if source.files?.some((file) => file.needsSopsKey)}
-						<p role="status" class="text-sm text-muted-foreground">{m.swarm_secret_needs_sops_key()}</p>
+				<div class="space-y-4">
+					{#if sourceState === 'available' && source}
+						{#if selectedTab === 'compose'}<StackDeploymentCard name={stackName} environmentId={envId} />{/if}
+						{#if source.files?.some((file) => file.needsSopsKey)}
+							<p role="status" class="text-sm text-muted-foreground">{m.swarm_secret_needs_sops_key()}</p>
+						{/if}
+						<SourceDocument title={m.deployment_saved_compose()} value={source.composeContent} language="yaml" />
+						{#if source.overrideContent}
+							<SourceDocument title={m.compose_override_file()} value={source.overrideContent} language="yaml" />
+						{/if}
+					{:else if observedSource.data}
+						<SourceDocument
+							description={m.swarm_stack_observed_compose_description()}
+							title={m.swarm_stack_observed_compose()}
+							value={observedSource.data.composeContent}
+							language="yaml"
+						/>
+					{:else if sourceState === 'loading' || (sourceState === 'missing' && observedSource.isFetching)}
+						<p role="status">{m.swarm_stack_source_loading()}</p>
+					{:else}
+						<p role="status">
+							{(sourceState === 'error' ? savedSource.error : observedSource.error)?.message ?? m.swarm_stack_source_load_error()}
+						</p>
 					{/if}
-					<SourceDocument title={m.deployment_saved_compose()} value={source.composeContent} language="yaml" />
-					{#if source.overrideContent}
-						<SourceDocument title={m.compose_override_file()} value={source.overrideContent} language="yaml" />
-					{/if}
-				{:else if observedSource.data}
-					<SourceDocument
-						description={m.swarm_stack_observed_compose_description()}
-						title={m.swarm_stack_observed_compose()}
-						value={observedSource.data.composeContent}
-						language="yaml"
-					/>
-				{:else if sourceState === 'loading' || (sourceState === 'missing' && observedSource.isFetching)}
-					<p role="status">{m.swarm_stack_source_loading()}</p>
-				{:else}
-					<p role="status">{observedSource.error?.message ?? m.swarm_stack_source_load_error()}</p>
-				{/if}
+				</div>
 			</Tabs.Content>
 		</div>
 	{/snippet}

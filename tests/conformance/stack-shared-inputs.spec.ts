@@ -46,7 +46,13 @@ test('saved stack inputs distinguish shared edits from a local override', async 
 		}
 	);
 	await page.goto('/swarm/stacks/observability?env=manager-a');
-	await page.getByRole('tab', { name: 'Shared inputs' }).click();
+	await page.getByRole('tab', { name: 'Reusable values' }).click();
+	await expect(
+		page.getByText(/Share a config or secret value across saved bundles\./)
+	).toBeVisible();
+	await expect(
+		page.getByText(/Deployment still uses the external Swarm object by name\./)
+	).toBeVisible();
 	await expect(page.getByText('second-stack', { exact: true })).toBeVisible();
 	await page.getByLabel('Shared value').fill('shared update');
 	await page.getByRole('button', { name: 'Save shared input' }).click();

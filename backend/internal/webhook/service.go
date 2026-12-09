@@ -907,8 +907,7 @@ func (s *WebhookService) executeProjectWebhookAction(ctx context.Context, wh *We
 	switch actionType {
 	case WebhookActionTypeUpdate:
 		if err := s.projectService.UpdateProjectServices(ctx, wh.TargetID, project.ServiceUpdateOptions{
-			User:         types.SystemUser,
-			DiscoverTags: true,
+			User: types.SystemUser,
 		}); err != nil {
 			return nil, s.wrapWebhookActionError(ctx, wh, "project", actionType, err)
 		}

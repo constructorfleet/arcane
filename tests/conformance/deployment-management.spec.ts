@@ -9,7 +9,13 @@ test.use({ baseURL: process.env.HIVEMIND_ACCEPTANCE_URL || 'http://127.0.0.1:417
 const stackPath = '/swarm/stacks/observability';
 const projectPath = `/projects/${contractProject.id}`;
 const rulesPath = '/swarm/continuous-deployments';
-const observer = { ...contractProject, id: 'compose:other', name: 'other', isDiscovered: true };
+const observer = {
+	...contractProject,
+	id: 'compose:other',
+	name: 'other',
+	isDiscovered: true,
+	runtimeServices: [{ name: 'other', containerId: 'other-container', status: 'running' }]
+};
 const envelope = (data: unknown) => ({ success: true, data });
 
 function responses() {
@@ -50,7 +56,91 @@ test('Stack Deploy shows saved Compose and its Stack-only rule above the documen
 	await expect(page.getByRole('heading', { name: 'Edit deployment rule' })).toBeVisible();
 	await expect(page.getByRole('combobox', { name: 'Stack', exact: true })).toHaveCount(0);
 	await expect(page.getByText('observability', { exact: true }).first()).toBeVisible();
+	await page.getByRole('link', { name: 'Cancel', exact: true }).click();
+	await expect(page.getByRole('tab', { name: 'Deploy', exact: true })).toHaveAttribute(
+		'data-state',
+		'active'
+	);
+	await expect(page.getByText('Saved Compose', { exact: true }).first()).toBeVisible();
 });
+
+test('Stack Deploy loads the saved Compose when navigating directly between stacks', async ({
+	page
+}) => {
+	const nextName = 'next-stack';
+	const nextPath = `/swarm/stacks/${nextName}`;
+	await installResourcePageAPI(page, {
+		responses: {
+			...responses(),
+			[nextPath]: envelope({ ...stackInspect, name: nextName }),
+			[`${nextPath}/source`]: envelope({
+				...stackSource,
+				name: nextName,
+				composeContent: 'services: { other: { image: nginx } }'
+			})
+		}
+	});
+	await page.goto(`${stackPath}?env=manager-a&tab=deploy`);
+	await expect(page.getByText('Saved Compose', { exact: true }).first()).toBeVisible();
+	// Exercise client navigation that reuses the Stack detail route.
+	await page.evaluate((href) => {
+		const link = document.createElement('a');
+		link.href = href;
+		link.textContent = 'Open next stack';
+		document.body.appendChild(link);
+	}, `${nextPath}?env=manager-a&tab=deploy`);
+	await page.getByRole('link', { name: 'Open next stack' }).click();
+	await expect(page).toHaveURL(new RegExp(nextPath));
+	await expect(page.getByText('Saved Compose', { exact: true }).first()).toBeVisible();
+	await expect(page.getByText('Loading saved source...')).toHaveCount(0);
+});
+
+test('Stack Deploy recovers after saved Compose fails to load', async ({ page }) => {
+	await installResourcePageAPI(page, { responses: responses() });
+	let fail = true;
+	await page.route(`**/api/agents/*${stackPath}/source`, async (route) => {
+		if (fail) {
+			await route.fulfill({ status: 504, json: { detail: 'Managed storage timed out' } });
+		} else {
+			await route.fulfill({ json: envelope(stackSource) });
+		}
+	});
+	await page.goto(`${stackPath}?env=manager-a&tab=deploy`);
+	await expect(page.getByText('Managed storage timed out', { exact: true })).toBeVisible();
+	await expect(page.getByText('Loading saved source...')).toHaveCount(0);
+	fail = false;
+	await page.reload();
+	await expect(page.getByText('Saved Compose', { exact: true }).first()).toBeVisible();
+});
+
+for (const configured of [true, false]) {
+	test(`Stack Deploy separates Compose from the rule card (configured=${configured})`, async ({
+		page
+	}) => {
+		const details = responses();
+		details[`${stackPath}/continuous-deployment`] = envelope({
+			configured,
+			intervalMinutes: 5,
+			enabled: configured,
+			resolveImage: 'always'
+		});
+		await installResourcePageAPI(page, { responses: details });
+		await page.goto(`${stackPath}?env=manager-a&tab=deploy`);
+		const panel = page.getByRole('tabpanel', { name: 'Deploy' });
+		const rule = panel.getByRole('link', {
+			name: configured ? 'Edit rule' : 'Add rule',
+			exact: true
+		});
+		const compose = panel.getByText('Saved Compose', { exact: true }).first();
+		await expect(rule).toBeVisible();
+		await expect(compose).toBeVisible();
+		const card = await rule.locator('xpath=ancestor::*[@data-slot="card"][1]').boundingBox();
+		const document = await compose.locator('xpath=ancestor::*[@data-slot="card"][1]').boundingBox();
+		expect(card).not.toBeNull();
+		expect(document).not.toBeNull();
+		expect(document!.y - card!.y - card!.height).toBeGreaterThanOrEqual(12);
+	});
+}
 
 test('Project Deploy guards running Projects and saves a stopped Project to the chosen host', async ({
 	page
@@ -151,4 +241,38 @@ test('Stack and Project lists distinguish saved source from discovered resources
 	await expect(page.getByText('Discovered', { exact: true }).first()).toBeVisible();
 	if (!isMobile)
 		await expect(page.getByRole('columnheader', { name: 'Containers', exact: true })).toBeVisible();
+});
+
+test('Projects keeps deployment actions on each saved resource and omits bulk controls', async ({
+	page
+}) => {
+	await installResourcePageAPI(page, { responses: responses() });
+	const requests: string[] = [];
+	await page.route(`**/api/agents/manager-a${projectPath}/deploy*`, async (route) => {
+		const url = new URL(route.request().url());
+		requests.push(url.pathname + url.search);
+		await route.fulfill({ contentType: 'application/x-ndjson', body: '{"done":true}\n' });
+	});
+	await page.goto('/projects?env=manager-a');
+	const savedActions = page.getByRole('button', {
+		name: `Actions for ${contractProject.name}`,
+		exact: true
+	});
+	await expect(savedActions).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Update Projects', exact: true })).toHaveCount(0);
+	await expect(page.getByRole('checkbox', { name: /Select (all|row)/i })).toHaveCount(0);
+	await savedActions.click();
+	const menu = page.getByRole('menu');
+	for (const action of ['Deploy saved source', 'Down', 'Restart', 'Pull & Redeploy', 'Archive']) {
+		await expect(menu.getByRole('menuitem', { name: action, exact: true })).toBeVisible();
+	}
+	await menu.getByRole('menuitem', { name: 'Deploy saved source', exact: true }).click();
+	await expect
+		.poll(() => requests)
+		.toEqual([`/api/agents/manager-a${projectPath}/deploy?action=up`]);
+	await page.getByRole('button', { name: 'Actions for other', exact: true }).click();
+	await expect(menu.getByRole('menuitem', { name: 'Onboard Project…', exact: true })).toBeVisible();
+	await expect(
+		menu.getByRole('menuitem', { name: 'Deploy saved source', exact: true })
+	).toHaveCount(0);
 });

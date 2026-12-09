@@ -634,7 +634,7 @@ func TestUpdaterService_PullImageAdapter(t *testing.T) {
 func TestUpdaterService_PendingImageUpdatesAdapter(t *testing.T) {
 	ctx := t.Context()
 	db := setupProjectTestDB(t)
-	latest := "1.2.4"
+	latest := "1.2.3"
 	currentDigest := "sha256:1111111111111111111111111111111111111111111111111111111111111111"
 	latestDigest := "sha256:2222222222222222222222222222222222222222222222222222222222222222"
 	lastError := "previous check failed"
@@ -644,7 +644,7 @@ func TestUpdaterService_PendingImageUpdatesAdapter(t *testing.T) {
 		Repository:     "registry.example.com/team/app",
 		Tag:            "1.2.3",
 		HasUpdate:      true,
-		UpdateType:     imageupdate.UpdateTypeTag,
+		UpdateType:     imageupdate.UpdateTypeDigest,
 		CurrentVersion: "1.2.3",
 		LatestVersion:  &latest,
 		CurrentDigest:  &currentDigest,
@@ -685,7 +685,7 @@ func TestUpdaterService_PendingImageUpdatesAdapter(t *testing.T) {
 	assert.Equal(t, "registry.example.com/team/app", records[0].Repository)
 	assert.Equal(t, "1.2.3", records[0].Tag)
 	assert.True(t, records[0].HasUpdate)
-	assert.Equal(t, updater.UpdateTypeTag, records[0].UpdateType)
+	assert.Equal(t, updater.UpdateTypeDigest, records[0].UpdateType)
 	assert.Equal(t, "1.2.3", records[0].CurrentVersion)
 	assert.Equal(t, &latest, records[0].LatestVersion)
 	assert.Equal(t, &currentDigest, records[0].CurrentDigest)
@@ -1604,7 +1604,7 @@ func setupProjectTestDB(t *testing.T) *database.DB {
 	return &database.DB{DB: db}
 }
 
-func TestUpdaterService_ScopedPendingRecordsIsolation(t *testing.T) {
+func TestUpdaterService_IgnoresLegacyTagTargets(t *testing.T) {
 	db := setupProjectTestDB(t)
 	imageRef := "registry.example.com/team/app:1.2.3"
 	stored := []imageupdate.ImageUpdateRecord{
@@ -1689,24 +1689,12 @@ func TestUpdaterService_ScopedPendingRecordsIsolation(t *testing.T) {
 	records, err := svc.PendingImageUpdates(t.Context())
 	require.NoError(t, err)
 	require.Len(t, records, 4)
-	byContainer := map[string]updater.ImageUpdateRecord{}
 	for _, record := range records {
-		byContainer[record.ContainerID] = record
+		assert.Equal(t, updater.UpdateTypeDigest, record.UpdateType)
+		assert.Equal(t, "shared-image", record.ID)
+		assert.Equal(t, "1.2.3", record.Tag)
+		assert.Nil(t, record.LatestVersion, "a legacy target tag cannot enter execution")
 	}
-	assert.Equal(t, "1.3.0", *byContainer["tag-a"].LatestVersion)
-	assert.Equal(t, "1.2.4", *byContainer["tag-b"].LatestVersion)
-	assert.Equal(t, updater.UpdateTypeDigest, byContainer["digest-a"].UpdateType)
-	assert.Equal(t, updater.UpdateTypeDigest, byContainer["digest-b"].UpdateType)
-	assert.Equal(t, "shared-image", byContainer["digest-b"].ID)
-
-	require.NoError(t, svc.ClearImageUpdateRecord(t.Context(), byContainer["tag-a"]))
-	var pending []imageupdate.ImageUpdateRecord
-	require.NoError(t, db.Where("has_update = ?", true).Find(&pending).Error)
-	var pendingIDs []string
-	for _, record := range pending {
-		pendingIDs = append(pendingIDs, record.ID)
-	}
-	assert.ElementsMatch(t, []string{"shared-image", "container::tag-b"}, pendingIDs)
 }
 
 func TestUpdaterService_SharedDigestRecordClearing(t *testing.T) {
@@ -1754,7 +1742,7 @@ func TestUpdaterService_SharedDigestRecordClearing(t *testing.T) {
 				{
 					ID:      "separate-tag-policy",
 					Image:   imageRef,
-					ImageID: "old-image",
+					ImageID: tt.remainingImage,
 					Labels:  map[string]string{labels.LabelUpdateStrategy: "tag"},
 					State:   container.StateRunning,
 				},
@@ -1797,7 +1785,7 @@ func TestUpdaterProjectChecksWithoutContainers(t *testing.T) {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		digest := "sha256:" + strings.Repeat("a", 64)
+		digest := "sha256:" + strings.Repeat("b", 64)
 		if !assert.NoError(t, json.MarshalWrite(w, dockertypesimage.InspectResponse{ID: digest, RepoDigests: []string{"alpine@" + digest}})) {
 			return
 		}
@@ -1814,25 +1802,19 @@ func TestUpdaterProjectChecksWithoutContainers(t *testing.T) {
 	service := &UpdaterService{engine: engine}
 	for _, metadata := range []bool{false, true} {
 		for _, tt := range []struct {
-			name, constraint, target string
-			available                bool
+			name, constraint string
 		}{
 			{
 				name:       "first",
 				constraint: "=3.20.1",
-				target:     "3.20.1",
-				available:  true,
 			},
 			{
 				name:       "second",
 				constraint: "=3.20.2",
-				target:     "3.20.2",
-				available:  true,
 			},
 			{
 				name:       "control",
 				constraint: "=3.20.0",
-				target:     "3.20.0",
 			},
 		} {
 			localConfig := composetypes.ServiceConfig{
@@ -1852,8 +1834,10 @@ func TestUpdaterProjectChecksWithoutContainers(t *testing.T) {
 			}
 			record := service.checkProjectService(t.Context(), "project", localConfig)
 			require.Nil(t, record.LastError)
-			require.Equal(t, tt.available, record.HasUpdate)
-			require.Equal(t, tt.target, *record.LatestVersion)
+			require.True(t, record.HasUpdate)
+			require.Equal(t, imageupdate.UpdateTypeDigest, record.UpdateType)
+			require.Equal(t, "3.20.0", record.Tag)
+			require.Equal(t, "3.20.0", kit.FromPtr(record.LatestVersion))
 			require.Equal(t, "project", record.ProjectID)
 			require.Empty(t, record.ContainerID)
 		}

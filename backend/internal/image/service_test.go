@@ -299,7 +299,7 @@ func TestImageService_GetImageDetail_IncludesUpdateInfo(t *testing.T) {
 	detail, err := imageSvc.GetImageDetail(t.Context(), testID)
 	require.NoError(t, err)
 	require.NotNil(t, detail.UpdateInfo)
-	assert.True(t, detail.UpdateInfo.HasUpdate)
+	assert.False(t, detail.UpdateInfo.HasUpdate, "legacy tag suggestions do not replace the same-tag check")
 }
 
 func TestImageService_GetImageDetail_ContainerFailureDoesNotBreakInspection(t *testing.T) {
@@ -710,7 +710,7 @@ func newTestDockerClient(t *testing.T, server *httptest.Server) *client.Client {
 
 func (testProjectRow) TableName() string { return "projects" }
 
-func TestImageServiceContainerTagUpdatesStayScoped(t *testing.T) {
+func TestImageServiceContainerUpdatesIgnoreLegacyTags(t *testing.T) {
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(&imageupdate.ImageUpdateRecord{}))
@@ -787,9 +787,7 @@ func TestImageServiceContainerTagUpdatesStayScoped(t *testing.T) {
 		},
 	)
 	require.NoError(t, err)
-	require.Len(t, scoped, 2)
-	require.Equal(t, firstTarget, scoped["first"].LatestVersion)
-	require.Equal(t, secondTarget, scoped["second"].LatestVersion)
+	require.Empty(t, scoped, "unidentified containers do not inherit old tag updates")
 	byImage, err := svc.GetUpdateInfoByImageIDs(t.Context(), []string{"shared-image"})
 	require.NoError(t, err)
 	require.False(t, byImage["shared-image"].HasUpdate)
@@ -800,105 +798,9 @@ func TestImageServiceContainerTagUpdatesStayScoped(t *testing.T) {
 	require.Empty(t, byRef["example:3.1.0"].LatestVersion)
 	for _, ordered := range [][]imageupdate.ImageUpdateRecord{records, {records[2], records[1], records[0]}} {
 		aggregate := buildUpdateMap(ordered)["shared-image"]
-		require.True(t, aggregate.HasUpdate)
-		require.Empty(t, aggregate.CurrentVersion)
-		require.Nil(t, aggregate.LatestVersion)
-		require.Nil(t, aggregate.LatestDigest)
-		require.Empty(t, aggregate.UpdateType)
-		require.Equal(t, records[2].CheckTime, aggregate.CheckTime)
+		require.False(t, aggregate.HasUpdate, "legacy tag results do not promote a digest result")
+		require.Equal(t, "digest", aggregate.UpdateType)
 	}
-	for _, tt := range []struct {
-		name        string
-		imageLevel  imageupdate.ImageUpdateRecord
-		wantBlocked bool
-	}{
-		{
-			name:        "blocked when every pending update is blocked",
-			imageLevel:  records[0],
-			wantBlocked: true,
-		},
-		{
-			name: "unblocked when the image-level update is pending",
-			imageLevel: imageupdate.ImageUpdateRecord{
-				ID:         "shared-image",
-				HasUpdate:  true,
-				UpdateType: "digest",
-				CheckTime:  now,
-			},
-		},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			aggregate := buildUpdateMap([]imageupdate.ImageUpdateRecord{
-				tt.imageLevel,
-				{
-					ID:            "container::first",
-					ContainerID:   "first",
-					ImageID:       "shared-image",
-					HasUpdate:     true,
-					UpdateType:    "tag",
-					BlockedReason: new("1 critical (limit 0)"),
-					CheckTime:     now,
-				},
-			})["shared-image"]
-			require.Equal(t, tt.wantBlocked, aggregate.BlockedReason != nil)
-		})
-	}
-	for _, currentLabels := range []map[string]string{
-		{},
-		{"com.getarcaneapp.arcane.updater.strategy": "digest"},
-		{
-			"com.getarcaneapp.arcane.updater.strategy":   "tag",
-			"com.getarcaneapp.arcane.updater.constraint": "3.1.x",
-		},
-		{
-			"com.getarcaneapp.arcane.updater.strategy":    "tag",
-			"com.getarcaneapp.arcane.updater.constraint":  "3.x",
-			"com.getarcaneapp.arcane.updater.tag-pattern": ".*",
-		},
-		{
-			"com.getarcaneapp.arcane.updater.strategy":   "tag",
-			"com.getarcaneapp.arcane.updater.constraint": "3.x",
-			imageref.UpdateCheckLabel:                    "false",
-		},
-	} {
-		checks, getUpdateInfoByContainersErr := svc.GetUpdateInfoByContainers(
-			t.Context(),
-			[]container.Summary{
-				{
-					ID:     "first",
-					Image:  "example:3.1.0",
-					Labels: currentLabels,
-				},
-				{
-					ID:     "second",
-					Image:  "example:3.1.0",
-					Labels: secondLabels,
-				},
-			},
-		)
-		require.NoError(t, getUpdateInfoByContainersErr)
-		require.NotContains(t, checks, "first")
-		require.Contains(t, checks, "second")
-	}
-	// Disabling automatic installation does not change the monitoring policy,
-	// so the stored check stays visible (#3532).
-	installExcluded := map[string]string{
-		"com.getarcaneapp.arcane.updater.strategy":   "tag",
-		"com.getarcaneapp.arcane.updater.constraint": "3.x",
-		"com.getarcaneapp.arcane.updater":            "false",
-	}
-	checks, err := svc.GetUpdateInfoByContainers(t.Context(), []container.Summary{
-		{
-			ID:     "first",
-			Image:  "example:3.1.0",
-			Labels: installExcluded,
-		},
-	})
-	require.NoError(t, err)
-	require.Equal(t, firstTarget, checks["first"].LatestVersion)
-
-	// A digest check recorded under another local tag of the running image
-	// applies to every digest-policy container using that image ID.
 	require.NoError(
 		t,
 		db.Create(&imageupdate.ImageUpdateRecord{
@@ -914,35 +816,37 @@ func TestImageServiceContainerTagUpdatesStayScoped(t *testing.T) {
 	digestContainers := []container.Summary{
 		{
 			ID:      "moving",
-			Image:   "app:latest",
+			Image:   "app:stable",
 			ImageID: "moving-image",
 		},
 		{
 			ID:      "moving-twin",
-			Image:   "app:latest",
+			Image:   "app:stable",
 			ImageID: "moving-image",
 			Labels:  map[string]string{"com.getarcaneapp.arcane.updater": "false"},
 		},
 		{
 			ID:      "moving-unmonitored",
-			Image:   "app:latest",
+			Image:   "app:stable",
 			ImageID: "moving-image",
 			Labels:  map[string]string{imageref.UpdateCheckLabel: "false"},
 		},
 		{
 			ID:      "moving-tag",
-			Image:   "app:latest",
+			Image:   "app:stable",
 			ImageID: "moving-image",
 			Labels:  map[string]string{"com.getarcaneapp.arcane.updater.strategy": "tag"},
 		},
-		{ID: "moving-no-id", Image: "app:latest"},
+		{ID: "moving-no-id", Image: "app:stable"},
+		{ID: "other-tag", Image: "app:latest", ImageID: "moving-image"},
 	}
-	checks, err = svc.GetUpdateInfoByContainers(t.Context(), digestContainers)
+	checks, err := svc.GetUpdateInfoByContainers(t.Context(), digestContainers)
 	require.NoError(t, err)
 	require.True(t, checks["moving"].HasUpdate)
 	require.True(t, checks["moving-twin"].HasUpdate, "disabling automatic installation keeps the check visible")
 	require.NotContains(t, checks, "moving-unmonitored", "disabling update checks suppresses the result")
-	require.NotContains(t, checks, "moving-tag", "a tag policy never falls back to the shared digest check")
+	require.True(t, checks["moving-tag"].HasUpdate, "legacy strategy labels keep current-tag digest checks")
+	require.NotContains(t, checks, "other-tag", "a distinct tag never inherits the digest check")
 	require.NotContains(t, checks, "moving-no-id", "a missing runtime image ID matches nothing")
 	require.NotSame(t, checks["moving"], checks["moving-twin"], "each container receives its own copy")
 }

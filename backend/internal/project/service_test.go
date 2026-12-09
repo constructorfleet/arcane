@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -1437,9 +1436,8 @@ func TestProjectService_UpdateProjectServicesHardFailsWhenPullFails(t *testing.T
 		RegistryCredentialsProvider: testRegistryCredentials,
 	})
 	err = svc.UpdateProjectServices(ctx, projectRecord.ID, ServiceUpdateOptions{
-		User:         types.SystemUser,
-		Services:     []string{"app"},
-		DiscoverTags: true,
+		User:     types.SystemUser,
+		Services: []string{"app"},
 	})
 	require.Error(t, err)
 	require.ErrorContains(t, err, "pull updated service images")
@@ -1576,9 +1574,8 @@ func TestProjectService_UpdateProjectServicesForcesRecreate(t *testing.T) {
 		RegistryCredentialsProvider: testRegistryCredentials,
 	})
 	err = svc.UpdateProjectServices(ctx, projectRecord.ID, ServiceUpdateOptions{
-		User:         types.SystemUser,
-		Services:     []string{"app"},
-		DiscoverTags: true,
+		User:     types.SystemUser,
+		Services: []string{"app"},
 	})
 	require.Error(t, err)
 	assert.True(t, eventService.ShouldSuppressDaemonEvent("container", "replacement", "app", "compose-update-force"), "failed updates retain correlation through rollback grace")
@@ -4892,7 +4889,7 @@ func TestProjectService_ListProjects_FiltersByUpdateStatus(t *testing.T) {
 		Repository:     "docker.io/library/redis",
 		Tag:            "7",
 		HasUpdate:      false,
-		UpdateType:     "tag",
+		UpdateType:     "digest",
 		CurrentVersion: "7",
 		CheckTime:      now.Add(-time.Minute),
 	}).Error)
@@ -5009,7 +5006,7 @@ func TestBuildDiscoveredComposeProjectUpdateRows(t *testing.T) {
 	assert.Equal(t, "web", row.RuntimeServices[0].Name)
 }
 
-func TestBuildDiscoveredComposeProjectUpdateRows_FallsBackToImageID(t *testing.T) {
+func TestBuildDiscoveredComposeProjectUpdateRows_MatchesCurrentTag(t *testing.T) {
 	db := setupProjectTestDB(t)
 	ctx := t.Context()
 	imageService := image.NewImageService(image.ImageServiceParams{
@@ -5018,7 +5015,7 @@ func TestBuildDiscoveredComposeProjectUpdateRows_FallsBackToImageID(t *testing.T
 
 	require.NoError(t, db.Create(&imageupdate.ImageUpdateRecord{
 		ID:             "sha256:media-image",
-		Repository:     "registry.example.test/custom/media",
+		Repository:     "docker.io/library/nginx",
 		Tag:            "latest",
 		HasUpdate:      true,
 		UpdateType:     imageupdate.UpdateTypeDigest,
@@ -5062,7 +5059,7 @@ func TestBuildDiscoveredComposeProjectUpdateRows_FallsBackToImageID(t *testing.T
 	}
 	rows := discoveryListingForTest(t, imageService).DiscoveredUpdateRows(ctx, containers, map[string]struct{}{}, iconcatalog.DefaultCatalog)
 
-	require.Len(t, rows, 1, "replicas count once and a tag policy never inherits the digest check")
+	require.Len(t, rows, 1, "replicas count once and another tag never inherits the digest check")
 	assert.Equal(t, "compose:media", rows[0].ID)
 	assert.Equal(t, []string{"nginx:latest"}, rows[0].UpdateInfo.UpdatedImageRefs)
 
@@ -9241,7 +9238,7 @@ func TestUpdateProjectServiceImagesRejectsOverrideBeforeWriting(t *testing.T) {
 	require.Equal(t, override, content)
 }
 
-func TestDiscoveredProjectTagUpdatesRemainScoped(t *testing.T) {
+func TestDiscoveredAndManagedProjectsIgnoreLegacyTagUpdates(t *testing.T) {
 	db := setupProjectTestDB(t)
 	target := "3.2.0"
 	tagLabels := map[string]string{labels.LabelUpdateStrategy: "tag"}
@@ -9292,10 +9289,7 @@ func TestDiscoveredProjectTagUpdatesRemainScoped(t *testing.T) {
 		DB: db,
 	})
 	rows := discoveryListingForTest(t, imageSvc).DiscoveredUpdateRows(t.Context(), containers, nil, "")
-	require.Len(t, rows, 1)
-	require.Equal(t, "first-project", rows[0].Name)
-	require.True(t, rows[0].UpdateInfo.HasUpdate)
-	require.Equal(t, target, rows[0].UpdateInfo.UpdateInfoByRef["example:3.1.0"].LatestVersion)
+	require.Empty(t, rows, "legacy tag results no longer mark a project as having an update")
 	settingsService, err := newSettingsServiceForTest(t, t.Context(), db)
 	require.NoError(t, err)
 	require.NoError(t, settingsService.UpdateSetting(t.Context(), "projectsDirectory", t.TempDir()))
@@ -9312,44 +9306,7 @@ func TestDiscoveredProjectTagUpdatesRemainScoped(t *testing.T) {
 	})
 	detail := types.Project{ID: "tracked", RuntimeServices: []types.ProjectRuntimeService{{ContainerID: "first", Image: "example:3.1.0", ContainerLabels: tagLabels}}}
 	info := service.enrichProjectsWithUpdateInfo(t.Context(), []Project{{ID: "tracked"}}, []types.Project{detail}, true, nil)[0].UpdateInfo
-	require.True(t, info.HasUpdate)
-	require.Equal(t, target, info.UpdateInfoByRef["example:3.1.0"].LatestVersion)
-	delete(containers[1].Labels, labels.LabelUpdateStrategy)
-	rows = discoveryListingForTest(t, imageSvc).DiscoveredUpdateRows(t.Context(), containers, nil, "")
-	require.Empty(t, rows, "removing the strategy label falls back to digest checks")
-	detail.RuntimeServices[0].ContainerLabels = containers[1].Labels
-	info = service.enrichProjectsWithUpdateInfo(t.Context(), []Project{{ID: "tracked"}}, []types.Project{detail}, true, nil)[0].UpdateInfo
-	require.False(t, info.HasUpdate, "an undeclared strategy no longer inherits a tag record")
-	// Turning off automatic installation keeps the check current (#3532).
-	containers[1].Labels = map[string]string{labels.LabelUpdateStrategy: "tag", labels.LabelUpdater: "off", "com.docker.compose.project": "first-project", "com.docker.compose.service": "web"}
-	rows = discoveryListingForTest(t, imageSvc).DiscoveredUpdateRows(t.Context(), containers, nil, "")
-	require.Len(t, rows, 1, "updater=false containers keep their check results")
-	for _, policy := range []map[string]string{
-		{
-			labels.LabelUpdateStrategy: "digest",
-		},
-		{
-			labels.LabelUpdateStrategy:   "tag",
-			labels.LabelUpdateConstraint: "3.1.x",
-		},
-		{
-			labels.LabelUpdateStrategy:   "tag",
-			labels.LabelUpdateTagPattern: ".*",
-		},
-		{
-			labels.LabelUpdateStrategy: "tag",
-			imageref.UpdateCheckLabel:  "off",
-		},
-	} {
-		current := map[string]string{"com.docker.compose.project": "first-project", "com.docker.compose.service": "web"}
-		maps.Copy(current, policy)
-		containers[1].Labels = current
-		rows = discoveryListingForTest(t, imageSvc).DiscoveredUpdateRows(t.Context(), containers, nil, "")
-		require.Empty(t, rows, "stale records must not mark discovered projects updated")
-		detail.RuntimeServices[0].ContainerLabels = current
-		info = service.enrichProjectsWithUpdateInfo(t.Context(), []Project{{ID: "tracked"}}, []types.Project{detail}, true, nil)[0].UpdateInfo
-		require.False(t, info.HasUpdate, "runtime fallback must not apply a stale policy")
-	}
+	require.False(t, info.HasUpdate)
 }
 
 func TestProjectTagSummaryDoesNotMutateSharedReferenceResults(t *testing.T) {
@@ -9392,7 +9349,7 @@ func TestProjectTagSummaryDoesNotMutateSharedReferenceResults(t *testing.T) {
 	require.True(t, known["example:3.1.0"].HasUpdate)
 }
 
-func TestCountProjectsWithPendingTagUpdatesUsesRuntimeContainers(t *testing.T) {
+func TestCountProjectsIgnoresPendingLegacyTagUpdates(t *testing.T) {
 	db := setupProjectTestDB(t)
 	settingsService, err := newSettingsServiceForTest(t, t.Context(), db)
 	require.NoError(t, err)
@@ -9448,7 +9405,7 @@ func TestCountProjectsWithPendingTagUpdatesUsesRuntimeContainers(t *testing.T) {
 	allProjects, err := service.ListAllProjects(t.Context())
 	require.NoError(t, err)
 	count := service.CountProjectsWithPendingUpdates(t.Context(), containers, allProjects)
-	require.Equal(t, 1, count)
+	require.Zero(t, count)
 	containers[0].Labels[selfcontainer.HiddenResourceLabel] = "true"
 	count = service.CountProjectsWithPendingUpdates(t.Context(), containers, allProjects)
 	require.Zero(t, count)
@@ -9472,7 +9429,7 @@ func TestCountProjectsWithPendingTagUpdatesUsesRuntimeContainers(t *testing.T) {
 	allProjects, err = service.ListAllProjects(t.Context())
 	require.NoError(t, err)
 	count = service.CountProjectsWithPendingUpdates(t.Context(), containers, allProjects)
-	require.Equal(t, 1, count)
+	require.Zero(t, count)
 	containers[2].Labels[imageref.UpdateCheckLabel] = "false"
 	containers[3].Labels[imageref.UpdateCheckLabel] = "false"
 	count = service.CountProjectsWithPendingUpdates(t.Context(), containers, allProjects)
@@ -9492,7 +9449,7 @@ func (s *serviceTagTransport) RoundTrip(request *http.Request) (*http.Response, 
 	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(string(payload))), Request: request}, nil
 }
 
-func TestProjectServiceManualUpdateDiscoversTags(t *testing.T) {
+func TestProjectServiceManualUpdateKeepsDeployedTag(t *testing.T) {
 	for _, tt := range []struct {
 		name          string
 		wantRef       string
@@ -9503,11 +9460,11 @@ func TestProjectServiceManualUpdateDiscoversTags(t *testing.T) {
 		skipDiscovery bool
 		omitLabels    bool
 	}{
-		{name: "new tag", tags: []string{"1.2.0", "1.3.0", "2.0.0"}, wantRef: "app:1.3.0", wantChanged: true, wantCalls: 1},
-		{name: "same tag digest fallback", tags: []string{"1.2.0", "2.0.0"}, wantRef: "app:1.2.0", wantCalls: 1},
+		{name: "available newer tag", tags: []string{"1.2.0", "1.3.0", "2.0.0"}, wantRef: "app:1.2.0"},
+		{name: "same tag digest fallback", tags: []string{"1.2.0", "2.0.0"}, wantRef: "app:1.2.0"},
 		{name: "planned dependency does not discover tags", tags: []string{"1.2.0", "1.3.0"}, wantRef: "app:1.2.0", skipDiscovery: true},
 		{name: "unlabeled digest default", tags: []string{"1.2.0", "1.3.0", "2.0.0"}, wantRef: "app:1.2.0", omitLabels: true},
-		{name: "explicit automatic tag", tags: []string{"1.2.0", "1.3.0", "2.0.0"}, wantRef: "app:1.3.0", wantChanged: true, wantCalls: 1, strategy: "auto"},
+		{name: "explicit automatic tag", tags: []string{"1.2.0", "1.3.0", "2.0.0"}, wantRef: "app:1.2.0", strategy: "auto"},
 		{name: "explicit digest optout", tags: []string{"1.2.0", "1.3.0"}, wantRef: "app:1.2.0", strategy: "digest"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -9582,9 +9539,8 @@ func TestProjectServiceManualUpdateDiscoversTags(t *testing.T) {
 				RegistryCredentialsProvider: testRegistryCredentials,
 			})
 			err = service.UpdateProjectServices(ctx, proj.ID, ServiceUpdateOptions{
-				User:         types.SystemUser,
-				Services:     []string{"app", "selected-digest"},
-				DiscoverTags: !tt.skipDiscovery,
+				User:     types.SystemUser,
+				Services: []string{"app", "selected-digest"},
 			})
 			require.ErrorIs(t, err, deploymentError)
 			require.Equal(t, tt.wantCalls, transport.calls)
@@ -9603,70 +9559,27 @@ func TestProjectServiceManualUpdateDiscoversTags(t *testing.T) {
 	}
 }
 
-func TestProjectServiceManualUpdateRejectsUnsafeTagPolicies(t *testing.T) {
-	for _, tt := range []struct {
-		change func(*composetypes.ServiceConfig)
-		name   string
-	}{
-		{name: "invalid constraint", change: func(s *composetypes.ServiceConfig) { s.Labels[labels.LabelUpdateConstraint] = "not semver" }},
-		{name: "local build", change: func(s *composetypes.ServiceConfig) { s.Build = &composetypes.BuildConfig{Context: "."} }},
-		{name: "digest pin", change: func(s *composetypes.ServiceConfig) { s.Image = "app@sha256:" + strings.Repeat("a", 64) }},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			serviceConfig := composetypes.ServiceConfig{Image: "app:1.2.0", Labels: composetypes.Labels{labels.LabelUpdateStrategy: "tag"}}
-			tt.change(&serviceConfig)
-			service := NewProjectService(ProjectServiceParams{
-				DockerService:               newUnreachableDockerService(t),
-				BuildService:                testBuildBuilder{},
-				RegistryCredentialsProvider: testRegistryCredentials,
-			})
-			changes, err := service.updates.ImageChanges(t.Context(), &composetypes.Project{Services: composetypes.Services{"app": serviceConfig}}, nil, false)
-			require.Error(t, err)
-			require.NotContains(t, err.Error(), "registry service unavailable")
-			require.Nil(t, changes)
-		})
-	}
-	local := composetypes.ServiceConfig{Name: "app", Image: "app:1.2.0", Build: &composetypes.BuildConfig{Context: "."}}
-	emptyService := NewProjectService(ProjectServiceParams{
-		DockerService:               newUnreachableDockerService(t),
-		BuildService:                testBuildBuilder{},
-		RegistryCredentialsProvider: testRegistryCredentials,
-	})
-	changes, err := emptyService.updates.ImageChanges(t.Context(), &composetypes.Project{Services: composetypes.Services{"app": local}}, nil, false)
-	require.NoError(t, err)
-	require.Empty(t, changes, "automatic inference must preserve local-build handling")
-}
-
-func TestConfiguredProjectTagChecksMatchCurrentServicePolicy(t *testing.T) {
+func TestConfiguredProjectIgnoresLegacyTagChecks(t *testing.T) {
 	services := []composetypes.ServiceConfig{
 		{Name: "stable", Image: "example:3.1.0", Labels: composetypes.Labels{labels.LabelUpdateStrategy: "tag", labels.LabelUpdateConstraint: "3.x"}},
 		{Name: "next", Image: "example:3.1.0", Labels: composetypes.Labels{labels.LabelUpdateStrategy: "tag", labels.LabelUpdateConstraint: "4.x"}},
 	}
 	byRef := map[string]*types.ImageUpdateInfo{"example:3.1.0": {HasUpdate: false, UpdateType: "digest", CheckTime: time.Now()}}
-	unknown := BuildConfiguredUpdateInfo("project", services, byRef, nil)
-	require.Equal(t, "unknown", unknown.Status)
-	require.Zero(t, unknown.CheckedImageCount)
-	require.Nil(t, unknown.ServiceUpdates["stable"].UpdateInfo)
-	require.Nil(t, unknown.ServiceUpdates["next"].UpdateInfo)
 	firstTarget, secondTarget := "3.2.0", "4.0.0"
 	records := []imageupdate.ImageUpdateRecord{
 		{ProjectID: "project", ServiceName: "stable", PolicyKey: imageref.UpdatePolicyKey(services[0].Image, services[0].Labels), HasUpdate: true, UpdateType: "tag", LatestVersion: &firstTarget},
 		{ProjectID: "project", ServiceName: "next", PolicyKey: imageref.UpdatePolicyKey(services[1].Image, services[1].Labels), HasUpdate: true, UpdateType: "tag", LatestVersion: &secondTarget},
 	}
 	checked := BuildConfiguredUpdateInfo("project", services, byRef, records)
-	require.Equal(t, "has_update", checked.Status)
-	require.Equal(t, firstTarget, checked.ServiceUpdates["stable"].UpdateInfo.LatestVersion)
-	require.Equal(t, secondTarget, checked.ServiceUpdates["next"].UpdateInfo.LatestVersion)
-	require.Empty(t, checked.UpdateInfoByRef["example:3.1.0"].LatestVersion)
-	services[0].Labels[labels.LabelUpdateConstraint] = "3.1.x"
+	require.Equal(t, "up_to_date", checked.Status)
+	require.Equal(t, "digest", checked.ServiceUpdates["stable"].UpdateInfo.UpdateType)
+	require.Equal(t, "digest", checked.ServiceUpdates["next"].UpdateInfo.UpdateType)
 	services[1].Image = "example:4.0.0"
-	stale := BuildConfiguredUpdateInfo("project", services, byRef, records)
-	require.Equal(t, "unknown", stale.Status)
-	require.Nil(t, stale.ServiceUpdates["stable"].UpdateInfo)
-	require.Nil(t, stale.ServiceUpdates["next"].UpdateInfo)
+	checked = BuildConfiguredUpdateInfo("project", services, byRef, records)
+	require.Nil(t, checked.ServiceUpdates["next"].UpdateInfo)
 }
 
-func TestStoppedProjectTagPolicyNeverInheritsSharedDigestCheck(t *testing.T) {
+func TestStoppedProjectWithLegacyStrategyShowsCurrentDigestCheck(t *testing.T) {
 	db := setupProjectTestDB(t)
 	projectsDir := t.TempDir()
 	t.Setenv("ARCANE_PROJECTS_DIRECTORY", projectsDir)
@@ -9708,12 +9621,12 @@ func TestStoppedProjectTagPolicyNeverInheritsSharedDigestCheck(t *testing.T) {
 	})
 	detail, err := service.GetProjectDetails(t.Context(), projectRecord.ID, types.AllProjectDetails())
 	require.NoError(t, err)
-	require.Equal(t, "unknown", detail.UpdateInfo.Status)
-	require.Nil(t, detail.UpdateInfo.ServiceUpdates["app"].UpdateInfo)
+	require.Equal(t, "up_to_date", detail.UpdateInfo.Status)
+	require.Equal(t, "digest", detail.UpdateInfo.ServiceUpdates["app"].UpdateInfo.UpdateType)
 	list := []types.Project{{ID: projectRecord.ID}}
 	list = service.enrichProjectsWithUpdateInfo(t.Context(), []Project{*projectRecord}, list, true, nil)
-	require.Equal(t, "unknown", list[0].UpdateInfo.Status)
-	require.Nil(t, list[0].UpdateInfo.ServiceUpdates["app"].UpdateInfo)
+	require.Equal(t, "up_to_date", list[0].UpdateInfo.Status)
+	require.Equal(t, "digest", list[0].UpdateInfo.ServiceUpdates["app"].UpdateInfo.UpdateType)
 	target := "3.2.0"
 	policy := map[string]string{labels.LabelUpdateStrategy: "tag", labels.LabelUpdateConstraint: "3.x"}
 	require.NoError(
@@ -9736,21 +9649,21 @@ func TestStoppedProjectTagPolicyNeverInheritsSharedDigestCheck(t *testing.T) {
 	)
 	detail, err = service.GetProjectDetails(t.Context(), projectRecord.ID, types.AllProjectDetails())
 	require.NoError(t, err)
-	require.Equal(t, "has_update", detail.UpdateInfo.Status)
-	require.Equal(t, target, detail.UpdateInfo.ServiceUpdates["app"].UpdateInfo.LatestVersion)
+	require.Equal(t, "up_to_date", detail.UpdateInfo.Status)
+	require.Empty(t, detail.UpdateInfo.ServiceUpdates["app"].UpdateInfo.LatestVersion)
 	list = service.enrichProjectsWithUpdateInfo(t.Context(), []Project{*projectRecord}, list, true, nil)
-	require.Equal(t, "has_update", list[0].UpdateInfo.Status)
+	require.Equal(t, "up_to_date", list[0].UpdateInfo.Status)
 	count := service.CountProjectsWithPendingUpdates(t.Context(), []container.Summary{}, []Project{*projectRecord})
 	require.Zero(t, count, "hidden configured services must not contribute to the dashboard badge")
 }
 
-func TestConfiguredProjectUsesScheduledRuntimeChecks(t *testing.T) {
+func TestConfiguredProjectIgnoresScheduledLegacyTagChecks(t *testing.T) {
 	for _, tt := range []struct {
 		name                                           string
 		sourceRef, sourceConstraint, runtimeConstraint string
 		wantUpdate                                     bool
 	}{
-		{name: "scheduled automatic check", sourceRef: "example:3.1.0", wantUpdate: true},
+		{name: "scheduled automatic check", sourceRef: "example:3.1.0"},
 		{name: "source image changed", sourceRef: "example:3.0.0"},
 		{name: "source policy changed", sourceRef: "example:3.1.0", sourceConstraint: "3.1.x"},
 		{name: "runtime policy changed", sourceRef: "example:3.1.0", runtimeConstraint: "3.1.x"},
@@ -9843,9 +9756,9 @@ func TestConfiguredProjectAggregatesReplicaAndPreviewChecks(t *testing.T) {
 		{Name: "other", ContainerID: "unrelated", Image: "example:3.1.0"},
 	}
 	scoped := map[string]*types.ImageUpdateInfo{
-		"one":       {HasUpdate: false, LatestVersion: "3.1.0", UpdateType: "tag"},
-		"two":       {HasUpdate: true, LatestVersion: "3.2.0", UpdateType: "tag"},
-		"unrelated": {HasUpdate: true, LatestVersion: "4.0.0", UpdateType: "tag"},
+		"one":       {HasUpdate: false, LatestVersion: "3.1.0", UpdateType: "digest"},
+		"two":       {HasUpdate: true, LatestVersion: "3.2.0", UpdateType: "digest"},
+		"unrelated": {HasUpdate: true, LatestVersion: "4.0.0", UpdateType: "digest"},
 	}
 	runtimeUpdates := projectdetails.ConfiguredRuntimeServiceUpdateInfo(configs, runtimeServices, scoped)
 	require.Len(t, runtimeUpdates, 1)
@@ -9862,7 +9775,7 @@ func TestConfiguredProjectAggregatesReplicaAndPreviewChecks(t *testing.T) {
 			),
 			HasUpdate:     true,
 			LatestVersion: &previewTarget,
-			UpdateType:    "tag",
+			UpdateType:    "digest",
 		},
 	}
 	summary := BuildConfiguredUpdateInfo("project", configs, nil, records, runtimeUpdates)

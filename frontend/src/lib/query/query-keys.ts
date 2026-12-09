@@ -230,7 +230,6 @@ export const queryKeys = {
 		listPrefix: (scope: string) => ['projects', scope] as const,
 		list: (environmentId: string, options: SearchPaginationSortRequest) =>
 			['projects', environmentId, stableSerialize(options)] as const,
-		checkUpdates: (environmentId: string) => ['projects', environmentId, 'check-updates'] as const,
 		detailCheckUpdates: (environmentId: string, projectId: string) =>
 			['project', environmentId, projectId, 'check-updates'] as const,
 		statusCounts: (environmentId: string) => ['projects', environmentId, 'status-counts'] as const,

@@ -113,7 +113,11 @@
 {:else}
 	<div class="grid gap-4 xl:grid-cols-2">
 		<Card.Root>
-			<Card.Header><Card.Title>{m.stack_shared_inputs()}</Card.Title></Card.Header>
+			<Card.Header>
+				<Card.Title>{m.stack_input_library()}</Card.Title>
+				<Card.Description>{m.stack_input_library_description()}</Card.Description>
+				<Card.Description>{m.stack_input_deployment_description()}</Card.Description>
+			</Card.Header>
 			<Card.Content>
 				<div class="space-y-4">
 					{#if catalog.data?.length}

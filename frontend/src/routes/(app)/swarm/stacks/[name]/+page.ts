@@ -10,8 +10,6 @@ import { tryCatch } from '#lib/utils/try-catch.js';
 
 import type { PageLoad } from './$types';
 
-type StackSourceState = 'loading' | 'available' | 'missing' | 'forbidden' | 'error';
-
 export const load: PageLoad = async ({ params, parent, url }) => {
 	const stackName = decodeURIComponent(params.name);
 	const [{ queryClient }, envId] = await Promise.all([parent(), resolveDetailEnvironmentId(url)]);
@@ -52,8 +50,6 @@ export const load: PageLoad = async ({ params, parent, url }) => {
 				stackName,
 				services: null,
 				tasks: null,
-				source: null,
-				sourceState: 'loading' as StackSourceState,
 				servicesRequestOptions,
 				tasksRequestOptions
 			};

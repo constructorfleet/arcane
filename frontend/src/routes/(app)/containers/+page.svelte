@@ -1,14 +1,13 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
+	import { createQuery } from '@tanstack/svelte-query';
 	import { untrack } from 'svelte';
 
 	import { ContainersIcon } from '#lib/icons/index.js';
 	import { ResourcePageLayout, type ActionButton, type StatCardConfig } from '#lib/layouts/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { containerListQuery } from '#lib/query/containers.js';
-	import { queryKeys } from '#lib/query/query-keys.js';
 	import type { ContainerStatusCounts } from '#lib/types/container.js';
 	import {
 		ENVIRONMENT_FILTER,
@@ -19,13 +18,11 @@
 	} from '#lib/utils/environments.js';
 	import { ResourceListPageState } from '#lib/utils/resource-list-page.svelte.js';
 	import { resourceDetailHref } from '#lib/utils/resource-navigation.js';
-	import { confirmAndApplyAllUpdates } from '#lib/utils/update-actions.js';
 
 	import ContainerEnvironmentSync from './components/container-environment-sync.svelte';
 	import ContainerTable from './components/container-table.svelte';
 
 	let { data } = $props();
-	const queryClient = useQueryClient();
 
 	const pageState = new ResourceListPageState(
 		untrack(() => data.containerRequestOptions),
@@ -34,7 +31,6 @@
 	);
 	let groupByProject = $state(false);
 	let hasSeenEnvironmentSync = $state(false);
-	let isApplyingUpdates = $state(false);
 
 	const countsFallback: ContainerStatusCounts = {
 		runningContainers: 0,
@@ -69,7 +65,6 @@
 			return;
 		}
 
-		pageState.selectedIds = [];
 		pageState.requestOptions = {
 			...pageState.requestOptions,
 			pagination: {
@@ -82,13 +77,6 @@
 	const containerStatusCounts = $derived(resourcesReady ? (containers.counts ?? countsFallback) : countsFallback);
 
 	const canCreateContainers = $derived(hasShownPermission('projects:create'));
-	const linkedUpdateTargets = $derived(
-		data.linkedAgent ? readableEnvironments('image-updates:apply', data.linkedAgent) : undefined
-	);
-	const canApplyUpdates = $derived(
-		linkedUpdateTargets ? linkedUpdateTargets.length > 0 : hasShownPermission('image-updates:apply')
-	);
-
 	const actionButtons: ActionButton[] = $derived(
 		[
 			canCreateContainers
@@ -99,21 +87,6 @@
 						label: m.common_create_button({ resource: m.container() }),
 						onclick: () => goto(resourceDetailHref(resolve('/(app)/projects/new'))),
 						disabled: !resourcesReady
-					}
-				: null,
-			canApplyUpdates
-				? {
-						id: 'check-updates',
-						action: 'update',
-						label: m.containers_check_updates(),
-						onclick: () =>
-							confirmAndApplyAllUpdates({
-								environments: linkedUpdateTargets,
-								setLoading: (loading) => (isApplyingUpdates = loading),
-								onRefresh: () => queryClient.invalidateQueries({ queryKey: queryKeys.containers.listPrefix(pageState.scope) })
-							}),
-						loading: isApplyingUpdates,
-						disabled: !resourcesReady || isApplyingUpdates
 					}
 				: null,
 			data.linkedAgent
@@ -178,7 +151,6 @@
 					showEnvironment={!data.linkedAgent}
 					scope={pageState.scope}
 					{containers}
-					bind:selectedIds={pageState.selectedIds}
 					bind:requestOptions={pageState.requestOptions}
 					bind:groupByProject
 					loading={containersQuery.isPlaceholderData}

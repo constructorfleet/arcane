@@ -16,6 +16,11 @@
 		queryFn: () => swarmService.getContinuousDeployment(name, environmentId)
 	}));
 	const canEdit = $derived(hasPermission('swarm-stacks:update', environmentId) && !settingsStore.current?.manualStackRelease);
+	const deployPage = $derived.by(() => {
+		const url = new URL((page.shallow?.url ?? page.url).href);
+		url.searchParams.set('tab', 'deploy');
+		return url.pathname + url.search;
+	});
 </script>
 
 <PageCard title={m.swarm_continuous_deployment()} description={m.deployment_swarm_target()}>
@@ -28,7 +33,7 @@
 				href={deploymentRulesHref(environmentId, {
 					action: policy.data.configured ? 'edit' : 'add',
 					stack: name,
-					back: page.url.pathname + page.url.search
+					back: deployPage
 				})}
 			/>
 		{/if}

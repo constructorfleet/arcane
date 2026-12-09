@@ -2,11 +2,12 @@
 	import { createQuery } from '@tanstack/svelte-query';
 
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
-	import { EditIcon, PlayIcon } from '#lib/icons/index.js';
+	import { EditIcon, PlayIcon, UpdateIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { swarmService } from '#lib/services/swarm-service.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { stackSourceOwnsService } from '#lib/utils/stack-resource-source.js';
+	import { confirmUpdateSwarmImages } from '#lib/utils/swarm-image-actions.js';
 	import { swarmSourceAction, swarmSourceQuery } from '#lib/utils/workload-source.js';
 
 	import { bringUpStack, confirmOwningStackDeploy } from '../../stacks/stack-actions.js';
@@ -16,14 +17,18 @@
 		environmentId,
 		fromTask = false,
 		onDeployed,
+		onImageUpdated,
 		onOpen
 	}: {
 		service: { id: string; name: string; stackName?: string | null; labels?: Record<string, string> };
 		environmentId: string;
 		fromTask?: boolean;
 		onDeployed?: () => Promise<unknown>;
+		onImageUpdated?: () => Promise<unknown>;
 		onOpen: (href: string) => void;
 	} = $props();
+
+	let updatingImage = $state(false);
 
 	const taskService = createQuery(() => ({
 		queryKey: ['swarm', environmentId, 'source-owner-service', service.id],
@@ -58,6 +63,10 @@
 			})
 	);
 
+	const canUpdateImage = $derived(
+		hasPermission('swarm-services:update', environmentId) && (independent || !!service.stackName) && ownsSavedSource
+	);
+
 	function deploy() {
 		const run = () =>
 			bringUpStack({
@@ -81,5 +90,20 @@
 {#if onDeployed && allowed && ownsSavedSource}
 	<DropdownMenu.Item onclick={deploy}>
 		<PlayIcon class="size-4" />{m.deploy_saved_source()}
+	</DropdownMenu.Item>
+{/if}
+
+{#if onImageUpdated && canUpdateImage}
+	<DropdownMenu.Item
+		disabled={updatingImage}
+		onclick={() =>
+			confirmUpdateSwarmImages({
+				target: { kind: 'service', id: service.id },
+				environmentId,
+				setLoading: (loading) => (updatingImage = loading),
+				onSuccess: onImageUpdated ?? (async () => {})
+			})}
+	>
+		<UpdateIcon class="size-4" />{m.swarm_service_update_image()}
 	</DropdownMenu.Item>
 {/if}

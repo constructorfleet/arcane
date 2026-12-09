@@ -466,9 +466,8 @@ func (h *ProjectHandler) RunProjectAction(ctx context.Context, input *ProjectAct
 			Queue:           true,
 			Action: func(runtimeCtx context.Context, projectID string, user types.Actor) error {
 				return h.projectService.UpdateProjectServices(runtimeCtx, projectID, ServiceUpdateOptions{
-					User:         user,
-					Services:     input.Services,
-					DiscoverTags: true,
+					User:     user,
+					Services: input.Services,
 				})
 			},
 			Error: func(err error) error {

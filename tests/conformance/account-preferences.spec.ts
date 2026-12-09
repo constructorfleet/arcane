@@ -54,6 +54,8 @@ test('account log playback opt-out is visible after loading persisted preference
 test('account and log Display controls save the same preference across reloads', async ({
 	page
 }) => {
+	// The CI runner can take most of the default test budget to load and hydrate four pages.
+	test.setTimeout(60_000);
 	const responses: Record<string, unknown> = {
 		'/containers/container-1': { success: true, data: containerInspect }
 	};
@@ -93,6 +95,8 @@ test('account and log Display controls save the same preference across reloads',
 });
 
 test('Compose editors default to YAML and honor the saved Form preference', async ({ page }) => {
+	// Saving and reopening the editor requires several full page loads.
+	test.setTimeout(60_000);
 	const responses: Record<string, unknown> = {
 		'/swarm/stacks/observability/source': { success: true, data: stackSource }
 	};

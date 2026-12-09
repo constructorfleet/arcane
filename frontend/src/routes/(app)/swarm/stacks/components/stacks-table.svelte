@@ -29,7 +29,8 @@
 		ConfigsIcon,
 		SecretsIcon,
 		OverviewIcon,
-		CalendarIcon
+		CalendarIcon,
+		UpdateIcon
 	} from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
@@ -42,6 +43,7 @@
 	import { environmentHref, type EnvironmentPage, type EnvironmentRow } from '#lib/utils/environments.js';
 	import { formatOptionalDateTime, formatRelativeTime } from '#lib/utils/formatting.js';
 	import { resourceTableHref } from '#lib/utils/resource-navigation.js';
+	import { confirmUpdateSwarmImages } from '#lib/utils/swarm-image-actions.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	import { bringDownStack, bringUpStack } from '../stack-actions.js';
@@ -301,6 +303,17 @@
 				<DropdownMenu.Item onclick={() => bringUpStack(stackActionOptions(item))} disabled={isLoading}>
 					<PlayIcon class="size-4" />
 					{m.deploy_saved_source()}
+				</DropdownMenu.Item>
+			{/if}
+			{#if item.hasSource && item.services > 0}
+				<DropdownMenu.Item
+					disabled={isLoading}
+					onclick={() => {
+						const { environmentId, setLoading, onSuccess } = stackActionOptions(item);
+						confirmUpdateSwarmImages({ target: { kind: 'stack', name: item.name }, environmentId, setLoading, onSuccess });
+					}}
+				>
+					<UpdateIcon class="size-4" />{m.swarm_stack_update_images()}
 				</DropdownMenu.Item>
 			{/if}
 		</IfPermitted>

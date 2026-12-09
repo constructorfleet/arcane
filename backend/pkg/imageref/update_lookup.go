@@ -11,9 +11,8 @@ import (
 
 	"kit.getarcane.app"
 	"kit.getarcane.app/registry"
-	"kit.getarcane.app/updater"
-	"kit.getarcane.app/updater/pkg/utils/tagpolicy"
 	"kit.getarcane.app/updater/refs"
+	updatertypes "kit.getarcane.app/updater/types"
 )
 
 const (
@@ -108,13 +107,13 @@ func ParseUpdateLookup(imageRef string) (originalRef, tag string, repositoryCand
 	return trimmedRef, tag, repositoryCandidates, true
 }
 
-// UpdatePolicyKey identifies the configured reference, selection policy, and
-// monitoring eligibility a stored check result belongs to. Automatic
-// installation eligibility is deliberately not part of the key.
+// SameTagUpdatePolicy keeps image refreshes on the deployment's configured tag.
+func SameTagUpdatePolicy(_ map[string]string) updatertypes.Policy {
+	return updatertypes.Policy{Strategy: "digest"}
+}
+
+// UpdatePolicyKey identifies the configured reference and monitoring eligibility.
+// The existing digest key format invalidates legacy tag-advancement results.
 func UpdatePolicyKey(imageRef string, labels map[string]string) string {
-	policy := updater.DefaultLabelPolicy().TagPolicy(labels)
-	if resolved, err := tagpolicy.Resolve(imageRef, policy); err == nil {
-		policy = resolved
-	}
-	return fmt.Sprintf("%q:%q:%q:%q:%t", refs.NormalizeImageUpdateRef(imageRef), policy.Strategy, policy.Constraint, policy.TagPattern, IsUpdateCheckDisabled(labels))
+	return fmt.Sprintf("%q:%q:%q:%q:%t", refs.NormalizeImageUpdateRef(imageRef), "digest", "", "", IsUpdateCheckDisabled(labels))
 }

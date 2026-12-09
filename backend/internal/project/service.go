@@ -36,7 +36,6 @@ import (
 	dockertypes "kit.getarcane.app/docker/types"
 	"kit.getarcane.app/fs"
 	"kit.getarcane.app/sys/cgroup"
-	"kit.getarcane.app/updater"
 	"kit.getarcane.app/updater/labels"
 	"kit.getarcane.app/updater/pkg/utils/tagpolicy"
 	updatertypes "kit.getarcane.app/updater/types"
@@ -180,7 +179,6 @@ type (
 		PinnedImages map[string]string
 		User         types.Actor
 		Services     []string
-		DiscoverTags bool
 	}
 
 	ProjectTagUpdate struct {
@@ -1185,21 +1183,6 @@ func (s *ProjectService) updateProjectServices(ctx context.Context, projectID st
 	proj, err := s.getMutableProject(ctx, projectID)
 	if err != nil {
 		return err
-	}
-	if options.DiscoverTags {
-		effective, loadErr := s.loadComposeProjectForProject(ctx, proj, nil, options.Services...)
-		if loadErr != nil {
-			return fmt.Errorf("load project for service image checks: %w", loadErr)
-		}
-		changes, changesErr := s.updates.ImageChanges(ctx, effective, options.Services, strings.TrimSpace(kit.FromPtr(proj.GitOpsManagedBy)) != "")
-		if changesErr != nil {
-			return changesErr
-		}
-		if len(changes) > 0 {
-			if _, saveErr := s.saveProjectServiceImages(ctx, projectID, changes); saveErr != nil {
-				return saveErr
-			}
-		}
 	}
 	previousStatus := proj.Status
 
@@ -2369,10 +2352,10 @@ func BuildConfiguredUpdateInfo(
 			continue
 		}
 		record := checks[service.Name]
-		policy, policyErr := tagpolicy.Resolve(imageRef, updater.DefaultLabelPolicy().TagPolicy(service.Labels))
+		policy, policyErr := tagpolicy.Resolve(imageRef, imageref.SameTagUpdatePolicy(service.Labels))
 		info := func() *types.ImageUpdateInfo {
 			switch {
-			case record != nil && record.PolicyKey == imageref.UpdatePolicyKey(imageRef, service.Labels):
+			case record != nil && !record.IsTagUpdate() && record.PolicyKey == imageref.UpdatePolicyKey(imageRef, service.Labels):
 				return record.UpdateInfo()
 			case policyErr == nil && policy.Strategy == "digest" && !imageref.IsUpdateCheckDisabled(service.Labels):
 				return byRef[imageRef]
@@ -2381,7 +2364,7 @@ func BuildConfiguredUpdateInfo(
 			}
 		}()
 
-		if len(runtimeUpdates) > 0 && runtimeUpdates[0][service.Name] != nil {
+		if len(runtimeUpdates) > 0 && runtimeUpdates[0][service.Name] != nil && runtimeUpdates[0][service.Name].UpdateType != imageupdate.UpdateTypeTag {
 			// A newer clean runtime check clears a stale preview (#4306); digest checks must match the configured reference.
 			runtime := runtimeUpdates[0][service.Name]
 			stored := byRef[imageRef]

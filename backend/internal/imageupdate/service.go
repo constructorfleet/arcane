@@ -37,7 +37,6 @@ import (
 	"getarcane.dev/arcane/v3/internal/docker"
 	"getarcane.dev/arcane/v3/internal/event"
 	"getarcane.dev/arcane/v3/internal/imageupdate/children/releasenotes"
-	"getarcane.dev/arcane/v3/internal/imageupdate/children/tags"
 	"getarcane.dev/arcane/v3/internal/notification"
 	"getarcane.dev/arcane/v3/internal/registry"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow"
@@ -59,7 +58,6 @@ type (
 		eventService        *event.EventService
 		notificationService *notification.NotificationService
 		registryLimiter     *arcaneregistry.RegistryRateLimiter
-		tags                *tags.Service
 		releaseNotes        *releasenotes.Service
 		activityService     *activity.ActivityService
 		engine              *flow.Engine
@@ -82,7 +80,6 @@ type (
 		Result *types.ImageUpdateResponse `json:"result,omitempty"`
 		// Failure is a reported check's error, which keeps its Result instead of failing the slot.
 		Failure string `json:"failure,omitempty"`
-		Local   bool   `json:"local,omitempty"`
 	}
 
 	// imageCheckInput is an image-check payload; Report keeps every ref's result in the output for the caller.
@@ -92,17 +89,10 @@ type (
 		Report bool `json:"report,omitempty"`
 	}
 
-	// imageCheckOutput is the check outcome plus, when reported, every ref and container tag result.
+	// imageCheckOutput adds per-reference results to a reported check outcome.
 	imageCheckOutput struct {
-		Results          types.ImageUpdateBatchResponse        `json:"results,omitempty"`
-		ContainerUpdates map[string]*types.ImageUpdateResponse `json:"containerUpdates,omitempty"`
+		Results types.ImageUpdateBatchResponse `json:"results,omitempty"`
 		types.SchedulerOutcome
-	}
-
-	// tagCheckOutput is the tags step's output: failed container checks and, when reported, every container's result.
-	tagCheckOutput struct {
-		Updates  map[string]*types.ImageUpdateResponse `json:"updates,omitempty"`
-		Failures []types.TargetOutcome                 `json:"failures"`
 	}
 
 	localImageSnapshot struct {
@@ -141,9 +131,8 @@ type (
 )
 
 const (
-	imageCheckConcurrency        = 10
-	imageCheckAttempts           = 3
-	staleDigestRecordDeleteChunk = 500
+	imageCheckConcurrency = 10
+	imageCheckAttempts    = 3
 )
 
 var (
@@ -163,7 +152,6 @@ func NewImageUpdateService(p ImageUpdateServiceParams) *ImageUpdateService {
 		eventService:        p.EventService,
 		notificationService: p.NotificationService,
 		registryLimiter:     registryLimiter,
-		tags:                tags.NewService(p.RegistryService, p.DockerService, p.SettingsService, registryLimiter),
 		releaseNotes:        releasenotes.NewService(p.DockerService, p.SettingsService, p.RegistryService.ImageConfig),
 		activityService:     p.ActivityService,
 		credentials: &cache.Cache[string, []types.ContainerRegistryCredential]{
@@ -322,16 +310,6 @@ func (s *ImageUpdateService) CheckImageUpdate(ctx context.Context, imageRef stri
 		}
 		return s.checkSingleImageInBatch(ctx, nil, parts, composeBuildRefs, activityID, startTime)
 	}()
-	containerUpdates, tagErr := s.checkContainerTagUpdates(ctx, kit.Ternary(digestResult.UpdateType == UpdateTypeLocal, nil, []string{imageRef}), nil)
-	if tagErr != nil {
-		if err == nil {
-			if saveErr := s.saveUpdateResultWithSnapshot(ctx, imageRef, digestResult, snapshot); saveErr != nil {
-				slog.WarnContext(ctx, "Failed to save update result", "imageRef", imageRef, "error", saveErr.Error())
-			}
-		}
-		s.completeImageUpdateActivity(ctx, activityID, false, tagErr.Error())
-		return digestResult, tagErr
-	}
 	if err != nil {
 		result := &types.ImageUpdateResponse{
 			Error:          err.Error(),
@@ -343,14 +321,8 @@ func (s *ImageUpdateService) CheckImageUpdate(ctx context.Context, imageRef stri
 		if saveErr := s.saveUpdateResultWithSnapshot(ctx, imageRef, result, snapshot); saveErr != nil {
 			slog.WarnContext(ctx, "Failed to save update result", "imageRef", imageRef, "error", saveErr.Error())
 		}
-		attached := tags.AttachContainerUpdates(map[string]*types.ImageUpdateResponse{imageRef: result}, containerUpdates)[imageRef]
-		s.completeImageUpdateActivity(ctx, activityID, false, attached.Error)
-		if attached.HasUpdate {
-			// A failed flush is already logged; the records stay pending for the next one.
-			_ = s.SendBatchUpdateNotifications(ctx)
-			return attached, nil
-		}
-		return attached, err
+		s.completeImageUpdateActivity(ctx, activityID, false, result.Error)
+		return result, err
 	}
 
 	if digestResult.UpdateType == UpdateTypeLocal {
@@ -379,14 +351,13 @@ func (s *ImageUpdateService) CheckImageUpdate(ctx context.Context, imageRef stri
 		slog.WarnContext(ctx, "Failed to save update result", "imageRef", imageRef, "error", saveErr.Error())
 	}
 
-	result := tags.AttachContainerUpdates(map[string]*types.ImageUpdateResponse{imageRef: digestResult}, containerUpdates)[imageRef]
-	if digestResult.HasUpdate || len(containerUpdates) > 0 {
+	if digestResult.HasUpdate {
 		// A failed flush is already logged; the records stay pending for the next one.
 		_ = s.SendBatchUpdateNotifications(ctx)
 	}
 
-	s.completeImageUpdateActivity(ctx, activityID, true, kit.Ternary(result.HasUpdate, "Image update available", "Image update check completed"))
-	return result, nil
+	s.completeImageUpdateActivity(ctx, activityID, true, kit.Ternary(digestResult.HasUpdate, "Image update available", "Image update check completed"))
+	return digestResult, nil
 }
 
 func digestPinnedImageUpdateResult(imageRef, activityID string, responseTimeMs int) mo.Option[*types.ImageUpdateResponse] {
@@ -1096,6 +1067,7 @@ func (s *ImageUpdateService) GetUnnotifiedUpdates(ctx context.Context) (map[stri
 	var records []ImageUpdateRecord
 	if err := s.db.WithContext(ctx).
 		Where("has_update = ? AND notification_sent = ? AND project_id = ?", true, false, "").
+		Where("update_type IS NULL OR update_type <> ?", UpdateTypeTag).
 		Find(&records).Error; err != nil {
 		return nil, fmt.Errorf("failed to get unnotified updates: %w", err)
 	}
@@ -1322,8 +1294,8 @@ func (s *ImageUpdateService) recordDigestPinnedSkip(ctx context.Context, activit
 func (s *ImageUpdateService) RegisterWorkflows(engine *flow.Engine) error {
 	checkWorkflow, err := engine.Define(flow.Definition{
 		Name:        "image-check",
-		Version:     3,
-		Fingerprint: "e508fae9a6d269cc6aaac6375643f761c459e18571aab0efb61d5c0efb94b16d",
+		Version:     4,
+		Fingerprint: "ab1a47bb2c0d7a3e4b82974a82e4066ee19f41547c289b4bccc1084ef9ea097d",
 		Concurrency: imageCheckConcurrency,
 		Timeout:     timeouts.DefaultImageUpdateScan,
 		Activity: activity.StartActivityRequest{
@@ -1337,7 +1309,6 @@ func (s *ImageUpdateService) RegisterWorkflows(engine *flow.Engine) error {
 			"prepare":  "Preparing image update check",
 			"discover": "Discovering images",
 			"check":    "Checking images",
-			"tags":     "Checking tag policies",
 			"finalize": "Finishing image update check",
 		},
 		Steps: []workflow.StepSpec{
@@ -1351,7 +1322,6 @@ func (s *ImageUpdateService) RegisterWorkflows(engine *flow.Engine) error {
 				workflow.WithMaxAttempts(imageCheckAttempts),
 				workflow.WithRetryBackoff(imageCheckRetryBackoff, imageCheckRetryBackoffMax),
 				workflow.WithAttemptTimeout(2*time.Minute)),
-			workflow.Step("tags", engine.Handler(s.checkTagPolicies), workflow.WithInputFrom("discover")),
 			workflow.Step("finalize", engine.Handler(s.finalizeImageCheck), workflow.WithInputFrom("discover", "check")),
 		},
 		// A reported check returns every ref's result, which outgrows the default output limit on large hosts.
@@ -1435,8 +1405,7 @@ func (s *ImageUpdateService) CheckImages(ctx context.Context, request types.Imag
 			ReleaseURL:       result.ReleaseURL,
 		}
 	}
-	// Failed images get their entries first, so their containers' tag results still attach.
-	return tags.AttachContainerUpdates(results, output.ContainerUpdates), nil
+	return results, nil
 }
 
 // MonitoredImageRefs keeps the refs whose containers still permit update checks.
@@ -1552,7 +1521,7 @@ func (s *ImageUpdateService) checkImage(ctx context.Context, t flow.Task) (any, 
 	if checkErr != nil {
 		return nil, checkErr
 	}
-	return imageCheckResult{Local: res.UpdateType == UpdateTypeLocal, Result: kit.Ternary(input.Report, res, nil)}, nil
+	return imageCheckResult{Result: kit.Ternary(input.Report, res, nil)}, nil
 }
 
 func (s *ImageUpdateService) logImageUpdateCheckError(ctx context.Context, imageRef string, err error) {
@@ -1566,45 +1535,6 @@ func (s *ImageUpdateService) logImageUpdateCheckError(ctx context.Context, image
 	}, err)
 }
 
-func (s *ImageUpdateService) checkTagPolicies(ctx context.Context, t flow.Task) (any, error) {
-	groups, results, err := imageCheckResults(t)
-	if err != nil {
-		return nil, err
-	}
-	var tagRefs []string
-	for index, group := range groups {
-		if !results[index].Value.Local {
-			tagRefs = append(tagRefs, group...)
-		}
-	}
-	var input imageCheckInput
-	if payloadErr := t.Payload(&input); payloadErr != nil {
-		return nil, payloadErr
-	}
-	if input.Report && t.Recovered() {
-		return tagCheckOutput{Failures: []types.TargetOutcome{}}, nil
-	}
-	containerUpdates, err := s.checkContainerTagUpdates(ctx, tagRefs, s.resolveBatchCredentials(ctx, t, input))
-	if err != nil {
-		return nil, common.Classify(common.ErrUnavailable, err)
-	}
-	failures := []types.TargetOutcome{}
-	for containerID, update := range containerUpdates {
-		if update.Error != "" {
-			failures = append(failures, types.TargetOutcome{
-				ResourceType: "container",
-				ID:           containerID,
-				Status:       types.RunStatusFailed,
-				Message:      update.Error,
-			})
-		}
-	}
-	return tagCheckOutput{
-		Failures: failures,
-		Updates:  kit.Ternary(input.Report, containerUpdates, nil),
-	}, nil
-}
-
 func (s *ImageUpdateService) finalizeImageCheck(ctx context.Context, t flow.Task) (any, error) {
 	var request imageCheckInput
 	if err := t.Payload(&request); err != nil {
@@ -1615,10 +1545,6 @@ func (s *ImageUpdateService) finalizeImageCheck(ctx context.Context, t flow.Task
 	groups, results, err := imageCheckResults(t)
 	if err != nil {
 		return nil, err
-	}
-	var tagged tagCheckOutput
-	if decodeErr := t.DecodeOutput("tags", &tagged); decodeErr != nil {
-		return nil, decodeErr
 	}
 	checked, failed := 0, 0
 	var targets []types.TargetOutcome
@@ -1637,7 +1563,6 @@ func (s *ImageUpdateService) finalizeImageCheck(ctx context.Context, t flow.Task
 			})
 		}
 	}
-	targets = append(targets, tagged.Failures...)
 	// A failed flush is already logged; the records stay pending for the next one.
 	_ = s.SendBatchUpdateNotifications(ctx)
 	if request.All && (!request.Report || !t.Recovered()) {
@@ -1646,12 +1571,11 @@ func (s *ImageUpdateService) finalizeImageCheck(ctx context.Context, t flow.Task
 		}
 	}
 	outcome := types.SchedulerOutcome{
-		Status: kit.Ternary(len(targets) > 0, types.RunStatusPartial, types.RunStatusSucceeded),
-		Message: fmt.Sprintf("Image update check completed: %d checked, %d errors", checked, failed) +
-			kit.Ternary(len(tagged.Failures) > 0, fmt.Sprintf(", %d tag policy errors", len(tagged.Failures)), ""),
+		Status:  kit.Ternary(len(targets) > 0, types.RunStatusPartial, types.RunStatusSucceeded),
+		Message: fmt.Sprintf("Image update check completed: %d checked, %d errors", checked, failed),
 		Targets: targets,
 	}
-	slog.InfoContext(ctx, "Image update check completed", "totalImages", checked, "failedImages", failed, "failedContainers", len(tagged.Failures))
+	slog.InfoContext(ctx, "Image update check completed", "totalImages", checked, "failedImages", failed)
 	if !request.Report {
 		return outcome, nil
 	}
@@ -1666,7 +1590,6 @@ func (s *ImageUpdateService) finalizeImageCheck(ctx context.Context, t flow.Task
 	return imageCheckOutput{
 		SchedulerOutcome: outcome,
 		Results:          reported,
-		ContainerUpdates: tagged.Updates,
 	}, nil
 }
 
@@ -1878,61 +1801,4 @@ func (s *ImageUpdateService) getUpdateSummaryForImageIDs(ctx context.Context, im
 		DigestUpdates:     int(aggregate.DigestUpdates),
 		ErrorsCount:       int(aggregate.ErrorsCount),
 	}, nil
-}
-
-func (s *ImageUpdateService) checkContainerTagUpdates(ctx context.Context, imageRefs []string, credentials []types.ContainerRegistryCredential) (map[string]*types.ImageUpdateResponse, error) {
-	wanted := map[string]bool{}
-	for _, imageRef := range imageRefs {
-		if normalized := refs.NormalizeImageUpdateRef(imageRef); normalized != "" {
-			wanted[normalized] = true
-		}
-	}
-	if len(wanted) == 0 {
-		return map[string]*types.ImageUpdateResponse{}, nil
-	}
-	listed, err := s.dockerService.ListContainers(ctx, false)
-	if err != nil {
-		return map[string]*types.ImageUpdateResponse{}, fmt.Errorf("list containers for tag update checks: %w", err)
-	}
-	return s.tags.Check(ctx, listed, wanted, credentials, func(deleteCtx context.Context, containerIDs []string) error {
-		// Clear the stored results of containers whose policy no longer tracks tags, in bounded IN-list chunks.
-		for chunk := range slices.Chunk(containerIDs, staleDigestRecordDeleteChunk) {
-			if deleteErr := s.db.WithContext(deleteCtx).Where("container_id IN ?", chunk).Delete(&ImageUpdateRecord{}).Error; deleteErr != nil {
-				return deleteErr
-			}
-		}
-		return nil
-	}, s.saveContainerTagResult)
-}
-
-func (s *ImageUpdateService) saveContainerTagResult(ctx context.Context, cnt container.Summary, result *types.ImageUpdateResponse) error {
-	parsed, err := refs.NormalizeReference(cnt.Image)
-	if err != nil {
-		return err
-	}
-	if transactionErr := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		// A previous good result must not survive a rate limit under a different policy.
-		if deleteStaleUpdatesErr := tx.Where("id = ? AND policy_key <> ?", "container::"+cnt.ID, imageref.UpdatePolicyKey(cnt.Image, cnt.Labels)).
-			Delete(&ImageUpdateRecord{}).Error; deleteStaleUpdatesErr != nil {
-			return deleteStaleUpdatesErr
-		}
-		if savePreparedUpdateResultWithTxErr := savePreparedUpdateResultWithTx(
-			tx,
-			"container::"+cnt.ID,
-			parsed.RegistryHost+"/"+parsed.Repository,
-			parsed.Tag,
-			result,
-		); savePreparedUpdateResultWithTxErr != nil {
-			return savePreparedUpdateResultWithTxErr
-		}
-		return tx.Model(&ImageUpdateRecord{}).Where("id = ?", "container::"+cnt.ID).Updates(map[string]any{
-			"container_id": cnt.ID,
-			"image_id":     cnt.ImageID,
-			"policy_key":   imageref.UpdatePolicyKey(cnt.Image, cnt.Labels),
-		}).Error
-	}); transactionErr != nil {
-		return transactionErr
-	}
-	s.eventService.PublishChange("0", "image_update")
-	return nil
 }

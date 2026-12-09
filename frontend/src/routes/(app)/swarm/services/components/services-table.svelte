@@ -31,6 +31,7 @@
 		OverviewIcon,
 		LogsIcon,
 		PlayIcon,
+		RefreshIcon,
 		InspectIcon
 	} from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
@@ -52,6 +53,7 @@
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	import { bringUpStack } from '../../stacks/stack-actions.js';
+	import { confirmForceUpdateService } from '../service-actions.js';
 	import ServiceSourceMenuItems from './service-source-menu-items.svelte';
 
 	let {
@@ -100,6 +102,7 @@
 	const refreshServices = () => queryClient.invalidateQueries({ queryKey: invalidateKey });
 
 	const deploying = new SvelteSet<string>();
+	const forcingUpdates = new SvelteSet<string>();
 
 	function serviceHref(item: ServiceRow) {
 		if (item.savedOnly) {
@@ -135,6 +138,20 @@
 			setLoading: (busy) => {
 				if (busy) deploying.add(id);
 				else deploying.delete(id);
+			},
+			onSuccess: refreshServices
+		});
+	}
+
+	function forceUpdate(item: ServiceRow) {
+		const key = rowKey(item);
+		confirmForceUpdateService({
+			id: item.id,
+			name: item.name,
+			environmentId: item.environmentId,
+			setLoading: (busy) => {
+				if (busy) forcingUpdates.add(key);
+				else forcingUpdates.delete(key);
 			},
 			onSuccess: refreshServices
 		});
@@ -389,6 +406,7 @@
 				service={item}
 				environmentId={item.environmentId}
 				onDeployed={refreshServices}
+				onImageUpdated={refreshServices}
 				onOpen={(href) => goto(resourceTableHref(href, requestOptions.pagination?.page))}
 			/>
 			{#if hasPermission('swarm-services:update', item.environmentId) && isSwarmServiceModeScalable(item.mode)}
@@ -399,6 +417,11 @@
 					<TasksIcon class="size-4" />{m.swarm_service_scale()}
 				</DropdownMenu.Item>
 			{/if}
+			<IfPermitted perm="swarm-services:update" envId={item.environmentId}>
+				<DropdownMenu.Item disabled={forcingUpdates.has(rowKey(item))} onclick={() => forceUpdate(item)}>
+					<RefreshIcon class="size-4" />{m.swarm_service_force_update_short()}
+				</DropdownMenu.Item>
+			</IfPermitted>
 			<IfPermitted perm="swarm-services:delete" envId={item.environmentId}>
 				<DropdownMenu.Separator />
 				<DropdownMenu.Item variant="destructive" onclick={() => handleDelete(item)} disabled={isAnyLoading}>

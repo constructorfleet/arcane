@@ -76,9 +76,6 @@ type (
 	noopActivities struct{}
 )
 
-// autoLabels opts a test container into tag-based update checks.
-var autoLabels = map[string]string{labels.LabelUpdateStrategy: "auto"}
-
 func (f *fakeRegistryDaemonClient) RegistryLogin(ctx context.Context, options client.RegistryLoginOptions) (client.RegistryLoginResult, error) {
 	if f.registryLoginFn == nil {
 		return client.RegistryLoginResult{}, nil
@@ -2091,7 +2088,7 @@ func TestImageUpdateService_SendBatchNotifications_FiltersByUpdateCheckEligibili
 			Repository:  "docker.io/test/install-excluded",
 			Tag:         "latest",
 			HasUpdate:   true,
-			UpdateType:  UpdateTypeTag,
+			UpdateType:  UpdateTypeDigest,
 		},
 		{
 			ID:          "container::unmonitored",
@@ -2100,9 +2097,9 @@ func TestImageUpdateService_SendBatchNotifications_FiltersByUpdateCheckEligibili
 			Repository:  "docker.io/test/unmonitored",
 			Tag:         "latest",
 			HasUpdate:   true,
-			UpdateType:  UpdateTypeTag,
+			UpdateType:  UpdateTypeDigest,
 		},
-		{ID: "container::gone", ContainerID: "gone", ImageID: "sha256:gone", Repository: "docker.io/test/gone", Tag: "latest", HasUpdate: true, UpdateType: UpdateTypeTag},
+		{ID: "container::gone", ContainerID: "gone", ImageID: "sha256:gone", Repository: "docker.io/test/gone", Tag: "latest", HasUpdate: true, UpdateType: UpdateTypeDigest},
 	}
 	require.NoError(t, db.Create(&records).Error)
 
@@ -2823,7 +2820,7 @@ func TestFilterImageSummariesKeepsInstallExcludedContainersMonitored(t *testing.
 
 func (testProjectRow) TableName() string { return "projects" }
 
-func TestContainerTagChecksPersistIndependentPolicies(t *testing.T) {
+func TestLegacyPolicyDoesNotRequestTagListings(t *testing.T) {
 	db := setupImageUpdateRegistryTestDB(t)
 	var tagListings atomic.Int64
 	registryServer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -2924,268 +2921,8 @@ func TestContainerTagChecksPersistIndependentPolicies(t *testing.T) {
 		EventService:        event.NewEventService(db, &config.Config{}, nil),
 		NotificationService: newTestNotificationService(t, db),
 	})
-	checks, err := svc.checkContainerTagUpdates(t.Context(), []string{imageRef}, nil)
-	require.NoError(t, err)
-	require.Len(t, checks, 2)
-	require.Equal(t, "1.1.0", checks["one"].LatestVersion)
-	require.Equal(t, "2.0.0", checks["two"].LatestVersion)
-	require.EqualValues(t, 1, tagListings.Load(), "replicas of one repository share a single tag listing per scan")
-	var records []ImageUpdateRecord
-	require.NoError(t, db.Order("container_id").Find(&records).Error)
-	require.Len(t, records, 2)
-	require.Equal(t, "container::one", records[0].ID)
-	require.Equal(t, imageID, records[0].ImageID)
-	require.Equal(t, imageID, records[1].ImageID)
-	require.True(t, records[0].HasUpdate)
-	single, checkErr := svc.CheckImageUpdate(t.Context(), imageRef)
-	require.NoError(t, checkErr)
-	require.True(t, single.HasUpdate)
-	require.Equal(t, UpdateTypeTag, single.UpdateType)
-	require.Equal(t, "1.1.0", single.LatestVersion, "the first container candidate promotes the image result")
-	require.NotEmpty(t, single.Error, "keep the old-tag digest error visible")
-	require.Len(t, single.ContainerUpdates, 2)
-	// The image-level digest error is stored independently of container candidates.
-	require.NoError(t, db.Where("container_id = ?", "").Delete(&ImageUpdateRecord{}).Error)
-	// Changing one policy to an invalid expression clears its actionable state
-	// without overwriting the other container's result.
-	values["one"][labels.LabelUpdateConstraint] = "invalid"
-	checks, err = svc.checkContainerTagUpdates(t.Context(), []string{imageRef}, nil)
-	require.NoError(t, err)
-	require.NotEmpty(t, checks["one"].Error)
-	require.False(t, checks["one"].HasUpdate)
-	records = nil
-	require.NoError(t, db.Order("container_id").Find(&records).Error)
-	require.False(t, records[0].HasUpdate)
-	require.True(t, records[1].HasUpdate)
-	limited := &types.ImageUpdateResponse{UpdateType: UpdateTypeTag, Error: "registry status: 429", CheckTime: time.Now().UTC()}
-	current := container.Summary{ID: "two", Image: imageRef, ImageID: imageID, Labels: values["two"]}
-	require.NoError(t, svc.saveContainerTagResult(t.Context(), current, limited))
-	var retained ImageUpdateRecord
-	require.NoError(t, db.First(&retained, "id = ?", "container::two").Error)
-	require.True(t, retained.HasUpdate, "same-policy rate limits retain the last good result")
-	require.Equal(t, imageref.UpdatePolicyKey(imageRef, current.Labels), retained.PolicyKey)
-	current = container.Summary{
-		ID:      "two",
-		Image:   imageRef,
-		ImageID: imageID,
-		Labels:  map[string]string{labels.LabelUpdateStrategy: "tag", labels.LabelUpdateConstraint: "1.x"},
-	}
-	require.NoError(t, svc.saveContainerTagResult(t.Context(), current, limited))
-	retained = ImageUpdateRecord{}
-	require.NoError(t, db.First(&retained, "id = ?", "container::two").Error)
-	require.False(t, retained.HasUpdate, "a changed policy cannot inherit the previous candidate")
-	require.Equal(t, imageref.UpdatePolicyKey(imageRef, current.Labels), retained.PolicyKey)
-	require.Equal(t, limited.Error, *retained.LastError)
-}
-
-// TestContainerTagChecksSeparateMonitoringFromInstallation covers
-// issue #3532: a container excluded from automatic installation still gets a
-// tag check, while the update-check label skips the check and leaves the
-// container's stored result untouched for the installer.
-func TestContainerTagChecksSeparateMonitoringFromInstallation(t *testing.T) {
-	db := setupImageUpdateRegistryTestDB(t)
-	registryServer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if registryPing(w, r) {
-			return
-		}
-		if !strings.HasSuffix(r.URL.Path, "/tags/list") {
-			http.NotFound(w, r)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		if !assert.NoError(t, json.MarshalWrite(w, map[string]any{"name": "team/app", "tags": []string{"1.0.0", "1.1.0"}})) {
-			return
-		}
-	}))
-	defer registryServer.Close()
-	registryURL, err := url.Parse(registryServer.URL)
-	require.NoError(t, err)
-	imageRef := registryURL.Host + "/team/app:1.0.0"
-	imageID := digest.FromString("shared").String()
-	values := map[string]map[string]string{
-		"install-excluded": {labels.LabelUpdateStrategy: "auto", labels.LabelUpdater: "false"},
-		"unmonitored":      {labels.LabelUpdateStrategy: "auto", imageref.UpdateCheckLabel: "false"},
-	}
-	var inspected []string
-	dockerServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		switch {
-		case strings.HasSuffix(r.URL.Path, "/containers/json"):
-			if !assert.NoError(t, json.MarshalWrite(w, []container.Summary{
-				{ID: "install-excluded", Names: []string{"/install-excluded"}, Image: imageRef, ImageID: imageID, Labels: values["install-excluded"]},
-				{ID: "unmonitored", Names: []string{"/unmonitored"}, Image: imageRef, ImageID: imageID, Labels: values["unmonitored"]},
-			})) {
-				return
-			}
-		case strings.Contains(r.URL.Path, "/containers/"):
-			id := kit.Ternary(strings.Contains(r.URL.Path, "/unmonitored/"), "unmonitored", "install-excluded")
-			inspected = append(inspected, id)
-			if !assert.NoError(
-				t,
-				json.MarshalWrite(w, container.InspectResponse{
-					ID:    id,
-					Name:  "/" + id,
-					Image: imageID,
-					Config: &container.Config{
-						Image:  imageRef,
-						Labels: values[id],
-					},
-				}),
-			) {
-				return
-			}
-		default:
-			t.Errorf("unexpected Docker request %s", r.URL.Path)
-			http.NotFound(w, r)
-		}
-	}))
-	defer dockerServer.Close()
-	registryService := registry.NewContainerRegistryService(registry.ContainerRegistryServiceParams{
-		DB: db,
-		DockerClient: func(context.Context) (registry.RegistryDaemonClient, error) {
-			return &fakeRegistryDaemonClient{}, nil
-		},
-		KVService:       kv.NewKVService(db),
-		SettingsService: newImageUpdateDefaultSettingsService(t),
-		HTTPClient:      registryServer.Client(),
-	})
-	settingsService := newImageUpdateTestSettingsService(t, "5", "5")
-	// The UI exclusion governs installation only; it must not reach the checker.
-	require.NoError(t, settingsService.UpdateSetting(t.Context(), "autoUpdateExcludedContainers", "install-excluded"))
-	svc := NewImageUpdateService(ImageUpdateServiceParams{
-		DB:                  db,
-		EventService:        event.NewEventService(db, &config.Config{}, nil),
-		ActivityService:     activity.NewActivityService(db, settingsService),
-		SettingsService:     settingsService,
-		RegistryService:     registryService,
-		DockerService:       docker.NewDockerClientService(t.Context(), nil, settingsService, docker.ClientOptions{}).WithClient(newImageUpdateTestDockerClient(t, dockerServer)),
-		NotificationService: newTestNotificationService(t, db),
-	})
-
-	pending := "1.1.0"
-	stale := ImageUpdateRecord{
-		ID:          "container::unmonitored",
-		ContainerID: "unmonitored",
-		ImageID:     imageID,
-		PolicyKey: imageref.UpdatePolicyKey(
-			imageRef,
-			values["unmonitored"],
-		),
-		Repository:    registryURL.Host + "/team/app",
-		Tag:           "1.0.0",
-		HasUpdate:     true,
-		UpdateType:    UpdateTypeTag,
-		LatestVersion: &pending,
-		CheckTime:     time.Now().UTC(),
-	}
-	require.NoError(t, db.Create(&stale).Error)
-
-	checks, err := svc.checkContainerTagUpdates(t.Context(), []string{imageRef}, nil)
-	require.NoError(t, err)
-	require.Len(t, checks, 1)
-	require.True(t, checks["install-excluded"].HasUpdate, "updater=false and the UI exclusion do not block checks")
-	require.Equal(t, "1.1.0", checks["install-excluded"].LatestVersion)
-	require.Empty(t, checks["install-excluded"].Error)
-	require.Equal(t, []string{"install-excluded"}, inspected, "opted-out containers are never inspected")
-
-	var retained ImageUpdateRecord
-	require.NoError(t, db.First(&retained, "id = ?", "container::unmonitored").Error)
-	require.True(t, retained.HasUpdate, "monitoring opt-out keeps pending updates for the installer")
-	require.Equal(t, stale.PolicyKey, retained.PolicyKey)
-}
-
-func TestContainerTagChecksPersistResultsFinishedBeforeScanDeadline(t *testing.T) {
-	db := setupImageUpdateRegistryTestDB(t)
-	t.Setenv("ARCANE_REGISTRY_TAG_TIMEOUT", "30")
-	settingsService := newImageUpdateTestSettingsService(t, "30", "30")
-	registryServer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case registryPing(w, r):
-		case strings.HasSuffix(r.URL.Path, "/team/fast/tags/list"):
-			w.Header().Set("Content-Type", "application/json")
-			if !assert.NoError(t, json.MarshalWrite(w, map[string]any{"name": "team/fast", "tags": []string{"1.0.0", "1.1.0"}})) {
-				return
-			}
-		case strings.HasSuffix(r.URL.Path, "/team/slow/tags/list"):
-			// Stall until the scan deadline cancels the request.
-			<-r.Context().Done()
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	defer registryServer.Close()
-	registryURL, err := url.Parse(registryServer.URL)
-	require.NoError(t, err)
-	imageRefs := map[string]string{"fast": registryURL.Host + "/team/fast:1.0.0", "slow": registryURL.Host + "/team/slow:1.0.0"}
-	imageIDs := map[string]string{"fast": digest.FromString("fast").String(), "slow": digest.FromString("slow").String()}
-	nameFor := func(path string) string {
-		return kit.Ternary(strings.Contains(path, "slow"), "slow", "fast")
-	}
-	dockerServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		name := nameFor(r.URL.Path)
-		switch {
-		case strings.HasSuffix(r.URL.Path, "/containers/json"):
-			if !assert.NoError(t, json.MarshalWrite(w, []container.Summary{
-				{ID: "fast", Image: imageRefs["fast"], ImageID: imageIDs["fast"], Labels: autoLabels},
-				{ID: "slow", Image: imageRefs["slow"], ImageID: imageIDs["slow"], Labels: autoLabels},
-			})) {
-				return
-			}
-		case strings.Contains(r.URL.Path, "/images/"):
-			if !assert.NoError(t, json.MarshalWrite(w, image.InspectResponse{ID: imageIDs[name], RepoTags: []string{imageRefs[name]}})) {
-				return
-			}
-		case strings.Contains(r.URL.Path, "/containers/"):
-			if !assert.NoError(
-				t,
-				json.MarshalWrite(w, container.InspectResponse{
-					ID:    name,
-					Image: imageIDs[name],
-					Config: &container.Config{
-						Image:  imageRefs[name],
-						Labels: autoLabels,
-					},
-				}),
-			) {
-				return
-			}
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	defer dockerServer.Close()
-	registryService := registry.NewContainerRegistryService(registry.ContainerRegistryServiceParams{
-		DB: db,
-		DockerClient: func(context.Context) (registry.RegistryDaemonClient, error) {
-			return &fakeRegistryDaemonClient{distributionInspectFn: func(context.Context, string, client.DistributionInspectOptions) (client.DistributionInspectResult, error) {
-				return client.DistributionInspectResult{}, errors.New("manifest not found")
-			}}, nil
-		},
-		SettingsService: settingsService,
-		HTTPClient:      registryServer.Client(),
-	})
-	svc := NewImageUpdateService(ImageUpdateServiceParams{
-		DB:                  db,
-		EventService:        event.NewEventService(db, &config.Config{}, nil),
-		ActivityService:     activity.NewActivityService(db, settingsService),
-		SettingsService:     settingsService,
-		RegistryService:     registryService,
-		DockerService:       docker.NewDockerClientService(t.Context(), nil, settingsService, docker.ClientOptions{}).WithClient(newImageUpdateTestDockerClient(t, dockerServer)),
-		NotificationService: newTestNotificationService(t, db),
-	})
-
-	scanCtx, cancel := context.WithTimeout(t.Context(), time.Second)
-	defer cancel()
-	_, err = svc.checkContainerTagUpdates(scanCtx, []string{imageRefs["fast"], imageRefs["slow"]}, nil)
-	require.ErrorContains(t, err, context.DeadlineExceeded.Error())
-	var records []ImageUpdateRecord
-	require.NoError(t, db.Find(&records).Error)
-	require.Len(t, records, 1, "only the check that finished before the scan deadline is stored")
-	require.Equal(t, "container::fast", records[0].ID)
-	require.True(t, records[0].HasUpdate)
-	require.Equal(t, "1.1.0", mo.PointerToOption(records[0].LatestVersion).OrEmpty())
-	require.Empty(t, mo.PointerToOption(records[0].LastError).OrEmpty(), "a stored result must not be overwritten by the cancellation")
+	_, _ = svc.CheckImageUpdate(t.Context(), imageRef)
+	require.Zero(t, tagListings.Load(), "legacy policy labels never request another tag")
 }
 
 func TestImageUpdateService_RunImageCheckExhaustedRateLimitKeepsPreviousResult(t *testing.T) {
@@ -3240,7 +2977,7 @@ func TestImageUpdateService_RunImageCheckReportsPartialFailure(t *testing.T) {
 	require.Len(t, outcome.Targets, 1)
 	assert.Equal(t, deniedRef, outcome.Targets[0].ID)
 	assert.Equal(t, types.RunStatusFailed, outcome.Targets[0].Status)
-	require.Len(t, outcome.Steps, 5)
+	require.Len(t, outcome.Steps, 4)
 
 	results, err := svc.CheckImages(t.Context(), request, nil)
 	require.NoError(t, err)

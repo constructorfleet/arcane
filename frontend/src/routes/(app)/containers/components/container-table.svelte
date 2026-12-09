@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { useQueryClient, type QueryKey } from '@tanstack/svelte-query';
 	import { mode } from 'mode-watcher';
@@ -12,7 +11,7 @@
 	import ActionMenuItem from '#lib/components/arcane-table/cells/action-menu-item.svelte';
 	import DetailLinksMenu from '#lib/components/arcane-table/detail-links-menu.svelte';
 	import { environmentColumns } from '#lib/components/arcane-table/environment-column.js';
-	import type { ColumnSpec, BulkAction } from '#lib/components/arcane-table/index.js';
+	import type { ColumnSpec } from '#lib/components/arcane-table/index.js';
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
 	import ResourceNameLink from '#lib/components/arcane-table/resource-name-link.svelte';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
@@ -59,10 +58,9 @@
 	import type { ContainerPaginatedResponse, ContainerSummary } from '#lib/types/container.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { hasPermission } from '#lib/utils/auth.js';
-	import { hasAnyLoadingState } from '#lib/utils/bulk-actions.js';
 	import { createContainerUpdateActivityTracker } from '#lib/utils/container-update-activities.js';
 	import { COMPOSE_PROJECT_LABEL, getContainerIpAddresses, getThemedIconUrl, parseImageRef } from '#lib/utils/docker.js';
-	import { type EnvironmentPage, type EnvironmentRow, hasShownPermission, listScopes, rowKey } from '#lib/utils/environments.js';
+	import { type EnvironmentPage, type EnvironmentRow, listScopes, rowKey } from '#lib/utils/environments.js';
 	import { formatDateTimeShort } from '#lib/utils/formatting.js';
 	import { quadletUnitHref } from '#lib/utils/podman.js';
 	import { resourceDetailHref } from '#lib/utils/resource-navigation.js';
@@ -96,7 +94,6 @@
 	let {
 		scope,
 		containers,
-		selectedIds = $bindable(),
 		requestOptions = $bindable(),
 		groupByProject = $bindable(false),
 		withoutFilters = false,
@@ -112,7 +109,6 @@
 		/** Shown-environments scope the rows were loaded for. */
 		scope: string;
 		containers: ContainerPage;
-		selectedIds: string[];
 		requestOptions: SearchPaginationSortRequest;
 		groupByProject?: boolean;
 		withoutFilters?: boolean;
@@ -136,14 +132,6 @@
 	}
 
 	const actionStatus = $state<Record<string, ActionStatus>>({});
-
-	const isBulkLoading = $state({
-		start: false,
-		stop: false,
-		restart: false,
-		remove: false,
-		update: false
-	});
 
 	const statsManager = new ContainerStatsManager();
 	const queryClient = useQueryClient();
@@ -219,31 +207,14 @@
 		};
 	}
 
-	const {
-		performContainerAction,
-		handleRemoveContainer,
-		handleUpdateContainer,
-		handleBulkStart,
-		handleBulkStop,
-		handleBulkRestart,
-		handleBulkRemove,
-		handleBulkUpdate
-	} = createContainerActions({
-		setSelectedIds: (next) => {
-			selectedIds = next;
-		},
+	const { performContainerAction, handleRemoveContainer, handleUpdateContainer } = createContainerActions({
 		refreshContainers: invalidateContainers,
 		actionStatus,
-		isBulkLoading,
-		scope: () => scope,
 		onUpdateAccepted: (activity) => {
 			if (updateTableMounted) updateActivities.accept(activity);
 		},
 		canRefreshUpdates: () => updateTableMounted && scope === environmentStore.shownKey
 	});
-
-	const isAnyLoading = $derived(hasAnyLoadingState(actionStatus, isBulkLoading));
-	const isBulkActionRunning = $derived(Object.values(isBulkLoading).some(Boolean));
 
 	let mobileFieldVisibility = $state<Record<string, boolean>>({});
 	let tablePreferences = $state<{
@@ -302,52 +273,6 @@
 		);
 		return () => resourcePoller.stop();
 	});
-	const canUpdateContainers = $derived(hasShownPermission('image-updates:apply'));
-	const canStartContainers = $derived(hasShownPermission('containers:start'));
-	const canStopContainers = $derived(hasShownPermission('containers:stop'));
-	const canRestartContainers = $derived(hasShownPermission('containers:restart'));
-	const canDeleteContainers = $derived(hasShownPermission('containers:delete'));
-	const canConvertToCompose = $derived(hasShownPermission('projects:create'));
-	const selectedEnvironmentIds = $derived(
-		new Set(containers.data?.filter((c) => selectedIds?.includes(rowKey(c))).map((c) => c.environmentId))
-	);
-
-	function handleBulkConvert(ids: string[]) {
-		const convertible = (containers.data ?? []).filter(
-			(c) =>
-				ids.includes(rowKey(c)) &&
-				!c.adoptedSource &&
-				!c.labels?.[COMPOSE_PROJECT_LABEL] &&
-				!c.labels?.['com.docker.swarm.service.id'] &&
-				!c.redeployDisabled &&
-				hasPermission('projects:create', c.environmentId)
-		);
-		if (convertible.length === 0) return;
-		const fromEnv = encodeURIComponent(convertible[0]!.environmentId);
-		goto(
-			resourceDetailHref(
-				resolve(`/(app)/projects/new?fromContainers=${convertible.map((c) => c.id).join(',')}&fromEnv=${fromEnv}`)
-			)
-		);
-	}
-
-	function filterUpdatableContainerIds() {
-		return selectedIds?.filter((id) => {
-			const container = containers.data?.find((c) => rowKey(c) === id);
-			return !!container?.labels?.[COMPOSE_PROJECT_LABEL] && container.updateInfo?.hasUpdate;
-		});
-	}
-
-	function handleSelectedBulkUpdate(ids: string[]) {
-		const validUpdateIds = filterUpdatableContainerIds();
-
-		if (!validUpdateIds?.length) {
-			return;
-		}
-
-		handleBulkUpdate(validUpdateIds, ids);
-	}
-
 	// Mounted only while a row is targeted, so each open gets fresh state.
 	let killTarget = $state<ContainerRow | null>(null);
 
@@ -503,98 +428,6 @@
 		{ id: 'ports', label: m.common_ports(), defaultVisible: true },
 		{ id: 'created', label: m.common_created(), defaultVisible: false }
 	];
-
-	const bulkActions = $derived.by<BulkAction[]>(() => [
-		...(canStartContainers
-			? [
-					{
-						id: 'start',
-						label: m.containers_bulk_start({
-							count: selectedIds?.length ?? 0
-						}),
-						action: 'start' as const,
-						onclick: handleBulkStart,
-						loading: isBulkLoading.start,
-						disabled: !resourcesCurrent || isAnyLoading,
-						icon: PlayIcon
-					}
-				]
-			: []),
-		...(canUpdateContainers && filterUpdatableContainerIds()?.length > 0
-			? [
-					{
-						id: 'update',
-						label: m.containers_bulk_update({
-							count: filterUpdatableContainerIds()?.length ?? 0
-						}),
-						action: 'update' as const,
-						onclick: handleSelectedBulkUpdate,
-						loading: isBulkLoading.update,
-						disabled: !resourcesCurrent || isAnyLoading,
-						icon: UpdateIcon
-					}
-				]
-			: []),
-		...(canStopContainers
-			? [
-					{
-						id: 'stop',
-						label: m.containers_bulk_stop({
-							count: selectedIds?.length ?? 0
-						}),
-						action: 'stop' as const,
-						onclick: handleBulkStop,
-						loading: isBulkLoading.stop,
-						disabled: !resourcesCurrent || isAnyLoading,
-						icon: StopIcon
-					}
-				]
-			: []),
-		...(canRestartContainers
-			? [
-					{
-						id: 'restart',
-						label: m.containers_bulk_restart({
-							count: selectedIds?.length ?? 0
-						}),
-						action: 'restart' as const,
-						onclick: handleBulkRestart,
-						loading: isBulkLoading.restart,
-						disabled: !resourcesCurrent || isAnyLoading,
-						icon: RefreshIcon
-					}
-				]
-			: []),
-		...(canDeleteContainers
-			? [
-					{
-						id: 'remove',
-						label: m.containers_bulk_remove({
-							count: selectedIds?.length ?? 0
-						}),
-						action: 'remove' as const,
-						onclick: handleBulkRemove,
-						loading: isBulkLoading.remove,
-						disabled: !resourcesCurrent || isAnyLoading,
-						icon: TrashIcon
-					}
-				]
-			: []),
-		...(canConvertToCompose
-			? [
-					{
-						id: 'convert',
-						label: m.containers_bulk_convert({
-							count: selectedIds?.length ?? 0
-						}),
-						action: 'base' as const,
-						onclick: handleBulkConvert,
-						disabled: !resourcesCurrent || isAnyLoading || selectedEnvironmentIds.size > 1,
-						icon: ProjectsIcon
-					}
-				]
-			: [])
-	]);
 
 	function getGroupIcon(_groupName: string) {
 		return ProjectsIcon;
@@ -829,7 +662,7 @@
 {/snippet}
 
 {#snippet GridStateActions(item: ContainerRow, status: ActionStatus)}
-	{#if canStartContainers || canStopContainers}
+	{#if hasPermission('containers:start', item.environmentId) || hasPermission('containers:stop', item.environmentId)}
 		<span class="flex size-7 shrink-0 items-center justify-center">
 			{#if !status && item.state !== 'running' && hasPermission('containers:start', item.environmentId)}
 				<ArcaneButton
@@ -838,7 +671,7 @@
 					size="icon"
 					class="size-7 text-success! hover:bg-success/10"
 					onclick={() => performContainerAction('start', item.id, item.environmentId)}
-					disabled={!resourcesCurrent || isBulkActionRunning}
+					disabled={!resourcesCurrent}
 					icon={PlayIcon}
 					title={m.common_start()}
 				/>
@@ -849,14 +682,14 @@
 					size="icon"
 					class="size-7 text-muted-foreground! hover:bg-destructive/10 hover:text-destructive!"
 					onclick={() => performContainerAction('stop', item.id, item.environmentId)}
-					disabled={!resourcesCurrent || isBulkActionRunning}
+					disabled={!resourcesCurrent}
 					title={m.common_stop()}
 					icon={StopIcon}
 				/>
 			{/if}
 		</span>
 	{/if}
-	{#if canUpdateContainers}
+	{#if hasPermission('image-updates:apply', item.environmentId)}
 		<span class="flex size-7 shrink-0 items-center justify-center">
 			{@render StateUpdateAction(item, status)}
 		</span>
@@ -871,7 +704,7 @@
 			size="icon"
 			class="size-7"
 			onclick={() => handleUpdateContainer(item)}
-			disabled={!resourcesCurrent || isBulkActionRunning}
+			disabled={!resourcesCurrent}
 			title={m.update_container()}
 			icon={UpdateIcon}
 		/>
@@ -886,9 +719,6 @@
 		imageRef={item.image}
 		containerId={item.id}
 		environmentId={item.environmentId}
-		tagUpdates={item.updateStrategy
-			? item.updateStrategy !== 'digest'
-			: item.labels?.['com.getarcaneapp.arcane.updater.strategy']?.trim() === 'tag'}
 		repo={imageRef.repo}
 		tag={imageRef.tag}
 		debugHasUpdate={false}
@@ -1052,7 +882,7 @@
 		<RowActionsMenu name={getContainerDisplayName(item)}>
 			<DetailLinksMenu
 				related={item.labels['com.docker.swarm.service.id'] ? ownershipLinks : undefined}
-				disabled={isBulkActionRunning || !!status}
+				disabled={!!status}
 				href={resourceDetailHref(
 					resolve(`/(app)/containers/[containerId]?env=${encodeURIComponent(envId)}`, { containerId: item.id })
 				)}
@@ -1080,14 +910,14 @@
 				]}
 			/>
 
-			<ContainerSourceItem {item} environmentId={envId} disabled={isBulkActionRunning || !!status} />
+			<ContainerSourceItem {item} environmentId={envId} disabled={!!status} />
 
 			<DropdownMenu.Separator />
 
 			{#if !inlineStateActions && item.labels?.[COMPOSE_PROJECT_LABEL] && item.updateInfo?.hasUpdate && hasPermission('image-updates:apply', envId)}
 				<ActionMenuItem
 					onclick={() => handleUpdateContainer(item)}
-					disabled={isBulkActionRunning || !!status}
+					disabled={!!status}
 					icon={UpdateIcon}
 					label={status === 'updating' ? '' : m.common_update()}
 					loading={status === 'updating'}
@@ -1097,7 +927,7 @@
 				<IfPermitted perm="containers:pause" {envId}>
 					<ActionMenuItem
 						onclick={() => performContainerAction('unpause', item.id, envId)}
-						disabled={isBulkActionRunning || !!status}
+						disabled={!!status}
 						icon={PlayIcon}
 						label={m.common_unpause()}
 						loading={status === 'unpausing'}
@@ -1107,7 +937,7 @@
 				{#if !inlineStateActions && hasPermission('containers:start', envId)}
 					<ActionMenuItem
 						onclick={() => performContainerAction('start', item.id, envId)}
-						disabled={isBulkActionRunning || !!status}
+						disabled={!!status}
 						icon={PlayIcon}
 						label={m.common_start()}
 						loading={status === 'starting'}
@@ -1121,7 +951,7 @@
 							label={m.common_stop()}
 							onclick={() => performContainerAction('stop', item.id, envId)}
 							loading={status === 'stopping'}
-							disabled={isBulkActionRunning || !!status}
+							disabled={!!status}
 						/>
 					</IfPermitted>
 				{/if}
@@ -1132,14 +962,14 @@
 						label={m.common_restart()}
 						onclick={() => performContainerAction('restart', item.id, envId)}
 						loading={status === 'restarting'}
-						disabled={isBulkActionRunning || !!status}
+						disabled={!!status}
 					/>
 				</IfPermitted>
 
 				<IfPermitted perm="containers:pause" {envId}>
 					<ActionMenuItem
 						onclick={() => performContainerAction('pause', item.id, envId)}
-						disabled={isBulkActionRunning || !!status}
+						disabled={!!status}
 						icon={PauseIcon}
 						label={m.common_pause()}
 						loading={status === 'pausing'}
@@ -1148,7 +978,7 @@
 			{/if}
 
 			{#if (item.state === 'running' || item.state === 'paused') && hasPermission('containers:kill', envId)}
-				<DropdownMenu.Item onclick={() => openKillDialog(item)} disabled={isBulkActionRunning || !!status}>
+				<DropdownMenu.Item onclick={() => openKillDialog(item)} disabled={!!status}>
 					<ZapIcon class="size-4" />
 					{m.common_kill()}
 				</DropdownMenu.Item>
@@ -1162,7 +992,7 @@
 					label={m.common_remove()}
 					onclick={() => handleRemoveContainer(item.id, getContainerDisplayName(item), envId)}
 					loading={status === 'removing'}
-					disabled={isBulkActionRunning || !!status}
+					disabled={!!status}
 					destructive
 				/>
 			</IfPermitted>
@@ -1194,8 +1024,8 @@
 			: 'arcane-container-agent-scoped-table'}
 	items={containers}
 	bind:requestOptions={() => tableRequestOptions, (next) => (requestOptions = withSupportedSort(next))}
-	bind:selectedIds
 	bind:mobileFieldVisibility
+	selectionDisabled={true}
 	bind:customSettings
 	bind:columnVisibility
 	bind:viewMode
@@ -1205,7 +1035,6 @@
 	{refreshError}
 	{columns}
 	{mobileFields}
-	{bulkActions}
 	rowActions={RowActions}
 	mobileCard={ContainerMobileCardSnippet}
 	customViewOptions={CustomViewOptions}

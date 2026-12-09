@@ -35,9 +35,7 @@ import (
 	"kit.getarcane.app/docker/compat"
 	dockertypes "kit.getarcane.app/docker/types"
 	"kit.getarcane.app/sys/cgroup"
-	"kit.getarcane.app/updater"
 	"kit.getarcane.app/updater/labels"
-	"kit.getarcane.app/updater/pkg/utils/tagpolicy"
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/container/children/stats"
@@ -2369,8 +2367,6 @@ func (s *ContainerService) BuildSummaries(
 	excluded := docker.ExcludedContainerNameSet(s.settingsService.GetStringSetting(ctx, "autoUpdateExcludedContainers"))
 	for _, dc := range containers {
 		summary := types.NewContainerSummary(dc)
-		policy := updater.DefaultLabelPolicy().TagPolicy(dc.Labels)
-		resolved, policyErr := tagpolicy.Resolve(dc.Image, policy)
 		hidden, _ := kit.ParseBool(dc.Labels[selfcontainer.HiddenResourceLabel])
 		items = append(items, types.ContainerSummary{ //exhaustruct:enforce
 			AdoptedSource:   nil,
@@ -2390,7 +2386,7 @@ func (s *ContainerService) BuildSummaries(
 			Mounts:          summary.Mounts,
 			IconLightURL:    summary.IconLightURL,
 			IconDarkURL:     summary.IconDarkURL,
-			UpdateStrategy:  kit.Ternary(policyErr != nil, cmp.Or(policy.Strategy, "auto"), resolved.Strategy),
+			UpdateStrategy:  "digest",
 			UpdateInfo:      updateInfoMap[dc.ID],
 			RedeployDisabled: labels.ShouldDisableArcaneServerRedeploy(labels.RedeployCheck{
 				CurrentErr:         currentContainerErr,

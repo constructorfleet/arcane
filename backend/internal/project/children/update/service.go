@@ -23,8 +23,6 @@ import (
 	"kit.getarcane.app"
 	"kit.getarcane.app/acfs"
 	acfstypes "kit.getarcane.app/acfs/types"
-	"kit.getarcane.app/updater"
-	"kit.getarcane.app/updater/pkg/utils/tagpolicy"
 	"kit.getarcane.app/updater/refs"
 	updatertypes "kit.getarcane.app/updater/types"
 
@@ -32,7 +30,6 @@ import (
 	"getarcane.dev/arcane/v3/internal/docker"
 	"getarcane.dev/arcane/v3/internal/kv"
 	"getarcane.dev/arcane/v3/internal/registry"
-	"getarcane.dev/arcane/v3/pkg/imageref"
 	"getarcane.dev/arcane/v3/pkg/projects"
 	"getarcane.dev/types/v3"
 )
@@ -523,63 +520,6 @@ func EnsureProjectEnvReadable(ctx context.Context, projectsDirectory, projectPat
 			cfgErr.GID,
 		),
 	)
-}
-
-func (s *Service) ImageChanges(ctx context.Context, effective *composetypes.Project, servicesToUpdate []string, gitOpsManaged bool) (map[string]updatertypes.ServiceImageChange, error) {
-	policy := updater.DefaultLabelPolicy()
-	selected := projects.NormalizeBuildSelections(servicesToUpdate)
-	changes := make(map[string]updatertypes.ServiceImageChange)
-	for _, key := range effective.ServiceNames() {
-		service := effective.Services[key]
-		if !projects.ServiceSelected(selected, key) || imageref.IsUpdateCheckDisabled(service.Labels) {
-			continue
-		}
-		configuredPolicy := policy.TagPolicy(service.Labels)
-		if service.Build != nil && (configuredPolicy.Strategy == "" || configuredPolicy.Strategy == "auto") && configuredPolicy.Constraint == "" && configuredPolicy.TagPattern == "" {
-			continue
-		}
-		if configuredPolicy.Strategy == "tag" && (refs.IsDigestPinnedReference(service.Image) || refs.IsImageIDLikeReference(service.Image)) {
-			return nil, fmt.Errorf("service %s has an immutable image reference", service.Name)
-		}
-		tagPolicy, err := tagpolicy.Resolve(service.Image, configuredPolicy)
-		if err != nil {
-			return nil, fmt.Errorf("resolve service %s update policy: %w", service.Name, err)
-		}
-		if tagPolicy.Strategy == "digest" {
-			continue
-		}
-		switch {
-		case service.Build != nil:
-			return nil, fmt.Errorf("tag discovery is unsupported for locally built service %s", service.Name)
-		case gitOpsManaged:
-			return nil, errors.New("tag updates cannot edit a GitOps-managed project; update image tags in the source repository")
-		case refs.IsDigestPinnedReference(service.Image) || refs.IsImageIDLikeReference(service.Image):
-			return nil, fmt.Errorf("service %s has an immutable image reference", service.Name)
-		}
-		parsed, err := refs.NormalizeReference(service.Image)
-		if err != nil {
-			return nil, fmt.Errorf("parse service %s image: %w", service.Name, err)
-		}
-		credentials, err := s.credentials(ctx)
-		if err != nil {
-			return nil, err
-		}
-		tags, err := s.registryService.ListImageTags(ctx, service.Image, credentials)
-		if err != nil {
-			return nil, fmt.Errorf("list service %s image tags: %w", service.Name, err)
-		}
-		selected, err := tagpolicy.Select(parsed.Tag, tags, tagPolicy)
-		if err != nil {
-			return nil, fmt.Errorf("select service %s image tag: %w", service.Name, err)
-		}
-		if selected != parsed.Tag {
-			changes[key] = updatertypes.ServiceImageChange{
-				ExpectedRef: service.Image,
-				TargetRef:   parsed.RegistryHost + "/" + parsed.Repository + ":" + selected,
-			}
-		}
-	}
-	return changes, nil
 }
 
 func (s *Service) ApplyImageChanges(ctx context.Context, projectPath string, effective *composetypes.Project, changes map[string]updatertypes.ServiceImageChange) ([]string, error) {

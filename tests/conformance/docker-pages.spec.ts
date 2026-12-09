@@ -442,6 +442,8 @@ test('container Related resources lazily resolves exact service ownership and om
 	await expect(
 		page.getByRole('link', { name: containerSummary.names[0]!, exact: true }).first()
 	).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Update Containers', exact: true })).toHaveCount(0);
+	await expect(page.getByRole('checkbox', { name: /Select (all|row)/i })).toHaveCount(0);
 	expect(api.requests.some((request) => request.path === '/swarm/services/service-1')).toBe(false);
 	await page
 		.getByRole('button', { name: `Actions for ${containerSummary.names[0]}`, exact: true })

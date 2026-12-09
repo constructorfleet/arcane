@@ -1,3 +1,12 @@
+# 3.0.1-cf.136
+
+- Keep Stack Deploy on the correct saved Compose during navigation and when returning from Continuous Deployment configuration. Use the standard spacing between the rule and the document.
+- Explain reusable values, local overrides, and recovery copies of external Swarm configs and secrets on the Reusable values tab.
+- Keep lifecycle actions on individual Projects and Containers. Remove inventory selection and page-wide update actions.
+- Offer Force update for running Services and image refresh for managed running Stacks and Services. Image refresh resolves the current deployed tag, applies only digest changes, and preserves pending source edits. Explicit digest pins and previously deployed digest references whose original tag cannot be verified are skipped.
+- Keep Arcane's inherited Container and Project updater on the configured image tag. Change tags by editing the deployment source.
+- Verified the affected workflows in desktop and mobile browser checks. Isolated Swarm registry tests covered single-Service and Stack digest refresh, pinned images, unchanged Service settings, saved source preservation, and repeated refresh of an unchanged digest.
+
 # 3.0.1-cf.135
 
 - Clear Stack import warnings as each secret becomes deployable. HiveMind can provision a cluster deployment key when a temporary repository key unlocks a secret and the cluster has no key. Choosing to keep the repository key uses it directly.

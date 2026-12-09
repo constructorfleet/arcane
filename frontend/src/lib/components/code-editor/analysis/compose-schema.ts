@@ -138,20 +138,7 @@ const ARCANE_TAG_COMPLETIONS: ArcaneCompletionSpec[] = [
 const ARCANE_TAG_COLORS = ['gray', 'purple', 'blue', 'green', 'yellow', 'orange', 'red', 'pink'];
 
 function getUpdaterCompletionSpecs(): ArcaneCompletionSpec[] {
-	return [
-		{ label: 'enabled', detail: m.editor_compose_updater_enabled_detail(), info: m.editor_compose_updater_enabled_info() },
-		{ label: 'strategy', detail: m.editor_compose_updater_strategy_detail(), info: m.editor_compose_updater_strategy_info() },
-		{
-			label: 'constraint',
-			detail: m.editor_compose_updater_constraint_detail(),
-			info: m.editor_compose_updater_constraint_info()
-		},
-		{
-			label: 'tag-pattern',
-			detail: m.editor_compose_updater_tag_pattern_detail(),
-			info: m.editor_compose_updater_tag_pattern_info()
-		}
-	];
+	return [{ label: 'enabled', detail: m.editor_compose_updater_enabled_detail(), info: m.editor_compose_updater_enabled_info() }];
 }
 
 function getUpdaterPathIndex(path: Array<string | number>): number {
@@ -433,8 +420,7 @@ function getArcaneSchemaDocForPath(path: Array<string | number>): SchemaDoc | nu
 			if (field)
 				return {
 					title: `${title}.${field.label}`,
-					description: field.info,
-					...(field.label === 'strategy' ? { defaultValue: 'digest' } : {})
+					description: field.info
 				};
 		}
 		return null;
@@ -548,11 +534,7 @@ export function getEnumValueCompletions(schema: SchemaObject | null, path: Array
 	const updaterPathIndex = getUpdaterPathIndex(path);
 	if (updaterPathIndex >= 0 && path.length === updaterPathIndex + 2) {
 		const field = path[updaterPathIndex + 1];
-		if (field === 'strategy') {
-			values.add('auto');
-			values.add('digest');
-			values.add('tag');
-		} else if (field === 'enabled') {
+		if (field === 'enabled') {
 			values.add('true');
 			values.add('false');
 		}

@@ -1238,7 +1238,7 @@ func TestRecoverInterruptedRedeploys(t *testing.T) {
 	}
 }
 
-func TestBuildSummariesUsesContainerTagPolicyUpdates(t *testing.T) {
+func TestBuildSummariesReportsDigestUpdates(t *testing.T) {
 	settingsService, err := settings.NewSettingsService(settings.SettingsServiceParams{
 		Ctx:    t.Context(),
 		DB:     setupProjectTestDB(t),
@@ -1261,16 +1261,16 @@ func TestBuildSummariesUsesContainerTagPolicyUpdates(t *testing.T) {
 	// The lookup keys results by container ID; containers opted out of checks have no entry.
 	updates := map[string]*types.ImageUpdateInfo{
 		"first":     {HasUpdate: true, UpdateType: "digest"},
-		"second":    {HasUpdate: true, UpdateType: "tag", LatestVersion: "4.0.0"},
+		"second":    {HasUpdate: true, UpdateType: "digest", LatestVersion: "3.1.0"},
 		"digest":    {HasUpdate: true, UpdateType: "digest"},
 		"opted-out": {HasUpdate: true, UpdateType: "digest"},
 	}
 	items := service.BuildSummaries(t.Context(), containers, updates, "", nil)
 	require.Equal(t, "digest", items[0].UpdateStrategy, "an unlabeled container follows the digest")
-	require.Equal(t, "tag", items[1].UpdateStrategy)
+	require.Equal(t, "digest", items[1].UpdateStrategy)
 	require.Equal(t, "digest", items[3].UpdateStrategy)
 	require.Equal(t, "digest", items[0].UpdateInfo.UpdateType)
-	require.Equal(t, "4.0.0", items[1].UpdateInfo.LatestVersion)
+	require.Equal(t, "3.1.0", items[1].UpdateInfo.LatestVersion)
 	require.Nil(t, items[2].UpdateInfo)
 	require.Equal(t, "digest", items[3].UpdateInfo.UpdateType)
 
@@ -2259,7 +2259,7 @@ func TestContainerMutationsRefuseQuadletContainers(t *testing.T) {
 	require.Empty(t, systemd.calls)
 }
 
-func TestPendingContainerCountUsesScopedTagRecords(t *testing.T) {
+func TestPendingContainerCountIgnoresLegacyTagRecords(t *testing.T) {
 	db := setupProjectTestDB(t)
 	tagLabels := map[string]string{labels.LabelUpdateStrategy: "auto"}
 	records := []imageupdate.ImageUpdateRecord{
@@ -2287,27 +2287,27 @@ func TestPendingContainerCountUsesScopedTagRecords(t *testing.T) {
 	}
 	count, err := service.CountPendingUpdates(t.Context(), containers)
 	require.NoError(t, err)
-	require.Equal(t, 1, count)
-	containers = append(containers, container.Summary{ID: "digest", Image: "app:latest", ImageID: "shared"})
+	require.Zero(t, count, "legacy tag records and unrelated tags do not count")
+	containers = append(containers, container.Summary{ID: "digest", Image: "app:stable", ImageID: "shared"})
 	count, err = service.CountPendingUpdates(t.Context(), containers)
 	require.NoError(t, err)
-	require.Equal(t, 2, count, "a digest record under another tag of the running image counts")
-	containers = append(containers, container.Summary{ID: "digest-twin", Image: "app:latest", ImageID: "shared"})
+	require.Equal(t, 1, count, "the configured tag has a digest update")
+	containers = append(containers, container.Summary{ID: "digest-twin", Image: "app:stable", ImageID: "shared"})
 	count, err = service.CountPendingUpdates(t.Context(), containers)
 	require.NoError(t, err)
-	require.Equal(t, 3, count, "separate containers sharing one image each count once")
-	containers[0].Labels[labels.LabelUpdater] = "off"
+	require.Equal(t, 2, count, "separate containers sharing one tag each count once")
+	containers[2].Labels = map[string]string{labels.LabelUpdater: "off"}
 	count, err = service.CountPendingUpdates(t.Context(), containers)
 	require.NoError(t, err)
-	require.Equal(t, 3, count, "disabling automatic installation keeps the pending update visible")
-	containers[0].Labels[imageref.UpdateCheckLabel] = "false"
+	require.Equal(t, 2, count, "disabling automatic installation keeps the pending update visible")
+	containers[2].Labels[imageref.UpdateCheckLabel] = "false"
 	count, err = service.CountPendingUpdates(t.Context(), containers)
 	require.NoError(t, err)
-	require.Equal(t, 2, count, "disabling update checks suppresses the result")
-	containers[2].ImageID = ""
+	require.Equal(t, 1, count, "disabling update checks suppresses the result")
+	containers[3].ImageID = ""
 	count, err = service.CountPendingUpdates(t.Context(), containers)
 	require.NoError(t, err)
-	require.Equal(t, 1, count, "a missing runtime image ID inherits no digest check")
+	require.Zero(t, count, "missing runtime image identity does not inherit a digest check")
 }
 
 func TestAggregateContainerCountsSumsEnvironments(t *testing.T) {

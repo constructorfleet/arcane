@@ -10,7 +10,6 @@
 	import ContainerTable from '../../containers/components/container-table.svelte';
 
 	let { projectId, environmentId }: { projectId: string; environmentId: string } = $props();
-	let selectedIds = $state<string[]>([]);
 	let requestOptions = $state<SearchPaginationSortRequest>({ pagination: { page: 1, limit: 20 } });
 
 	const containers = createQuery(() =>
@@ -27,7 +26,6 @@
 		showEnvironment={false}
 		scope={environmentId}
 		containers={containers.data}
-		bind:selectedIds
 		bind:requestOptions
 		onRetry={() => containers.refetch()}
 		refreshError={containers.error}

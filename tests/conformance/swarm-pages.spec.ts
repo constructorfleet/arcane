@@ -1396,6 +1396,66 @@ for (const [surface, url] of [
 	['stack Services tab', '/swarm/stacks/observability?env=manager-a&tab=services'],
 	['service detail', '/swarm/services/service-1?env=manager-a']
 ] as const) {
+	test(`${surface} force updates only the current Service`, async ({ page }) => {
+		const api = await installResourcePageAPI(page, { responses: responses() });
+		let updates = 0;
+		await page.route(
+			'**/api/agents/manager-a/swarm/services/service-1?action=force-update',
+			async (route) => {
+				expect(route.request().method()).toBe('POST');
+				updates += 1;
+				await route.fulfill({ json: { success: true, data: { warnings: [] } } });
+			}
+		);
+		await page.goto(url);
+		const menu =
+			surface === 'service detail'
+				? page.getByRole('button', { name: 'More actions', exact: true })
+				: page.getByRole('button', { name: `Actions for ${serviceSummary.name}`, exact: true });
+		await menu.click();
+		await page.getByRole('menuitem', { name: 'Force update', exact: true }).click();
+		const dialog = page.getByRole('dialog', { name: 'Force update service' });
+		await expect(dialog.getByText(/Swarm will recreate this service’s tasks/)).toBeVisible();
+		expect(updates).toBe(0);
+		await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+		expect(updates).toBe(0);
+		await menu.click();
+		await page.getByRole('menuitem', { name: 'Force update', exact: true }).click();
+		await dialog.getByRole('button', { name: 'Force update', exact: true }).click();
+		await expect.poll(() => updates).toBe(1);
+		expect(api.mutations).toEqual([]);
+	});
+
+	test(`${surface} updates only the current Service image`, async ({ page }) => {
+		const api = await installResourcePageAPI(page, { responses: responses() });
+		let updates = 0;
+		await page.route(
+			'**/api/agents/manager-a/swarm/services/service-1/update-image',
+			async (route) => {
+				expect(route.request().method()).toBe('POST');
+				updates += 1;
+				await route.fulfill({
+					json: { success: true, data: { updated: 1, unchanged: 0, skipped: 0 } }
+				});
+			}
+		);
+		await page.goto(url);
+		const menu =
+			surface === 'service detail'
+				? page.getByRole('button', { name: 'More actions', exact: true })
+				: page.getByRole('button', { name: `Actions for ${serviceSummary.name}`, exact: true });
+		await menu.click();
+		const entry = page.getByRole('menuitem', { name: 'Update image', exact: true });
+		await expect(entry).toBeVisible();
+		await entry.click();
+		const dialog = page.getByRole('dialog', { name: 'Update image' });
+		await expect(dialog.getByText(/same tag/)).toBeVisible();
+		expect(updates).toBe(0);
+		await dialog.getByRole('button', { name: 'Update image', exact: true }).click();
+		await expect.poll(() => updates).toBe(1);
+		expect(api.mutations).toEqual([]);
+	});
+
 	test(`${surface} scales only the live service and offers its saved stack deployment`, async ({
 		page
 	}) => {
@@ -1427,6 +1487,57 @@ for (const [surface, url] of [
 		expect(api.mutations).toEqual([]);
 	});
 }
+
+for (const surface of ['list', 'details'] as const) {
+	test(`Stack ${surface} updates images separately from a saved-source deploy`, async ({
+		page
+	}) => {
+		const api = await installResourcePageAPI(page, { responses: responses() });
+		await page.goto(
+			surface === 'list'
+				? '/swarm/stacks?env=manager-a'
+				: '/swarm/stacks/observability?env=manager-a'
+		);
+		let updates = 0;
+		await page.route(
+			'**/api/agents/manager-a/swarm/stacks/observability/update-images',
+			async (route) => {
+				expect(route.request().method()).toBe('POST');
+				updates += 1;
+				await route.fulfill({
+					json: { success: true, data: { updated: 1, unchanged: 0, skipped: 0 } }
+				});
+			}
+		);
+		await page
+			.getByRole('button', {
+				name: surface === 'list' ? 'Actions for observability' : 'More actions',
+				exact: true
+			})
+			.click();
+		const entry = page.getByRole('menuitem', { name: 'Update images', exact: true });
+		await expect(entry).toBeVisible();
+		await entry.click();
+		const dialog = page.getByRole('dialog', { name: 'Update images' });
+		await expect(dialog.getByText(/same tag/)).toBeVisible();
+		await dialog.getByRole('button', { name: 'Update images', exact: true }).click();
+		await expect.poll(() => updates).toBe(1);
+		expect(api.mutations).toEqual([]);
+	});
+}
+
+test('read-only Service menus do not offer Force update', async ({ page }) => {
+	await installResourcePageAPI(page, {
+		permissions: ['swarm:read', 'swarm-services:list', 'swarm-services:read'],
+		responses: responses()
+	});
+	await page.goto('/swarm/services?env=manager-a');
+	await page
+		.getByRole('button', { name: `Actions for ${serviceSummary.name}`, exact: true })
+		.click();
+	await expect(page.getByRole('menuitem', { name: 'View Details', exact: true })).toBeVisible();
+	await expect(page.getByRole('menuitem', { name: 'Force update', exact: true })).toHaveCount(0);
+});
 
 test('service deployment identifies the owning stack before applying its saved source', async ({
 	page

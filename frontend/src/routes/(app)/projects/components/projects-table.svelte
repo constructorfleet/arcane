@@ -10,7 +10,7 @@
 	import ActionMenuItem from '#lib/components/arcane-table/cells/action-menu-item.svelte';
 	import DetailLinksMenu from '#lib/components/arcane-table/detail-links-menu.svelte';
 	import { environmentColumns } from '#lib/components/arcane-table/environment-column.js';
-	import type { ColumnSpec, MobileFieldVisibility, BulkAction } from '#lib/components/arcane-table/index.js';
+	import type { ColumnSpec, MobileFieldVisibility } from '#lib/components/arcane-table/index.js';
 	import { UniversalMobileCard } from '#lib/components/arcane-table/index.js';
 	import ResourceNameLink from '#lib/components/arcane-table/resource-name-link.svelte';
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
@@ -50,7 +50,6 @@
 	import type { Project, ProjectTagOption } from '#lib/types/project.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { hasPermission } from '#lib/utils/auth.js';
-	import { hasAnyLoadingState } from '#lib/utils/bulk-actions.js';
 	import { getStatusVariant, getThemedIconUrl } from '#lib/utils/docker.js';
 	import {
 		getProjectUpdateStatus,
@@ -58,7 +57,7 @@
 		getProjectUpdateTooltip,
 		getProjectUpdateVariant
 	} from '#lib/utils/docker.js';
-	import { type EnvironmentPage, type EnvironmentRow, hasShownPermission, rowKey } from '#lib/utils/environments.js';
+	import { type EnvironmentPage, type EnvironmentRow, rowKey } from '#lib/utils/environments.js';
 	import { capitalizeFirstLetter, formatOptionalDateTime, formatRelativeTime } from '#lib/utils/formatting.js';
 	import { projectContainerCounts } from '#lib/utils/project-container-counts.js';
 	import { resourceTableHref } from '#lib/utils/resource-navigation.js';
@@ -73,7 +72,6 @@
 
 	let {
 		projects,
-		selectedIds = $bindable(),
 		requestOptions = $bindable(),
 		withoutFilters = false,
 		showArchived = false,
@@ -84,7 +82,6 @@
 		emptyState
 	}: {
 		projects: EnvironmentPage<Paginated<Project>>;
-		selectedIds: string[];
 		requestOptions: SearchPaginationSortRequest;
 		withoutFilters?: boolean;
 		showArchived?: boolean;
@@ -98,13 +95,6 @@
 	const actionStatus = $state<Record<string, ActionStatus>>({});
 	let checkingProjectIds = $state<Record<string, boolean>>({});
 	let tagCatalog = $derived(availableTags);
-
-	const isBulkLoading = $state({
-		up: false,
-		down: false,
-		redeploy: false,
-		archive: false
-	});
 
 	const queryClient = useQueryClient();
 
@@ -155,40 +145,16 @@
 	}
 
 	let mobileFieldVisibility = $state<Record<string, boolean>>({});
-	const canDeployProject = $derived(hasShownPermission('projects:deploy'));
-	const canDownProject = $derived(hasShownPermission('projects:down'));
-	const canArchiveProject = $derived(hasShownPermission('projects:archive'));
-
-	const { performProjectAction, handleDestroyProject, handleBulkUp, handleBulkDown, handleBulkRedeploy, handleBulkArchive } =
-		createProjectActions({
-			getRequestOptions: () => requestOptions,
-			refreshProjects,
-			setSelectedIds: (next) => {
-				selectedIds = next;
-			},
-			actionStatus,
-			isBulkLoading
-		});
-
-	const isAnyLoading = $derived(hasAnyLoadingState(actionStatus, isBulkLoading));
-	const isBulkActionRunning = $derived(Object.values(isBulkLoading).some(Boolean));
+	const { performProjectAction, handleDestroyProject } = createProjectActions({ refreshProjects, actionStatus });
 	const showProjectsRoot = $derived(
 		new Set((projects?.data ?? []).flatMap((project) => (project.projectsRoot ? [project.projectsRoot] : []))).size > 1
 	);
-	const selectedProjects = $derived.by(() => (projects?.data ?? []).filter((project) => selectedIds?.includes(rowKey(project))));
-	const hasRedeployDisabledSelection = $derived.by(() => selectedProjects.some((project) => project.redeployDisabled));
-	const hasArchivedSelection = $derived.by(() => selectedProjects.some((project) => project.isArchived));
 	const isProjectArchiveBlocked = (project: Project) =>
 		Number(project.runningCount) > 0 ||
 		project.status === 'running' ||
 		project.status === 'partially running' ||
 		project.status === 'deploying' ||
 		project.status === 'restarting';
-	const hasRunningSelection = $derived.by(() => selectedProjects.some((project) => isProjectArchiveBlocked(project)));
-	const hasConfigurationBlockedSelection = $derived.by(() =>
-		selectedProjects.some((project) => project.configurationError?.blocksOperations)
-	);
-
 	const columns = $derived.by(
 		() =>
 			[
@@ -232,69 +198,6 @@
 		{ id: 'updatedAt', label: m.deployment_last_updated(), defaultVisible: true },
 		{ id: 'createdAt', label: m.common_created(), defaultVisible: false }
 	];
-
-	const selectionDisabledReason = $derived.by(() => {
-		if (hasConfigurationBlockedSelection) return m.env_file_unreadable_title();
-		if (hasArchivedSelection) return m.projects_archived_badge();
-		return undefined;
-	});
-	const redeployDisabledReason = $derived.by(() => {
-		if (selectionDisabledReason) return selectionDisabledReason;
-		if (hasRedeployDisabledSelection) return m.common_redeploy_disabled_arcane_self();
-		return undefined;
-	});
-	const archiveDisabledReason = $derived.by(() => {
-		if (hasRunningSelection) return m.projects_archive_requires_stopped();
-		if (hasArchivedSelection) return m.projects_archived_badge();
-		return undefined;
-	});
-
-	const bulkActions = $derived.by<BulkAction[]>(() => [
-		{
-			id: 'up',
-			label: m.projects_bulk_up({ count: selectedIds?.length ?? 0 }),
-			action: 'up',
-			onclick: handleBulkUp,
-			loading: isBulkLoading.up,
-			disabled: !canDeployProject || isAnyLoading || hasArchivedSelection || hasConfigurationBlockedSelection,
-			disabledReason: selectionDisabledReason,
-			icon: PlayIcon
-		},
-		{
-			id: 'down',
-			label: m.projects_bulk_down({ count: selectedIds?.length ?? 0 }),
-			action: 'down',
-			onclick: handleBulkDown,
-			loading: isBulkLoading.down,
-			disabled: !canDownProject || isAnyLoading || hasArchivedSelection || hasConfigurationBlockedSelection,
-			disabledReason: selectionDisabledReason,
-			icon: StopIcon
-		},
-		{
-			id: 'redeploy',
-			label: m.projects_bulk_redeploy({ count: selectedIds?.length ?? 0 }),
-			action: 'redeploy',
-			onclick: handleBulkRedeploy,
-			loading: isBulkLoading.redeploy,
-			disabled:
-				!canDeployProject ||
-				isAnyLoading ||
-				hasRedeployDisabledSelection ||
-				hasArchivedSelection ||
-				hasConfigurationBlockedSelection,
-			disabledReason: redeployDisabledReason,
-			icon: RedeployIcon
-		},
-		{
-			id: 'archive',
-			label: m.projects_bulk_archive({ count: selectedIds?.length ?? 0 }),
-			action: 'archive',
-			onclick: handleBulkArchive,
-			loading: isBulkLoading.archive,
-			disabled: !canArchiveProject || isAnyLoading || hasArchivedSelection || hasRunningSelection,
-			disabledReason: archiveDisabledReason
-		}
-	]);
 
 	function getRowArchivedTitle(item: ProjectRow, configurationBlocked: boolean): string | undefined {
 		if (configurationBlocked) return m.env_file_unreadable_title();
@@ -510,7 +413,7 @@
 	{@const status = actionStatus[rowKey(item)]}
 	{@const envId = item.environmentId}
 	{@const configurationBlocked = !!item.configurationError?.blocksOperations}
-	{@const lifecycleDisabled = item.isArchived || isBulkActionRunning || !!status || configurationBlocked}
+	{@const lifecycleDisabled = item.isArchived || !!status || configurationBlocked}
 	{@const archivedTitle = getRowArchivedTitle(item, configurationBlocked)}
 	<RowActionsMenu name={item.name}>
 		<DetailLinksMenu
@@ -635,7 +538,7 @@
 				{#if item.isArchived}
 					<ActionMenuItem
 						onclick={() => performProjectAction('unarchive', item.id, envId)}
-						disabled={isBulkActionRunning || !!status}
+						disabled={!!status}
 						icon={ContainersIcon}
 						label={m.projects_unarchive()}
 						loading={status === 'unarchiving'}
@@ -643,7 +546,7 @@
 				{:else}
 					<ActionMenuItem
 						onclick={() => performProjectAction('archive', item.id, envId)}
-						disabled={isProjectArchiveBlocked(item) || isBulkActionRunning || !!status}
+						disabled={isProjectArchiveBlocked(item) || !!status}
 						title={isProjectArchiveBlocked(item) ? m.projects_archive_requires_stopped() : undefined}
 						icon={ContainersIcon}
 						label={m.projects_archive()}
@@ -656,7 +559,7 @@
 				<ActionMenuItem
 					destructive
 					onclick={() => handleDestroyProject(item.id, envId)}
-					disabled={isBulkActionRunning || !!status}
+					disabled={!!status}
 					icon={TrashIcon}
 					label={m.compose_destroy()}
 					loading={status === 'destroying'}
@@ -689,15 +592,13 @@
 	persistKey="arcane-project-table"
 	items={projects}
 	bind:requestOptions
-	bind:selectedIds
 	bind:mobileFieldVisibility
+	selectionDisabled={true}
 	{withoutFilters}
 	{onRetry}
 	{refreshError}
 	{columns}
 	{mobileFields}
-	{bulkActions}
-	canSelectRow={(item) => !item.isDiscovered}
 	customToolbarActions={ArchivedToolbarAction}
 	rowActions={RowActions}
 	mobileCard={ProjectMobileCardSnippet}

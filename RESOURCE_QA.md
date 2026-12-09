@@ -1252,3 +1252,48 @@ files on the new host and left both hosts stopped until the explicit deploy.
 The new deploy started only on the selected host. A destination name collision
 preserved both saved sources and restored the original record to the active list.
 The original stopped source remains archived after a successful transfer.
+
+### Live QA follow-up for Projects and Stack deployment
+
+- [x] Removed selection, bulk actions, and Update Projects from the Projects
+      inventory. Desktop and mobile browser checks verified that the saved
+      Project menu retains its lifecycle actions and Deploy saved source
+      targets that Project. Discovered Projects still offer Onboard Project.
+- [x] Added the standard gap between the Continuous Deployment rule and
+      Compose. Browser checks covered saved Stacks with and without a rule.
+- [x] Reproduced Loading saved source getting stuck on client navigation
+      between Stacks. Saved source now follows the selected Stack and host
+      and a stalled request has a timeout. Returning from rule configuration
+      preserves the Deploy tab. Browser checks covered direct navigation,
+      returning from rule configuration, and recovering after a storage error.
+- [x] Renamed Shared inputs to Reusable values. The shared component explains
+      updating saved bundles, local overrides, and the recovery copies kept
+      for external Swarm configs and secrets. Verified in the compiled QA
+      browser suite. The same component and label are used for saved
+      standalone Swarm Services.
+
+- [x] Added Force update to the Service list, the Stack Services tab, and
+      Service details. Desktop and mobile tests confirmed cancellation, scoped
+      requests, and read-only behavior. An isolated Swarm test confirmed task
+      replacement with the same current Service spec apart from the force
+      counter, and an identical saved bundle.
+
+- [x] Removed selection, bulk controls, and Update Containers from the
+      Containers page. The shared Project Containers table uses the same
+      selection-free behavior. Desktop and mobile checks retained resource
+      and action menus.
+- [x] Added Update image for a managed running Service and Update images for
+      a managed running Stack. In isolated Swarm QA, a registry tag was moved
+      twice. The Service action updated only its own image digest. The Stack
+      action updated two Services and preserved an explicit digest pin. Other
+      deployment fields and pending saved edits were unchanged. Updating the
+      same digest again did not change any Service version.
+- [x] Retired Arcane's tag advancement from Container and Project checks and
+      updates. Existing tags stay in place. Go regression checks cover manual
+      updates, scheduled work, and stale tag-update records. In isolated QA,
+      an existing tag-strategy label and an available higher tag left the
+      Project on its current tag. The Container update and Project redeploy
+      each pulled a new digest under the current tag and left Compose intact.
+
+The UI fixes were also verified against an isolated Swarm on the QA preview.
+These items are outside the cf.135 SOPS import release.

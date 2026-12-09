@@ -24,6 +24,8 @@
 		VolumesIcon,
 		EditIcon,
 		RedeployIcon,
+		RefreshIcon,
+		UpdateIcon,
 		PlayIcon,
 		TrashIcon,
 		ConfigsIcon,
@@ -56,6 +58,7 @@
 	import { getSwarmServiceModeFromSpec, isSwarmServiceModeScalable } from '#lib/utils/docker.js';
 	import { contextualResourceHref, previousResourcePath } from '#lib/utils/resource-parent.js';
 	import { stackSourceOwnsService } from '#lib/utils/stack-resource-source.js';
+	import { confirmUpdateSwarmImages } from '#lib/utils/swarm-image-actions.js';
 	import { readSwarmPlacement } from '#lib/utils/swarm-placement.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 	import { swarmSourceAction, swarmSourceQuery } from '#lib/utils/workload-source.js';
@@ -66,11 +69,12 @@
 	import ServiceNetwork from '../components/service-network.svelte';
 	import ServiceOverview from '../components/service-overview.svelte';
 	import ServiceStorage from '../components/service-storage.svelte';
+	import { confirmForceUpdateService } from '../service-actions.js';
 
 	let { data } = $props();
 	let service = $derived(data?.service as SwarmServiceInspect);
 
-	const isLoading = $state({ rollback: false, remove: false, deploy: false });
+	const isLoading = $state({ rollback: false, remove: false, deploy: false, forceUpdate: false, updateImage: false });
 	let scaleTarget = $state<ServiceScaleTarget | null>(null);
 
 	let openingEdit = $state(false);
@@ -248,6 +252,47 @@
 						label: m.swarm_service_scale(),
 						icon: TasksIcon,
 						onclick: () => (scaleTarget = { id: service.id, environmentId: envId, name: serviceName, replicas: desiredReplicas })
+					}
+				]
+			: []),
+		...(canUpdateService && ownsSavedSource && (stackName || independent)
+			? [
+					{
+						id: 'update-image',
+						action: 'base' as const,
+						placement: 'menu' as const,
+						group: 'lifecycle' as const,
+						label: m.swarm_service_update_image(),
+						icon: UpdateIcon,
+						loading: isLoading.updateImage,
+						onclick: () =>
+							confirmUpdateSwarmImages({
+								target: { kind: 'service', id: service.id },
+								environmentId: envId,
+								setLoading: (loading) => (isLoading.updateImage = loading),
+								onSuccess: refreshData
+							})
+					}
+				]
+			: []),
+		...(canUpdateService
+			? [
+					{
+						id: 'force-update',
+						action: 'base' as const,
+						placement: 'menu' as const,
+						group: 'lifecycle' as const,
+						label: m.swarm_service_force_update_short(),
+						icon: RefreshIcon,
+						loading: isLoading.forceUpdate,
+						onclick: () =>
+							confirmForceUpdateService({
+								id: service.id,
+								name: serviceName,
+								environmentId: envId,
+								setLoading: (loading) => (isLoading.forceUpdate = loading),
+								onSuccess: refreshData
+							})
 					}
 				]
 			: []),

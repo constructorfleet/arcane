@@ -38,7 +38,6 @@
 		imageId?: string;
 		containerId?: string;
 		environmentId: string;
-		tagUpdates?: boolean;
 		imageRef?: string;
 		repo?: string;
 		tag?: string;
@@ -54,7 +53,6 @@
 		imageId,
 		containerId,
 		environmentId,
-		tagUpdates = false,
 		imageRef,
 		repo,
 		tag,
@@ -97,11 +95,6 @@
 			}
 			if (!result) throw new Error(m.images_update_check_failed());
 			if (containerId) {
-				if (tagUpdates) {
-					const scopedResult = result.containerUpdates?.[containerId];
-					if (!scopedResult) throw new Error(result.error || m.images_update_check_failed());
-					return { ...scopedResult, activityId: scopedResult.activityId ?? result.activityId };
-				}
 				return result.imageUpdate ?? result;
 			}
 			return result;

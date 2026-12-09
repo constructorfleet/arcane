@@ -326,6 +326,13 @@ type (
 		Warnings []string `json:"warnings,omitempty"`
 	}
 
+	SwarmImageRefreshResult struct {
+		Warnings  []string `json:"warnings,omitempty"`
+		Updated   int      `json:"updated"`
+		Unchanged int      `json:"unchanged"`
+		Skipped   int      `json:"skipped"`
+	}
+
 	SwarmServiceUpdateResponse struct {
 		Warnings []string `json:"warnings,omitempty"`
 	}
