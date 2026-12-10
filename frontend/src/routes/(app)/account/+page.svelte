@@ -16,6 +16,7 @@
 	import settingsStore from '#lib/stores/config-store.svelte.js';
 	import userStore from '#lib/stores/user-store.svelte.js';
 	import { GLOBAL_SCOPE } from '#lib/types/role.js';
+	import { showErrorToast } from '#lib/utils/api.js';
 	import { avatarUploadLimitBytes, prepareAvatarUploadFile } from '#lib/utils/avatar-upload.js';
 	import { getDefaultProfilePicture } from '#lib/utils/docker.js';
 	import { formatDate, formatRelativeTime } from '#lib/utils/formatting.js';
@@ -157,7 +158,7 @@
 			);
 			if (operationResult.error !== null) {
 				const err = operationResult.error;
-				toast.error(err instanceof Error ? err.message : m.account_avatar_upload_failed());
+				showErrorToast(m.account_avatar_upload_failed(), err);
 			}
 		} finally {
 			avatarUploading = false;
@@ -189,7 +190,7 @@
 			if (operationResult.error !== null) {
 				const err = operationResult.error;
 
-				toast.error(err instanceof Error ? err.message : m.account_avatar_remove_failed());
+				showErrorToast(m.account_avatar_remove_failed(), err);
 			}
 		} finally {
 			avatarUploading = false;

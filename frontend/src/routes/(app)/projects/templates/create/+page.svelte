@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
@@ -24,7 +25,7 @@
 	let { data } = $props();
 
 	let saving = $state(false);
-	let kind = $state<TemplateKind>('compose');
+	let kind = $state<TemplateKind>(untrack(() => data.kind));
 	let validation = $state({
 		composeHasErrors: false,
 		envHasErrors: false,
@@ -106,7 +107,7 @@
 		<label class="flex items-center gap-2 text-sm">
 			<span>{m.templates_type()}</span>
 			<select class="rounded-lg border border-input bg-background px-3 py-2" bind:value={kind} disabled={saving}>
-				{#each ['compose', 'stack', 'service'] as option (option)}
+				{#each ['compose', 'stack'] as option (option)}
 					<option value={option}>{templateKindLabel(option as TemplateKind)}</option>
 				{/each}
 			</select>

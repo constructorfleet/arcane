@@ -1439,7 +1439,8 @@ func classifySwarmStackError(err error, sharedVariables []types.EnvVariable) err
 	}
 	if slices.ContainsFunc(sharedVariables, func(variable types.EnvVariable) bool { return variable.IsSecret }) {
 		apiErr := common.ToAPIError(common.ClassifyDockerError(err))
-		return common.NewAPIError("Stack operation failed with shared secret inputs; check the original source and selected agent", apiErr.Code, apiErr.HTTPStatus())
+		message := cmp.Or(libswarm.StackValidationHint(err), "Stack operation failed with shared secret inputs; check the original source and selected agent")
+		return common.NewAPIError(message, apiErr.Code, apiErr.HTTPStatus())
 	}
 	return err
 }

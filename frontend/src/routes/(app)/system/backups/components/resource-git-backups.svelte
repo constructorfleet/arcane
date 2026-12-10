@@ -25,7 +25,7 @@
 	import type { GitOpsSync, GitOpsSyncCounts } from '#lib/types/gitops.js';
 	import type { GitOpsSyncCreate, GitOpsSyncUpdate } from '#lib/types/ui/gitops.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
-	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
+	import { handleApiResultWithCallbacks, showErrorToast } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { destinationEnvironmentId, readableEnvironments } from '#lib/utils/environments.js';
 	import { ResourceListPageState } from '#lib/utils/resource-list-page.svelte.js';
@@ -93,7 +93,7 @@
 		},
 		onError: (error, { target }) => {
 			const message = target || intent === 'schedule' ? m.resource_backup_schedule_save_failed() : m.backup_failed();
-			toast.error(message, { description: extractApiErrorMessage(error) });
+			showErrorToast(message, error);
 		}
 	}));
 

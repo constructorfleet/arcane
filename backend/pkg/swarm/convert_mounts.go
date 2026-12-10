@@ -215,11 +215,19 @@ func resolveFileObjectContent(
 			filename = filepath.Join(workingDir, filename)
 		}
 		bundle := acfs.Root{Path: root}
+		const hint = "A config or secret file is missing from the saved bundle, or its path leaves the bundle. Add the file and correct the Compose path."
 		logicalPath, err := bundle.LogicalPath(filename)
 		if err != nil {
-			return nil, err
+			return nil, &stackValidationHint{
+				error: fmt.Errorf("file %q must stay within the saved bundle: %w", fileConfig.File, err), message: hint,
+			}
 		}
 		data, err := bundle.ReadFile(ctx, logicalPath)
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, &stackValidationHint{
+				error: fmt.Errorf("file %q is missing from the saved bundle: %w", logicalPath, err), message: hint,
+			}
+		}
 		if err != nil {
 			return nil, err
 		}

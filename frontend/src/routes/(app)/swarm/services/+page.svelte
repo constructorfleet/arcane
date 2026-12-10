@@ -4,16 +4,12 @@
 
 	import { swarmEnvironmentsQueryOptions } from '#lib/components/swarm/swarm-environments.js';
 	import { ServicesIcon } from '#lib/icons/index.js';
-	import { ResourcePageLayout, type ActionButton, type StatCardConfig } from '#lib/layouts/index.js';
+	import { ResourcePageLayout, type StatCardConfig } from '#lib/layouts/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { swarmServiceListQuery } from '#lib/query/swarm.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
-	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
-	import { hasPermission } from '#lib/utils/auth.js';
-	import { createComposeResourceAction, createRefreshActionButtons } from '#lib/utils/resource-actions.js';
 	import { ResourceListPageState } from '#lib/utils/resource-list-page.svelte.js';
-	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	import SwarmServicesTable from './components/services-table.svelte';
 
@@ -34,29 +30,8 @@
 		};
 	});
 	const services = $derived(servicesQuery.data?.value ?? data.services);
-	const isRefreshing = $derived(servicesQuery.isFetching && !servicesQuery.isPending);
-
-	async function refresh() {
-		await swarmQuery.refetch();
-		await handleApiResultWithCallbacks({
-			result: await tryCatch(servicesQuery.refetch({ throwOnError: true })),
-			message: m.common_refresh_failed({ resource: m.services() })
-		});
-	}
 
 	const totalServices = $derived(services?.pagination?.totalItems ?? services?.data?.length ?? 0);
-
-	const canCreateService = $derived(
-		swarm.managers.some((env) => hasPermission('swarm-stacks:create', env.id) && hasPermission('swarm-services:create', env.id))
-	);
-	const actionButtons = $derived<ActionButton[]>([
-		...(canCreateService ? [createComposeResourceAction('service')] : []),
-		...createRefreshActionButtons({
-			refreshLabel: m.common_refresh(),
-			onRefresh: refresh,
-			refreshing: isRefreshing
-		})
-	]);
 
 	const statCards: StatCardConfig[] = $derived([
 		{
@@ -68,7 +43,7 @@
 	]);
 </script>
 
-<ResourcePageLayout title={m.services()} subtitle={m.swarm_services_subtitle()} {actionButtons} {statCards}>
+<ResourcePageLayout title={m.services()} subtitle={m.swarm_services_subtitle()} {statCards}>
 	{#snippet mainContent()}
 		<SwarmServicesTable
 			{services}

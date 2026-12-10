@@ -66,9 +66,14 @@ const (
 	lenientUndefinedPlaceholder = "/placeholder-undefined"
 )
 
-var ProjectFileCandidates = append(
-	append(slices.Clone(ComposeFileCandidates), ComposeOverrideFileCandidates...),
-	".env",
+var (
+	// ErrUndefinedComposeNetwork identifies a network reference error even when its value is redacted.
+	ErrUndefinedComposeNetwork = errors.New("the Compose file references an undeclared network")
+
+	ProjectFileCandidates = append(
+		append(slices.Clone(ComposeFileCandidates), ComposeOverrideFileCandidates...),
+		".env",
+	)
 )
 
 func IsProjectFile(filename string) bool {
@@ -192,6 +197,10 @@ func LoadComposeProjectFromContent(ctx context.Context, opts types.ComposeConten
 	protectedInputs := slices.ContainsFunc(opts.SharedVariables, func(variable types.EnvVariable) bool { return variable.IsSecret })
 	defer func() {
 		if protectedInputs && err != nil {
+			if errors.Is(err, ErrUndefinedComposeNetwork) {
+				err = ErrUndefinedComposeNetwork
+				return
+			}
 			err = errors.New("compose could not be loaded with shared secret inputs; check the original source and agent inputs")
 		}
 	}()
@@ -255,6 +264,9 @@ func LoadComposeProjectFromContent(ctx context.Context, opts types.ComposeConten
 
 	project, err = loader.LoadWithContext(ctx, configDetails, loaderOptions...)
 	if err != nil {
+		if strings.Contains(err.Error(), "refers to undefined network ") {
+			err = fmt.Errorf("%w: %w", ErrUndefinedComposeNetwork, err)
+		}
 		return nil, fmt.Errorf("failed to load compose project: %w", err)
 	}
 

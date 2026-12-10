@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { createMutation, useQueryClient } from '@tanstack/svelte-query';
-	import { toast } from 'svelte-sonner';
 
 	import * as Select from '#lib/components/ui/select/index.js';
 	import { m } from '#lib/paraglide/messages.js';
@@ -9,7 +8,7 @@
 	import { timeFormatStore } from '#lib/stores/time-format.store.svelte.js';
 	import userStore from '#lib/stores/user-store.svelte.js';
 	import type { TimeFormat } from '#lib/types/user.js';
-	import { extractApiErrorMessage } from '#lib/utils/api.js';
+	import { showErrorToast } from '#lib/utils/api.js';
 
 	let {
 		id = 'timeFormatPicker',
@@ -42,7 +41,7 @@
 		},
 		onError: (error, _timeFormat, context) => {
 			timeFormatStore.set(context?.previousTimeFormat ?? 'auto');
-			toast.error(m.common_update_failed({ resource: m.time_format() }), { description: extractApiErrorMessage(error) });
+			showErrorToast(m.common_update_failed({ resource: m.time_format() }), error);
 		}
 	}));
 </script>

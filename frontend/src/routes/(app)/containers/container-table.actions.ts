@@ -45,12 +45,14 @@ const containerActionConfigs: Record<
 };
 
 export function createContainerActions({ refreshContainers, actionStatus, onUpdateAccepted, canRefreshUpdates }: ActionDeps) {
-	async function performContainerAction(action: ContainerActionKind, id: string, environmentId: string) {
+	async function performContainerAction(action: ContainerActionKind, item: ContainerRow) {
+		const { id, environmentId } = item;
 		const key = rowKey({ id, environmentId, environmentTagged: true });
 		if (action === 'start' || action === 'stop' || action === 'restart' || action === 'pause' || action === 'unpause') {
 			await runContainerLifecycleAction({
 				action,
 				containerId: id,
+				containerName: getContainerDisplayName(item),
 				environmentId,
 				setStatus: (status) => {
 					actionStatus[key] = status;

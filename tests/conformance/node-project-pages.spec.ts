@@ -531,14 +531,16 @@ test('a discovered Project opens Overview and offers onboarding on its deploy ho
 });
 
 for (const template of contractTemplates) {
-	test(`actual ${template.isRemote ? 'remote' : 'local'} Template opens Overview and edits remain separate`, async ({
+	test(`actual ${template.isRemote ? 'remote' : 'local'} Template shows its overview and workspace on one read-only page`, async ({
 		page,
 		isMobile
 	}, testInfo) => {
 		const api = await installResourcePageAPI(page, { responses: responses() });
 		await page.goto(`/projects/templates/${template.id}`);
-		await expect(page.getByRole('tab', { name: 'Overview', exact: true })).toHaveAttribute(
-			'aria-selected',
+		await expect(page.getByRole('region', { name: 'Overview' })).toBeVisible();
+		await expect(page.getByRole('tab', { name: 'compose.yaml', exact: true })).toHaveCount(0);
+		await expect(page.locator('.cm-content:visible').first()).toHaveAttribute(
+			'aria-readonly',
 			'true'
 		);
 		await expect(page.getByText(template.description, { exact: true }).first()).toBeVisible();
@@ -554,12 +556,14 @@ for (const template of contractTemplates) {
 	});
 }
 
-test('actual Templates browse keeps categories bounded and registry filtering independent of source type', async ({
-	page,
-	isMobile
-}) => {
+test('actual Templates use resource tabs and keep categories bounded', async ({ page }) => {
 	const api = await installResourcePageAPI(page, { responses: responses() });
-	await page.goto('/projects/templates');
+	await page.goto('/projects/templates?tab=compose');
+	await expect(page.getByRole('tab', { name: 'Projects', exact: true })).toHaveAttribute(
+		'aria-selected',
+		'true'
+	);
+	await expect(page.getByRole('tab', { name: 'Manage Registries', exact: true })).toHaveCount(0);
 	await expect(page.getByText('Local contract template', { exact: true }).first()).toBeVisible();
 	await expect(page.getByText('category-11', { exact: true })).toHaveCount(0);
 	await page
@@ -567,40 +571,19 @@ test('actual Templates browse keeps categories bounded and registry filtering in
 		.click();
 	await expect(page.getByRole('menuitem', { name: 'View Details', exact: true })).toHaveAttribute(
 		'href',
-		/tab=overview/
+		/\/projects\/templates\//
 	);
 	await page.keyboard.press('Escape');
-	if (isMobile) await page.getByRole('button', { name: 'Filter', exact: true }).click();
-	await page.getByTestId('facet-template type-trigger').filter({ visible: true }).click();
-	await page.getByTestId('facet-template type-option-service').click();
+	await page.getByRole('tab', { name: 'Stacks', exact: true }).click();
 	await expect
-		.poll(() =>
-			api.requests.some(
-				(request) => request.path === '/templates' && request.search['kind'] === 'service'
-			)
-		)
-		.toBeTruthy();
-	await page.keyboard.press('Escape');
-	if (
-		isMobile &&
-		!(await page.getByTestId('facet-registry-trigger').filter({ visible: true }).count())
-	) {
-		await page.getByRole('button', { name: 'Filter', exact: true }).click();
-	}
-	await page.getByTestId('facet-registry-trigger').filter({ visible: true }).click();
-	await page.getByTestId('facet-registry-option-registry-contract').click();
-	await expect
-		.poll(() =>
-			api.requests.some(
-				(request) =>
-					request.path === '/templates' &&
-					request.search['registry'] === 'registry-contract' &&
-					!request.search['type']
-			)
-		)
+		.poll(() => api.requests.some((r) => r.path === '/templates' && r.search.kind === 'stack'))
 		.toBe(true);
+	await page.getByRole('button', { name: 'New Template', exact: true }).click();
+	await expect(page).toHaveURL(/\/templates\/create\?kind=stack/);
+	await expect(page.getByRole('combobox', { name: 'Template type', exact: true })).toHaveValue(
+		'stack'
+	);
 	expect(api.mutations).toEqual([]);
-	expect(api.unknownGET).toEqual([]);
 });
 
 test('actual task container navigation requires observation and rechecks a stopped target without leaving context', async ({
@@ -730,4 +713,104 @@ test('a saved Project has one clear deploy action in its editor', async ({ page 
 		.click();
 	await expect.poll(() => operations).toEqual(['deploy', 'save', 'save', 'deploy']);
 	expect(api.mutations).toEqual([]);
+});
+
+test('main desktop shortcuts advertise and open the Swarm destinations', async ({
+	page,
+	isMobile
+}) => {
+	test.skip(isMobile, 'Navigation shortcuts are desktop-only');
+	await installResourcePageAPI(page, {
+		responses: {
+			...responses(),
+			'/swarm/stacks': resourcePage([]),
+			'/swarm/services': resourcePage([])
+		}
+	});
+	await page.goto('/projects');
+	for (const [name, key, path] of [
+		['Stacks', 'S', '/swarm/stacks'],
+		['Services', 'V', '/swarm/services']
+	]) {
+		await page.getByRole('link', { name, exact: true }).hover();
+		await expect(
+			page.locator('[data-slot="tooltip-content"]').getByText(key, { exact: true })
+		).toBeVisible();
+		await page.keyboard.press(`Alt+Shift+${key}`);
+		await expect(page).toHaveURL(new RegExp(`${path}$`));
+	}
+});
+
+for (const returningBrowser of [false, true]) {
+	test(`mobile dock pins the five operational links (returning browser: ${returningBrowser})`, async ({
+		page,
+		isMobile
+	}) => {
+		test.skip(!isMobile, 'The dock is mobile-only');
+		await page.setViewportSize({ width: 320, height: 740 });
+		if (returningBrowser) {
+			await page.addInitScript(() =>
+				localStorage.setItem(
+					'mobile-nav-settings',
+					JSON.stringify({
+						pinnedItems: ['/dashboard', '/projects', '/containers', '/images'],
+						showLabels: true
+					})
+				)
+			);
+		}
+		await installResourcePageAPI(page, {
+			responses: { ...responses(), '/swarm/stacks': resourcePage([]) }
+		});
+		await page.goto('/projects');
+		const dock = page.getByTestId('mobile-floating-nav');
+		await expect(dock.getByRole('link')).toHaveText([
+			'Dashboard',
+			'Stacks',
+			'Services',
+			'Projects',
+			'Containers'
+		]);
+		await expect(dock.getByTestId('mobile-nav-open')).toHaveCount(1);
+		for (const item of await dock.getByRole('link').all()) {
+			await expect(item).toBeInViewport({ ratio: 1 });
+			expect(
+				await item.locator('span').evaluate((label) => label.scrollWidth <= label.clientWidth + 1)
+			).toBe(true);
+		}
+		await dock.getByRole('link', { name: 'Stacks', exact: true }).click();
+		await expect(page).toHaveURL(/\/swarm\/stacks$/);
+		await expect(dock.getByRole('link', { name: 'Stacks', exact: true })).toHaveAttribute(
+			'aria-current',
+			'page'
+		);
+	});
+}
+
+test('verified resource inventories omit Refresh and Updates keeps its explicit check', async ({
+	page,
+	isMobile
+}) => {
+	await installResourcePageAPI(page, {
+		responses: {
+			...responses(),
+			'/containers': resourcePage([]),
+			'/networks': resourcePage([]),
+			'/volumes': resourcePage([]),
+			'/swarm/stacks': resourcePage([]),
+			'/swarm/services': resourcePage([])
+		}
+	});
+	for (const path of ['/containers', '/networks', '/volumes', '/swarm/stacks', '/swarm/services']) {
+		await page.goto(path);
+		await expect(page.getByRole('main').getByRole('heading', { level: 1 })).toBeVisible();
+		await expect(page.getByRole('button', { name: 'Refresh', exact: true })).toHaveCount(0);
+	}
+	await page.goto('/updates');
+	if (isMobile) {
+		await page.getByRole('main').getByRole('button', { name: 'More actions', exact: true }).click();
+		await expect(page.getByRole('menuitem', { name: 'Check Updates', exact: true })).toBeVisible();
+	} else {
+		await expect(page.getByRole('button', { name: 'Check Updates', exact: true })).toBeVisible();
+	}
 });

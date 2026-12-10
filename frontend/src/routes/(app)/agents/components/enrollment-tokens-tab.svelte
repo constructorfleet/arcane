@@ -19,7 +19,7 @@
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { environmentManagementService } from '#lib/services/env-mgmt-service.js';
 	import type { EnrollmentToken, EnrollmentTokenCreate, EnrollmentTokenCreated } from '#lib/types/environment.js';
-	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
+	import { extractApiErrorMessage, handleApiResultWithCallbacks, showErrorToast } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { formatDate, formatRelativeTime } from '#lib/utils/formatting.js';
 	import { createForm, preventDefault } from '#lib/utils/settings.svelte.js';
@@ -63,7 +63,7 @@
 			await queryClient.invalidateQueries({ queryKey: queryKeys.environments.enrollmentTokens });
 		},
 		onError: (error) => {
-			toast.error(m.common_create_failed({ resource: m.enrollment_token() }), { description: extractApiErrorMessage(error) });
+			showErrorToast(m.common_create_failed({ resource: m.enrollment_token() }), error);
 		}
 	}));
 

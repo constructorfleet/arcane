@@ -9,11 +9,9 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { swarmStackListQuery, swarmStacksScope } from '#lib/query/swarm.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
-	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
-	import { createComposeResourceAction, createRefreshActionButtons } from '#lib/utils/resource-actions.js';
+	import { createComposeResourceAction } from '#lib/utils/resource-actions.js';
 	import { ResourceListPageState } from '#lib/utils/resource-list-page.svelte.js';
-	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	import SwarmStacksTable from './components/stacks-table.svelte';
 
@@ -33,22 +31,13 @@
 		};
 	});
 	const stacks = $derived(stacksQuery.data?.value ?? data.stacks);
-	const isRefreshing = $derived(stacksQuery.isFetching && !stacksQuery.isPending);
-
-	async function refresh() {
-		await swarmQuery.refetch();
-		await handleApiResultWithCallbacks({
-			result: await tryCatch(stacksQuery.refetch({ throwOnError: true })),
-			message: m.common_refresh_failed({ resource: m.swarm_stacks_title() })
-		});
-	}
 
 	const totalStacks = $derived(stacks?.pagination?.totalItems ?? stacks?.data?.length ?? 0);
 
 	const canCreateStack = $derived(swarm.managers.some((env) => hasPermission('swarm-stacks:create', env.id)));
 
-	const actionButtons = $derived<ActionButton[]>([
-		...(canCreateStack
+	const actionButtons: ActionButton[] = $derived(
+		canCreateStack
 			? [
 					createComposeResourceAction(
 						'stack',
@@ -56,13 +45,8 @@
 						page.url.searchParams.get('env') ?? undefined
 					)
 				]
-			: []),
-		...createRefreshActionButtons({
-			refreshLabel: m.common_refresh(),
-			onRefresh: refresh,
-			refreshing: isRefreshing
-		})
-	]);
+			: []
+	);
 
 	const statCards: StatCardConfig[] = $derived([
 		{

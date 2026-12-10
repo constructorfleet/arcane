@@ -15,21 +15,14 @@ import (
 )
 
 type templateCompose struct {
-	Services map[string]any `yaml:"services"`
-	Secrets  map[string]struct {
+	Secrets map[string]struct {
 		File string `yaml:"file"`
 	} `yaml:"secrets"`
 }
 
 func validateTemplateBundle(kind, content string, bundle *types.TemplateBundle) error {
-	if kind != "compose" && kind != "stack" && kind != "service" {
+	if kind != "compose" && kind != "stack" {
 		return common.Classify(common.ErrValidation, errors.New("unsupported template type"))
-	}
-	if kind == "service" {
-		var source templateCompose
-		if err := yaml.Unmarshal([]byte(content), &source); err != nil || len(source.Services) != 1 {
-			return common.Classify(common.ErrValidation, errors.New("a Swarm service template must define exactly one service"))
-		}
 	}
 	if bundle == nil {
 		return nil

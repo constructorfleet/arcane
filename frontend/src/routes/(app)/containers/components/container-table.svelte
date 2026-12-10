@@ -102,9 +102,11 @@
 		refreshError,
 		invalidateKey,
 		showEnvironment = true,
+		linkedAgent,
 		projectScoped = false
 	}: {
 		showEnvironment?: boolean;
+		linkedAgent?: string;
 		projectScoped?: boolean;
 		/** Shown-environments scope the rows were loaded for. */
 		scope: string;
@@ -257,7 +259,9 @@
 	});
 
 	const resourcesCurrent = $derived(
-		projectScoped ? containers.data.every((item) => item.environmentId === scope) : scope === environmentStore.shownKey
+		projectScoped || linkedAgent === scope
+			? containers.data.every((item) => item.environmentId === scope)
+			: scope === environmentStore.shownKey
 	);
 
 	const activeUpdateKeys = $derived(activityStore.activeUpdateKeys);
@@ -670,7 +674,7 @@
 					tone="ghost"
 					size="icon"
 					class="size-7 text-success! hover:bg-success/10"
-					onclick={() => performContainerAction('start', item.id, item.environmentId)}
+					onclick={() => performContainerAction('start', item)}
 					disabled={!resourcesCurrent}
 					icon={PlayIcon}
 					title={m.common_start()}
@@ -681,7 +685,7 @@
 					tone="ghost"
 					size="icon"
 					class="size-7 text-muted-foreground! hover:bg-destructive/10 hover:text-destructive!"
-					onclick={() => performContainerAction('stop', item.id, item.environmentId)}
+					onclick={() => performContainerAction('stop', item)}
 					disabled={!resourcesCurrent}
 					title={m.common_stop()}
 					icon={StopIcon}
@@ -926,7 +930,7 @@
 			{#if item.state === 'paused'}
 				<IfPermitted perm="containers:pause" {envId}>
 					<ActionMenuItem
-						onclick={() => performContainerAction('unpause', item.id, envId)}
+						onclick={() => performContainerAction('unpause', item)}
 						disabled={!!status}
 						icon={PlayIcon}
 						label={m.common_unpause()}
@@ -936,7 +940,7 @@
 			{:else if item.state !== 'running'}
 				{#if !inlineStateActions && hasPermission('containers:start', envId)}
 					<ActionMenuItem
-						onclick={() => performContainerAction('start', item.id, envId)}
+						onclick={() => performContainerAction('start', item)}
 						disabled={!!status}
 						icon={PlayIcon}
 						label={m.common_start()}
@@ -949,7 +953,7 @@
 						<ActionMenuItem
 							icon={StopIcon}
 							label={m.common_stop()}
-							onclick={() => performContainerAction('stop', item.id, envId)}
+							onclick={() => performContainerAction('stop', item)}
 							loading={status === 'stopping'}
 							disabled={!!status}
 						/>
@@ -960,7 +964,7 @@
 					<ActionMenuItem
 						icon={RefreshIcon}
 						label={m.common_restart()}
-						onclick={() => performContainerAction('restart', item.id, envId)}
+						onclick={() => performContainerAction('restart', item)}
 						loading={status === 'restarting'}
 						disabled={!!status}
 					/>
@@ -968,7 +972,7 @@
 
 				<IfPermitted perm="containers:pause" {envId}>
 					<ActionMenuItem
-						onclick={() => performContainerAction('pause', item.id, envId)}
+						onclick={() => performContainerAction('pause', item)}
 						disabled={!!status}
 						icon={PauseIcon}
 						label={m.common_pause()}

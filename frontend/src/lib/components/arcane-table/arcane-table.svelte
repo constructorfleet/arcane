@@ -8,6 +8,8 @@
 	import { SvelteSet } from 'svelte/reactivity';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
+	import NodeLoadWarning from '#lib/components/states/node-load-warning.svelte';
+	import RequestFailure from '#lib/components/states/request-failure.svelte';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import { TABLE_PAGE_SIZE_ALL } from '#lib/constants/table-pagination.js';
 	import { IsMobile } from '#lib/hooks/is-mobile.svelte.js';
@@ -18,7 +20,7 @@
 	import type { Paginated } from '#lib/types/base.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { cn } from '#lib/utils.js';
-	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
+	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { rowKey, type EnvironmentFailure } from '#lib/utils/environments.js';
 	import { trackOverflow, type ScrollOverflow } from '#lib/utils/overflow.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
@@ -887,11 +889,7 @@
 				<Alert.Root variant="warning-subtle" size="sm" icon={AlertIcon}>
 					<div class="flex flex-wrap items-center justify-between gap-2">
 						<Alert.Description>
-							{m.all_environments_unavailable({
-								environments: items.failedEnvironments
-									.map(({ environment, message }) => `${environment.name} (${message})`)
-									.join(', ')
-							})}
+							<NodeLoadWarning failures={items.failedEnvironments} />
 						</Alert.Description>
 						{#if onRetry}
 							{@render RetryButton(onRetry)}
@@ -903,16 +901,7 @@
 
 		{#if refreshError}
 			<div class="shrink-0 px-3 pt-3">
-				<Alert.Root variant="warning-subtle" size="sm" icon={AlertIcon}>
-					<div class="flex flex-wrap items-center justify-between gap-2">
-						<Alert.Description>
-							{m.containers_resource_refresh_failed({ message: extractApiErrorMessage(refreshError) })}
-						</Alert.Description>
-						{#if onRetry}
-							{@render RetryButton(onRetry)}
-						{/if}
-					</div>
-				</Alert.Root>
+				<RequestFailure title={m.error_list_refresh()} error={refreshError} {onRetry} />
 			</div>
 		{/if}
 

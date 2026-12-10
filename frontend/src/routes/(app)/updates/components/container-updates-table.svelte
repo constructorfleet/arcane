@@ -34,7 +34,7 @@
 	import type { ImageUpdateInfo } from '#lib/types/image.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { cn } from '#lib/utils.js';
-	import { extractApiErrorMessage } from '#lib/utils/api.js';
+	import { extractApiErrorMessage, showErrorToast } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { bulkConfirmAndRun } from '#lib/utils/bulk-actions.js';
 	import { confirmAndUpdateContainer } from '#lib/utils/container-actions.js';
@@ -199,7 +199,7 @@
 		try {
 			const operationResult = await tryCatch(containerService.setAutoUpdate(item.containerId, enable, item.environmentId));
 			if (operationResult.error !== null) {
-				toast.error(m.auto_update_failed(), { description: extractApiErrorMessage(operationResult.error) });
+				showErrorToast(m.auto_update_failed(), operationResult.error);
 				return;
 			}
 			toast.success(enable ? m.auto_update_enabled_toast() : m.auto_update_disabled_toast());

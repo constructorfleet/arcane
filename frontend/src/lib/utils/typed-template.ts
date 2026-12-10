@@ -1,17 +1,19 @@
 import { resolve } from '$app/paths';
-import { isMap, isScalar, parseDocument, type Document } from 'yaml';
+import { isMap, parseDocument, type Document } from 'yaml';
 
 import { m } from '#lib/paraglide/messages.js';
 import type { Template, TemplateBundle, TemplateKind } from '#lib/types/template.js';
 import type { WorkspaceFileDraft } from '#lib/types/ui/workspace.js';
 import { workspaceFileBasename, workspaceFileParentPath } from '#lib/utils/workspace-files.js';
 
+export function templateKindFromQuery(kind: string | null, fallback: TemplateKind): TemplateKind {
+	return kind === 'compose' || kind === 'stack' ? kind : fallback;
+}
+
 export function templateKindLabel(kind: TemplateKind = 'compose'): string {
 	switch (kind) {
 		case 'stack':
 			return m.templates_kind_stack();
-		case 'service':
-			return m.templates_kind_service();
 		default:
 			return m.project();
 	}
@@ -23,7 +25,6 @@ export function templateCreatePermission(kind: TemplateKind = 'compose'): 'proje
 
 export function templateAuthoringHref(template: Pick<Template, 'id' | 'kind'>): string {
 	const search = new URLSearchParams({ templateId: template.id });
-	if (template.kind === 'service') return resolve(`/(app)/swarm/services/source?${search}`);
 	return template.kind === 'stack' ? resolve(`/(app)/swarm/stacks/new?${search}`) : resolve(`/(app)/projects/new?${search}`);
 }
 
@@ -42,57 +43,6 @@ function reusableComposeDocument(source: string): Document {
 
 export function reusableComposeSource(source: string): string {
 	return source.trim() ? reusableComposeDocument(source).toString() : source;
-}
-
-export function singleServiceTemplateKey(source: string): string {
-	const services = reusableComposeDocument(source).get('services', true);
-	if (!isMap(services) || services.items.length !== 1) return '';
-	const key = services.items[0]?.key;
-	return isScalar(key) && typeof key.value === 'string' ? key.value : '';
-}
-
-export function reusableServiceSource(content: string, overrideContent: string, service: string) {
-	const primary = reusableComposeDocument(content);
-	const override = overrideContent.trim() ? reusableComposeDocument(overrideContent) : undefined;
-	const hasService = (document?: Document) => document?.hasIn(['services', service]);
-	if (!hasService(primary) && !hasService(override)) throw new Error(m.templates_service_missing());
-
-	function selectService(document: Document, primaryFile = false) {
-		const definition = document.toJS()?.services?.[service];
-		if (!definition) {
-			document.delete('services');
-			if (primaryFile) document.set('services', { [service]: {} });
-			return document.toString();
-		}
-		const hasSiblingReference = ['network_mode', 'ipc', 'pid'].some(
-			(key) => typeof definition[key] === 'string' && definition[key].startsWith('service:')
-		);
-		if (
-			(definition.depends_on && Object.keys(definition.depends_on).length > 0) ||
-			hasSiblingReference ||
-			definition.links?.length ||
-			definition.volumes_from?.length ||
-			(definition.extends?.service && !definition.extends?.file)
-		) {
-			throw new Error(m.templates_service_has_dependencies());
-		}
-		const services = document.get('services', true);
-		if (!isMap(services)) throw new Error(m.templates_service_missing());
-		services.items = services.items.filter(({ key }) => isScalar(key) && key.value === service);
-		const selected = document.toString();
-		try {
-			// A reference to an anchor defined inside a removed service must stay with the stack.
-			parseDocument(selected, { merge: true }).toJS();
-		} catch {
-			throw new Error(m.templates_service_has_dependencies());
-		}
-		return selected;
-	}
-
-	return {
-		content: selectService(primary, true),
-		overrideContent: override ? selectService(override) : ''
-	};
 }
 
 export function decodeTemplateFile(content: string): Uint8Array<ArrayBuffer> {

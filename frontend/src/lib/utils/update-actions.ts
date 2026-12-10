@@ -8,6 +8,7 @@ import { userService } from '#lib/services/user-service.js';
 import type { EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
 import type { AutoUpdateResourceType, UpdaterResult } from '#lib/types/updater.js';
 import { activityToastOptions } from '#lib/utils/activity-toast.js';
+import { showErrorToast } from '#lib/utils/api.js';
 import { acrossEnvironmentsNote, actionEnvironments, settleAcrossEnvironments } from '#lib/utils/environments.js';
 import { tryCatch } from '#lib/utils/try-catch.js';
 
@@ -128,6 +129,6 @@ export function confirmAndApplyAllUpdates({
 
 export function summarizeUpdateCheckResult(result: { errorMessage?: string }) {
 	const firstError = result.errorMessage?.trim();
-	if (firstError) toast.error(firstError || m.containers_check_updates_failed());
+	if (firstError) showErrorToast(m.containers_check_updates_failed(), firstError);
 	else toast.success(m.images_update_check_completed());
 }

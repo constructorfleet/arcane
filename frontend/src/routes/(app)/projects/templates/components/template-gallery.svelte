@@ -18,20 +18,12 @@
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { Spinner } from '#lib/components/ui/spinner/index.js';
-	import {
-		TemplateIcon,
-		CodeIcon,
-		FileTextIcon,
-		TrashIcon,
-		DownloadIcon,
-		MoveToFolderIcon,
-		OverviewIcon
-	} from '#lib/icons/index.js';
+	import { TemplateIcon, EditIcon, TrashIcon, DownloadIcon, MoveToFolderIcon, OverviewIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { templateService } from '#lib/services/template-service.js';
 	import type { Paginated } from '#lib/types/base.js';
-	import type { Template, TemplateKind, TemplateRegistry } from '#lib/types/template.js';
+	import type { Template } from '#lib/types/template.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
 	import { getThemedIconUrl } from '#lib/utils/docker.js';
@@ -45,11 +37,11 @@
 
 	let {
 		templates,
-		registries = [],
+		createHref,
 		requestOptions = $bindable()
 	}: {
 		templates: Paginated<Template>;
-		registries?: TemplateRegistry[];
+		createHref: string;
 		requestOptions: SearchPaginationSortRequest;
 	} = $props();
 
@@ -65,29 +57,12 @@
 	const columns = $derived([
 		{ accessorKey: 'name', title: m.common_name(), sortable: true, card: 'title', cell: TemplateName },
 		{
-			id: 'kind',
-			accessorFn: (item) => item.kind ?? 'compose',
-			title: m.templates_type(),
-			hidden: true,
-			filterOptions: (['compose', 'stack', 'service'] as const satisfies readonly TemplateKind[]).map((kind) => ({
-				label: templateKindLabel(kind),
-				value: kind
-			}))
-		},
-		{
 			id: 'type',
 			accessorFn: (item) => item.isRemote,
 			title: m.source(),
 			filterOptions: templateTypeFilters,
 			card: 'badge',
 			cell: TemplateSource
-		},
-		{
-			id: 'registry',
-			accessorFn: (item) => item.registry?.name,
-			title: m.common_registry(),
-			hidden: true,
-			filterOptions: registries.map((registry) => ({ label: registry.name, value: registry.id }))
 		},
 		{ id: 'tags', accessorFn: (item) => item.metadata?.tags, title: m.common_tags(), card: 'badge', cell: TemplateTags },
 		{ id: 'author', accessorFn: (item) => item.metadata?.author, title: m.common_author(), card: 'hidden', hidden: true },
@@ -188,19 +163,19 @@
 			? templates.data.find((template) => !template.isRemote && template.metadata?.remoteUrl === item.metadata?.remoteUrl)
 			: undefined}
 	<RowActionsMenu name={item.name}>
+		{@const detailsHref = resourceDetailHref(resolve('/(app)/projects/templates/[id]', { id: item.id }))}
 		<DetailLinksMenu
-			href={resourceDetailHref(resolve('/(app)/projects/templates/[id]', { id: item.id }) + '?tab=overview')}
-			tabs={[
-				{ value: 'overview', label: m.common_overview(), icon: OverviewIcon },
-				{ value: 'compose', label: m.compose(), icon: CodeIcon },
-				{
-					value: 'env',
-					label: m.common_environment_variables(),
-					icon: FileTextIcon,
-					visible: item.isRemote && (!!item.envContent || !!item.metadata?.envUrl)
-				}
-			]}
+			href={detailsHref}
+			tabs={[{ value: 'overview', label: m.common_overview(), icon: OverviewIcon, href: detailsHref }]}
 		/>
+		{#if !item.isRemote && hasShownPermission('templates:update')}
+			<DropdownMenu.Item
+				onclick={() => goto(resourceDetailHref(resolve('/(app)/projects/templates/[id]/edit', { id: item.id })))}
+			>
+				<EditIcon class="size-4" />
+				{m.common_edit()}
+			</DropdownMenu.Item>
+		{/if}
 
 		{#if localVersion}<DropdownMenu.Item
 				onclick={() => goto(resourceDetailHref(resolve('/(app)/projects/templates/[id]', { id: localVersion.id })))}
@@ -210,7 +185,7 @@
 			<IfPermitted perm={templateCreatePermission(item.kind)}>
 				<DropdownMenu.Item onclick={() => goto(resourceDetailHref(templateAuthoringHref(item)))}>
 					<MoveToFolderIcon class="size-4" />
-					{m.common_use_template()}
+					{m.deploy_from_template()}
 				</DropdownMenu.Item>
 			</IfPermitted>
 		{/if}
@@ -262,7 +237,7 @@
 			icon={TemplateIcon}
 			title={m.templates_no_templates()}
 			actionLabel={canCreateTemplate ? m.templates_create_template() : undefined}
-			actionHref={canCreateTemplate ? '/projects/templates/create' : undefined}
+			actionHref={canCreateTemplate ? createHref : undefined}
 		/>
 	{/snippet}
 </ArcaneTable>

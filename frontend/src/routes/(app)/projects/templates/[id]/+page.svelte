@@ -1,169 +1,43 @@
 <script lang="ts">
-	import { afterNavigate, goto, refreshAll } from '$app/navigation';
+	import { goto, refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
 	import { useQueryClient } from '@tanstack/svelte-query';
-	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
 	import type { ActionButton } from '#lib/components/action-button-group/types.js';
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
-	import TableIdentityCell from '#lib/components/arcane-table/table-identity-cell.svelte';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
-	import IfPermitted from '#lib/components/if-permitted.svelte';
-	import { DetailSection, KeyValueCard, KeyValueGrid } from '#lib/components/resource-detail/index.js';
+	import { KeyValueCard, KeyValueGrid } from '#lib/components/resource-detail/index.js';
 	import SourceDocument from '#lib/components/resource-detail/source-document.svelte';
-	import { TabBar } from '#lib/components/tab-bar/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
-	import { Spinner } from '#lib/components/ui/spinner/index.js';
-	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import TemplateWorkspaceFiles from '#lib/components/workspace-editor/template-workspace-files.svelte';
-	import { useUrlTab } from '#lib/hooks/use-url-tab.svelte.js';
-	import {
-		EllipsisIcon,
-		CodeIcon,
-		ServicesIcon,
-		FileTextIcon,
-		ExternalLinkIcon,
-		MoveToFolderIcon,
-		TemplateIcon,
-		TrashIcon,
-		OverviewIcon
-	} from '#lib/icons/index.js';
+	import { ExternalLinkIcon, TemplateIcon } from '#lib/icons/index.js';
 	import { ResourceDetailLayout } from '#lib/layouts/index.js';
-	import TabbedPageLayout from '#lib/layouts/tabbed-page-layout.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { templateService } from '#lib/services/template-service.js';
+	import { showErrorToast } from '#lib/utils/api.js';
 	import { hasShownPermission } from '#lib/utils/environments.js';
 	import { formatDateTimeShort } from '#lib/utils/formatting.js';
-	import { changedFields } from '#lib/utils/payload.js';
-	import { resourceDetailHref } from '#lib/utils/resource-navigation.js';
-	import { createForm } from '#lib/utils/settings.svelte.js';
-	import {
-		createNamedTemplateSchema,
-		getTemplateEditorSaveState,
-		resetTemplateEditorFields,
-		runTemplateEditorSave
-	} from '#lib/utils/template-editor.js';
-	import { globalVariablesToMap } from '#lib/utils/template-load.js';
+	import { previousResourcePath, resourceDetailHref } from '#lib/utils/resource-navigation.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
-	import { templateAuthoringHref, templateCreatePermission, templateKindLabel } from '#lib/utils/typed-template.js';
-
-	import TemplateEditorWorkspace from '../components/template-editor-workspace.svelte';
+	import {
+		decodeTemplateWorkspace,
+		templateAuthoringHref,
+		templateCreatePermission,
+		templateKindLabel
+	} from '#lib/utils/typed-template.js';
+	import { detectWorkspaceFileLanguage, isSopsWorkspaceFile } from '#lib/utils/workspace-files.js';
 
 	let { data } = $props();
 	const queryClient = useQueryClient();
-
-	let template = $derived(data.templateData.template);
-	let services = $derived(data.templateData.services);
-	let envVars = $derived(data.templateData.envVariables);
-
-	const status = $state({
-		saving: false,
-		isDeleting: false,
-		isDownloading: false
-	});
-	let validation = $state({
-		composeHasErrors: false,
-		envHasErrors: false,
-		composeValidationReady: false,
-		envValidationReady: false
-	});
-
-	const globalVariableMap = $derived(globalVariablesToMap(data.globalVariables));
-
-	const formSchema = createNamedTemplateSchema();
-
-	let originalName = $derived(template.name);
-	let originalDescription = $derived(template.description ?? '');
-	let originalCompose = $derived(data.templateData.content);
-	let originalEnv = $derived(data.templateData.envContent);
-
-	function formValues() {
-		return {
-			name: originalName,
-			description: originalDescription,
-			composeContent: originalCompose,
-			envContent: originalEnv
-		};
-	}
-
-	const form = createForm<typeof formSchema>(formSchema, untrack(formValues), {
-		preserveWhitespace: ['composeContent', 'envContent']
-	});
-
-	afterNavigate(() => form.reset(formValues()));
-
-	const hasChanges = $derived(
-		form.inputs.name.value !== originalName ||
-			form.inputs.description.value !== originalDescription ||
-			form.inputs.composeContent.value !== originalCompose ||
-			form.inputs.envContent.value !== originalEnv
+	const template = $derived(data.templateData.template);
+	const bundle = $derived(template.bundle);
+	const workspace = $derived(decodeTemplateWorkspace(bundle));
+	const backUrl = $derived(
+		previousResourcePath(page.url.href, resolve(`/(app)/projects/templates?tab=${template.kind ?? 'compose'}`))
 	);
-	// fallow-ignore-next-line code-duplication -- template editor form wiring (createForm + getTemplateEditorSaveState); hasChanges fields differ per page
-	const saveState = $derived(getTemplateEditorSaveState(validation, hasChanges));
-	const validationState = $derived(saveState.validationState);
-	const canSave = $derived(saveState.canSave);
-
-	async function handleSave() {
-		await runTemplateEditorSave({
-			validationState,
-			validate: form.validate,
-			save: (validated) =>
-				templateService.updateTemplate(
-					template.id,
-					changedFields(
-						{ name: originalName, description: originalDescription, content: originalCompose, envContent: originalEnv },
-						{
-							name: validated.name,
-							description: validated.description,
-							content: validated.composeContent,
-							envContent: validated.envContent
-						}
-					)
-				),
-			failureMessage: m.templates_save_template_failed(),
-			setLoading: (value) => (status.saving = value),
-			onSuccess: async (validated) => {
-				toast.success(m.templates_save_template_success({ name: validated.name }));
-				originalName = validated.name;
-				originalDescription = validated.description ?? '';
-				originalCompose = validated.composeContent;
-				originalEnv = validated.envContent ?? '';
-				await Promise.all([
-					queryClient.invalidateQueries({
-						queryKey: queryKeys.templates.content(template.id)
-					}),
-					queryClient.invalidateQueries({
-						queryKey: queryKeys.templates.all
-					})
-				]);
-				await refreshAll();
-			}
-		});
-	}
-
-	function handleReset() {
-		resetTemplateEditorFields([
-			{
-				set: (value) => (form.inputs.name.value = value),
-				value: originalName
-			},
-			{
-				set: (value) => (form.inputs.description.value = value),
-				value: originalDescription
-			},
-			{
-				set: (value) => (form.inputs.composeContent.value = value),
-				value: originalCompose
-			},
-			{
-				set: (value) => (form.inputs.envContent.value = value),
-				value: originalEnv
-			}
-		]);
-	}
+	const status = $state({ isDeleting: false, isDownloading: false });
 
 	const localVersionOfRemote = $derived.by(() => {
 		if (!template.isRemote || !template.metadata?.remoteUrl) return null;
@@ -199,7 +73,7 @@
 				const error = operationResult.error;
 
 				console.error('Error downloading template:', error);
-				toast.error(error instanceof Error ? error.message : m.templates_download_failed());
+				showErrorToast(m.templates_download_failed(), error);
 			}
 		} finally {
 			status.isDownloading = false;
@@ -226,20 +100,14 @@
 									resource: `${m.resource_template()} "${template.name}"`
 								})
 							);
-							await goto(resolve('/(app)/projects/templates'));
+							await goto(backUrl);
 						})()
 					);
 					if (operationResult.error !== null) {
 						const error = operationResult.error;
 
 						console.error('Error deleting template:', error);
-						toast.error(
-							error instanceof Error
-								? error.message
-								: m.common_delete_failed({
-										resource: `${m.resource_template()} "${template.name}"`
-									})
-						);
+						showErrorToast(m.common_delete_failed({ resource: `${m.resource_template()} "${template.name}"` }), error);
 						status.isDeleting = false;
 					}
 				}
@@ -247,37 +115,55 @@
 		});
 	}
 
-	const remoteActions = $derived.by(() => {
-		const actions: ActionButton[] = [];
-		if (hasShownPermission(templateCreatePermission(template.kind)))
-			actions.push({
-				id: 'create-project',
-				action: 'create',
+	const actions = $derived.by(() => {
+		const buttons: ActionButton[] = [];
+		if (!template.isRemote && hasShownPermission('templates:update')) {
+			buttons.push({
+				id: 'edit',
+				action: 'edit',
+				placement: 'secondary',
+				label: m.common_edit(),
+				onclick: () => goto(resourceDetailHref(resolve('/(app)/projects/templates/[id]/edit', { id: template.id })))
+			});
+		}
+		if (hasShownPermission(templateCreatePermission(template.kind))) {
+			buttons.push({
+				id: 'deploy',
+				action: 'deploy',
 				placement: 'primary',
-				label: m.common_use_template(),
+				label: m.deploy_from_template(),
 				onclick: () => goto(resourceDetailHref(templateAuthoringHref(template)))
 			});
+		}
 		if (canDownload) {
-			actions.push({
+			buttons.push({
 				id: 'download',
 				action: 'base',
-				placement: 'secondary',
 				label: m.templates_download(),
-				loadingLabel: m.common_action_downloading(),
 				loading: status.isDownloading,
 				disabled: status.isDownloading,
 				onclick: handleDownload
 			});
 		} else if (localVersionOfRemote) {
-			actions.push({
+			buttons.push({
 				id: 'view-local',
 				action: 'base',
-				placement: 'secondary',
 				label: m.templates_view_local_version(),
 				onclick: () => goto(resolve('/(app)/projects/templates/[id]', { id: localVersionOfRemote.id }))
 			});
 		}
-		return actions;
+		if (!template.isRemote && hasShownPermission('templates:delete')) {
+			buttons.push({
+				id: 'delete',
+				action: 'remove',
+				placement: 'menu',
+				destructive: true,
+				label: m.templates_delete_template(),
+				disabled: status.isDeleting,
+				onclick: handleDelete
+			});
+		}
+		return buttons;
 	});
 
 	const documentationHost = $derived.by(() => {
@@ -288,16 +174,6 @@
 		} catch {
 			return url;
 		}
-	});
-
-	const urlTab = useUrlTab({
-		tabs: () => [
-			{ value: 'overview', label: m.common_overview(), icon: OverviewIcon },
-			{ value: 'compose', label: 'compose.yaml', icon: CodeIcon }
-		],
-		defaultTab: () => 'overview',
-		aliases: () => ({ env: 'compose' }),
-		ready: () => true
 	});
 
 	const metaItems = $derived(
@@ -312,179 +188,53 @@
 	);
 </script>
 
-{#snippet localTemplateActions()}
-	<ArcaneButton action="cancel" customLabel={m.common_reset()} onclick={handleReset} disabled={!hasChanges || status.saving} />
-	<ArcaneButton action="save" onclick={handleSave} disabled={!canSave} loading={status.saving} loadingLabel={m.common_saving()} />
-	<DropdownMenu.Root>
-		<DropdownMenu.Trigger>
-			{#snippet child({ props })}
-				<ArcaneButton {...props} action="base" tone="ghost" size="icon" class="size-9">
-					<span class="sr-only">{m.common_open_menu()}</span>
-					<EllipsisIcon class="size-4" />
-				</ArcaneButton>
-			{/snippet}
-		</DropdownMenu.Trigger>
-		<DropdownMenu.Content align="end">
-			<IfPermitted perm={templateCreatePermission(template.kind)}>
-				<DropdownMenu.Item onclick={() => goto(resourceDetailHref(templateAuthoringHref(template)))}>
-					<MoveToFolderIcon class="size-4" />
-					{m.common_use_template()}
-				</DropdownMenu.Item>
-				<DropdownMenu.Separator />
-			</IfPermitted>
-			<DropdownMenu.Item variant="destructive" onclick={handleDelete} disabled={status.isDeleting}>
-				{#if status.isDeleting}
-					<Spinner class="size-4" />
-				{:else}
-					<TrashIcon class="size-4" />
-				{/if}
-				{m.templates_delete_template()}
-			</DropdownMenu.Item>
-		</DropdownMenu.Content>
-	</DropdownMenu.Root>
-{/snippet}
-
-{#if !template.isRemote}
-	<TabbedPageLayout
-		backUrl={resolve('/(app)/projects/templates')}
-		backLabel={m.templates_title()}
-		tabItems={urlTab.items}
-		selectedTab={urlTab.value}
-		onTabChange={urlTab.select}
-	>
-		{#snippet headerInfo()}<div>
-				<h1 class="font-semibold">{template.name}</h1>
-				<p class="text-xs text-muted-foreground">{templateKindLabel(template.kind)}</p>
-			</div>{/snippet}
-		{#snippet headerActions()}{@render localTemplateActions()}{/snippet}
-		{#snippet tabContent()}
-			<Tabs.Content value="overview" layout="panel"
-				><div class="space-y-4 rounded-lg border border-border p-4 sm:p-6">
-					<KeyValueGrid>
-						<KeyValueCard label={m.common_description()}>{template.description || m.common_na()}</KeyValueCard>
-						<KeyValueCard label={m.source()}>{m.local()}</KeyValueCard>
-						<KeyValueCard label={m.common_id()}>{template.id}</KeyValueCard>
-						{#each metaItems as item (item.label)}<KeyValueCard label={item.label}>{item.value}</KeyValueCard>{/each}
-						{#if template.metadata?.tags?.length}<KeyValueCard label={m.common_tags()} valueFormat="custom"
-								><div class="flex flex-wrap gap-1.5">
-									{#each template.metadata.tags as tag, index (`${index}:${tag}`)}<Badge variant="outline">{tag}</Badge>{/each}
-								</div></KeyValueCard
-							>{/if}
-					</KeyValueGrid>
-				</div></Tabs.Content
-			>
-			<Tabs.Content value="compose" class="h-full min-h-0">
-				<TemplateEditorWorkspace
-					kind={template.kind ?? 'compose'}
-					embedded
-					toolbarActions={localTemplateActions}
-					bind:inputs={form.inputs}
-					bind:validation
-					{originalName}
-					{originalCompose}
-					{originalEnv}
-					fileIdPrefix="templates:custom:{template.id}"
-					{globalVariableMap}
-					saving={status.saving}
-					lockNameAndDescription={data.templateData.isFolderTemplate}
-					onSubmit={handleSave}
-				></TemplateEditorWorkspace>
-			</Tabs.Content>
-		{/snippet}
-	</TabbedPageLayout>
-{:else}
-	<ResourceDetailLayout
-		icon={TemplateIcon}
-		backUrl="/projects/templates"
-		backLabel={m.templates_title()}
-		title={template.name}
-		actions={remoteActions}
-	>
-		<Tabs.Root value={urlTab.value}>
-			<div class="space-y-6">
-				<TabBar items={urlTab.items} onValueChange={(value) => urlTab.select(value)} />
-
-				<Tabs.Content value="overview" layout="panel">
-					<div class="space-y-6">
-						<KeyValueGrid
-							><KeyValueCard label={m.common_description()}>{template.description || m.common_na()}</KeyValueCard><KeyValueCard
-								label={m.source()}>{m.templates_remote()}</KeyValueCard
-							><KeyValueCard label={m.common_registry()}>{template.registry?.name || m.common_unknown()}</KeyValueCard
-							><KeyValueCard label={m.common_id()}>{template.id}</KeyValueCard></KeyValueGrid
-						>
-						{#if metaItems.length > 0 || template.metadata?.documentationUrl || template.metadata?.tags?.length}
-							<KeyValueGrid>
-								{#each metaItems as item (item.label)}
-									<KeyValueCard label={item.label} valueFormat="text">{item.value}</KeyValueCard>
-								{/each}
-								{#if template.metadata?.documentationUrl}
-									<KeyValueCard label={m.common_documentation()} valueFormat="custom">
-										<a
-											href={template.metadata.documentationUrl}
-											target="_blank"
-											rel="external noopener noreferrer"
-											class="inline-flex items-center gap-1 font-medium break-all text-primary-text hover:underline"
-										>
-											{documentationHost}
-											<ExternalLinkIcon class="size-3.5 shrink-0" />
-										</a>
-									</KeyValueCard>
-								{/if}
-								{#if template.metadata?.tags?.length}
-									<KeyValueCard label={m.common_tags()} valueFormat="custom">
-										<div class="flex flex-wrap gap-1.5">
-											{#each template.metadata.tags as tag (tag)}
-												<Badge variant="outline">{tag}</Badge>
-											{/each}
-										</div>
-									</KeyValueCard>
-								{/if}
-							</KeyValueGrid>
-						{/if}
-
-						{#if services?.length}
-							<DetailSection title="{m.services()} ({services.length})" icon={ServicesIcon} class="border-t-0 pt-0">
-								<ul class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-									{#each services as service (service)}
-										<li class="flex min-w-0 items-center gap-2.5 rounded-xl border border-border/50 bg-card/10 px-3.5 py-3">
-											<TableIdentityCell icon={ServicesIcon} kind="service">
-												<span class="min-w-0 truncate font-mono text-sm" title={service}>{service}</span></TableIdentityCell
-											>
-										</li>
-									{/each}
-								</ul>
-							</DetailSection>
-						{/if}
-
-						{#if envVars?.length}
-							<DetailSection title="{m.common_environment_variables()} ({envVars.length})" icon={FileTextIcon}>
-								<div class="grid grid-cols-1 gap-x-6 sm:grid-cols-2">
-									{#each envVars as envVar (envVar.key)}
-										{#if envVar.value}
-											<KeyValueCard label={envVar.key} valueTitle={envVar.value}>{envVar.value}</KeyValueCard>
-										{:else}
-											<KeyValueCard label={envVar.key} valueFormat="custom">
-												<span class="text-sm text-muted-foreground italic">{m.common_no_default_value()}</span>
-											</KeyValueCard>
-										{/if}
-									{/each}
-								</div>
-							</DetailSection>
-						{/if}
+<ResourceDetailLayout icon={TemplateIcon} {backUrl} title={template.name} subtitle={templateKindLabel(template.kind)} {actions}>
+	<section aria-label={m.common_overview()} class="rounded-lg border border-border p-4 sm:p-6">
+		<KeyValueGrid>
+			<KeyValueCard label={m.common_description()}>{template.description || m.common_na()}</KeyValueCard>
+			<KeyValueCard label={m.source()}>{template.isRemote ? m.templates_remote() : m.local()}</KeyValueCard>
+			{#if template.registry?.name}<KeyValueCard label={m.common_registry()}>{template.registry.name}</KeyValueCard>{/if}
+			{#each metaItems as item (item.label)}<KeyValueCard label={item.label}>{item.value}</KeyValueCard>{/each}
+			{#if template.metadata?.documentationUrl}
+				<KeyValueCard label={m.common_documentation()} valueFormat="custom">
+					<a
+						href={template.metadata.documentationUrl}
+						target="_blank"
+						rel="external noopener noreferrer"
+						class="inline-flex items-center gap-1 break-all text-primary-text hover:underline"
+					>
+						{documentationHost}<ExternalLinkIcon class="size-3.5 shrink-0" />
+					</a>
+				</KeyValueCard>
+			{/if}
+			{#if template.metadata?.tags?.length}
+				<KeyValueCard label={m.common_tags()} valueFormat="custom">
+					<div class="flex flex-wrap gap-1.5">
+						{#each template.metadata.tags as tag, index (`${index}:${tag}`)}<Badge variant="outline">{tag}</Badge>{/each}
 					</div>
-				</Tabs.Content>
-
-				<Tabs.Content value="compose">
-					<TemplateWorkspaceFiles>
-						{#snippet compose()}
-							<SourceDocument title="compose.yaml" value={data.templateData.content} language="yaml" />
-						{/snippet}
-						{#snippet env()}
-							<SourceDocument title=".env" value={data.templateData.envContent ?? ''} language="env" />
-						{/snippet}
-					</TemplateWorkspaceFiles>
-				</Tabs.Content>
-			</div>
-		</Tabs.Root>
-	</ResourceDetailLayout>
-{/if}
+				</KeyValueCard>
+			{/if}
+		</KeyValueGrid>
+	</section>
+	<TemplateWorkspaceFiles {bundle} entries={workspace.initialFiles}>
+		{#snippet compose()}
+			<SourceDocument title={bundle?.composePath ?? 'compose.yaml'} value={data.templateData.content} language="yaml" />
+		{/snippet}
+		{#snippet env()}
+			<SourceDocument title=".env" value={data.templateData.envContent ?? ''} language="env" />
+		{/snippet}
+		{#snippet override()}
+			<SourceDocument title="compose.override.yaml" value={bundle?.overrideContent ?? ''} language="yaml" />
+		{/snippet}
+		{#snippet file(filename)}
+			{@const value = workspace.initialContents[filename] ?? ''}
+			{#if workspace.initialBinaryFiles[filename]}
+				<p class="p-4">{m.workspace_binary_readonly()}</p>
+			{:else if filename.startsWith('secrets/') || isSopsWorkspaceFile(value)}
+				<p class="p-4">{m.storage_read_only()}</p>
+			{:else}
+				<SourceDocument title={filename} {value} language={detectWorkspaceFileLanguage(filename, value)} />
+			{/if}
+		{/snippet}
+	</TemplateWorkspaceFiles>
+</ResourceDetailLayout>

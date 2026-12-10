@@ -5,6 +5,7 @@ declare global {
 	namespace App {
 		interface Error {
 			message: string;
+			title?: string;
 			status?: number;
 			moduleLoadFailed?: boolean;
 		}

@@ -391,18 +391,18 @@ func TestGetAllTemplatesPaginated_FiltersByType(t *testing.T) {
 		catalog        string
 		wantIDs        []string
 	}{
-		{name: "local", typeFilter: "false", wantIDs: []string{"local-one", "local-two", "local-variants"}},
+		{name: "local", typeFilter: "false", wantIDs: []string{"local-one", "local-variants"}},
 		{name: "remote", typeFilter: "true", wantIDs: []string{"remote-one"}},
 		{name: "registry independently", registryFilter: "registry-one", wantIDs: []string{"remote-one"}},
 		{name: "tag", tagFilter: "infra", wantIDs: []string{"local-one"}},
 		{name: "author", authorFilter: "operator", wantIDs: []string{"local-one"}},
 		{name: "registry plus local type", registryFilter: "registry-one", typeFilter: "false", wantIDs: []string{}},
 		{name: "stack", kindFilter: "stack", wantIDs: []string{"local-one"}},
-		{name: "service", kindFilter: "service", wantIDs: []string{"local-two"}},
+		{name: "retired service templates", kindFilter: "service", wantIDs: []string{}},
 		{name: "compose includes remote and legacy", kindFilter: "compose", wantIDs: []string{"local-variants", "remote-one"}},
 		{name: "remote and stack filters remain independent", typeFilter: "true", kindFilter: "stack", wantIDs: []string{}},
-		{name: "both", typeFilter: "false,true", wantIDs: []string{"local-one", "local-two", "local-variants", "remote-one"}},
-		{name: "preferred catalog", typeFilter: "false,true", catalog: "dashboard-icons", wantIDs: []string{"local-one", "local-two", "local-variants", "remote-one"}},
+		{name: "both", typeFilter: "false,true", wantIDs: []string{"local-one", "local-variants", "remote-one"}},
+		{name: "preferred catalog", typeFilter: "false,true", catalog: "dashboard-icons", wantIDs: []string{"local-one", "local-variants", "remote-one"}},
 	}
 
 	for _, tt := range tests {

@@ -84,7 +84,6 @@
 		await createVolumeMutation.mutateAsync({ options, requestedEnvId: environmentId });
 	}
 
-	const isRefreshing = $derived(volumesQuery.isFetching && !volumesQuery.isPending);
 	const volumeUsageCounts = $derived.by(() => {
 		if (resourcesReady) return volumes.counts ?? countsFallback;
 		return countsFallback;
@@ -115,16 +114,6 @@
 			});
 		}
 
-		buttons.push({
-			id: 'refresh',
-			action: 'refresh',
-			placement: 'secondary',
-			iconOnly: true,
-			label: m.common_refresh(),
-			onclick: refreshVolumes,
-			loading: isRefreshing,
-			disabled: volumesQuery.isFetching
-		});
 		return buttons;
 	});
 

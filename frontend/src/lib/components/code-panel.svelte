@@ -83,7 +83,7 @@
 	// Physical viewport only: auto height is about screen space, not the layout preference.
 	const isMobile = new IsMobile({ honorLayoutMode: false });
 	const effectiveAutoHeight = $derived(autoHeight || isMobile.current);
-	const hasComposeForm = $derived(language === 'yaml' && validationMode === 'compose');
+	const hasComposeForm = $derived(!readOnly && language === 'yaml' && validationMode === 'compose');
 	const startInComposeForm = untrack(() => !readOnly && userStore.current?.preferences?.defaultComposeEditorView === 'form');
 	let showComposeForm = $state(startInComposeForm);
 	let hasOpenedComposeForm = $state(startInComposeForm);

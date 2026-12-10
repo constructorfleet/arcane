@@ -59,7 +59,7 @@
 	import type { VolumeBackupListResponse } from '#lib/types/ui/volume.js';
 	import type { VolumeBackupEntry, CreateVolumeBackupRequest, VolumeBackupPolicy } from '#lib/types/volume.js';
 	import { activityToastOptions, extractActivityId } from '#lib/utils/activity-toast.js';
-	import { extractApiErrorMessage } from '#lib/utils/api.js';
+	import { extractApiErrorMessage, showErrorToast } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import {
 		backupDestinationDisplay,
@@ -139,7 +139,7 @@
 
 	$effect(() => {
 		const error = backupsQuery.error;
-		if (error) toast.error(m.volumes_backup_load_failed(), { description: extractApiErrorMessage(error) });
+		if (error) showErrorToast(m.volumes_backup_load_failed(), error);
 	});
 
 	function invalidateBackups() {
@@ -212,7 +212,7 @@
 			if (operationResult.error !== null) {
 				const error = operationResult.error;
 
-				toast.error(error instanceof Error ? error.message : m.common_failed());
+				showErrorToast(m.common_create_failed({ resource: m.volumes_workspace_backup() }), error);
 				return false;
 			} else {
 				return operationResult.data;
@@ -261,7 +261,7 @@
 					if (operationResult.error !== null) {
 						const error = operationResult.error;
 
-						toast.error(extractApiErrorMessage(error));
+						showErrorToast(m.common_delete_failed({ resource: m.volumes_workspace_backup() }), error);
 						await invalidateBackups();
 					}
 				}
@@ -284,7 +284,7 @@
 				failure: () => m.common_bulk_remove_failed({ count: ids.length, resource: m.volumes_backups_title() })
 			},
 			setLoading: (loading) => (deletingSelected = loading),
-			onItemFailure: (_id, error) => toast.error(extractApiErrorMessage(error)),
+			onItemFailure: (_id, error) => showErrorToast(m.common_delete_failed({ resource: m.volumes_workspace_backup() }), error),
 			onComplete: invalidateBackups,
 			clearSelection: () => (selectedIds = [])
 		});
@@ -305,7 +305,7 @@
 			})()
 		);
 		if (result.error !== null) {
-			toast.error(result.error instanceof Error ? result.error.message : failureMessage());
+			showErrorToast(failureMessage(), result.error);
 		}
 	}
 

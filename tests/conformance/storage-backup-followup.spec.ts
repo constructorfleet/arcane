@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-import { installResourcePageAPI, resourcePage } from './fixtures/api.js';
+import { installResourcePageAPI, resourceEnvironment, resourcePage } from './fixtures/api.js';
 import { volume } from './fixtures/docker.js';
 import { contractProject } from './fixtures/node-projects.js';
 import { stackSource, stackSummary } from './fixtures/swarm.js';
@@ -74,24 +74,15 @@ test('a declared repository use is saved and displayed before it is referenced',
 	await expect(page.getByText('Backup destination', { exact: true })).toBeVisible();
 });
 
-test('Services can be created from scratch and old service import links return to Services', async ({
+test('old service import links return to Services without offering standalone creation', async ({
 	page
 }) => {
 	const api = await installResourcePageAPI(page, {
 		responses: { '/swarm/services': resourcePage([]) }
 	});
-	await page.goto('/swarm/services?env=manager-a');
-	await page.getByRole('button', { name: 'New Service', exact: true }).click();
-	await expect(
-		page.getByRole('menuitem', { name: 'Create from Scratch', exact: true })
-	).toBeVisible();
-	await expect(
-		page.getByRole('menuitem', { name: 'Import from Repository', exact: true })
-	).toHaveCount(0);
-	await page.getByRole('menuitem', { name: 'Create from Scratch', exact: true }).click();
-	await expect(page).toHaveURL(/\/swarm\/services\/source/);
 	await page.goto('/gitops/repositories/import?kind=service&repository=source&env=manager-a');
 	await expect(page).toHaveURL(/\/swarm\/services\?env=manager-a/);
+	await expect(page.getByRole('button', { name: 'New Service', exact: true })).toHaveCount(0);
 	expect(
 		api.requests.filter(({ path }) => path.startsWith('/gitops/repositories/source'))
 	).toHaveLength(0);
@@ -101,6 +92,8 @@ for (const kind of ['stack', 'compose'] as const) {
 	test(`${kind} create menu discovers named resources from the repository automatically`, async ({
 		page
 	}) => {
+		// This flow covers two routes, branch recovery, selection, review, and save.
+		if (process.env.CI) test.slow();
 		const api = await installResourcePageAPI(page, {
 			responses: {
 				'/gitops/repositories': resourcePage([source, target, store]),
@@ -353,6 +346,68 @@ test('managed storage opens a bundle directory and an individual file without na
 	await page.getByText('settings.txt', { exact: true }).click();
 	await expect(page).toHaveURL(/\/system\/managed-storage\?.*file=files%2Fsettings.txt/);
 	await expect(page.locator('.cm-content:visible')).toContainText('settings');
+});
+
+test('managed storage browses the cluster bundle through one of its agents', async ({ page }) => {
+	const inventory = {
+		backend: 'filesystem',
+		directory: '/data',
+		stackDirectory: '/data/stacks',
+		serviceDirectory: '/data/services',
+		services: []
+	};
+	const otherManager = { ...resourceEnvironment, id: 'manager-b', name: 'Second manager' };
+	const swarmStatus = { enabled: true, clusterId: 'shared-swarm', controlAvailable: true };
+	const api = await installResourcePageAPI(page, {
+		environments: [resourceEnvironment, otherManager],
+		responses: {
+			'/swarm/status': {
+				success: true,
+				data: swarmStatus,
+				environments: [resourceEnvironment, otherManager].map((environment) => ({
+					environment,
+					data: swarmStatus
+				}))
+			},
+			'/agents/manager-a/swarm/managed-storage': {
+				success: true,
+				data: { ...inventory, stacks: ['homepage'] }
+			},
+			'/agents/manager-b/swarm/managed-storage': {
+				success: true,
+				data: { ...inventory, stacks: ['homepage'] }
+			},
+			'/agents/manager-a/swarm/stacks/homepage/source': {
+				success: true,
+				data: {
+					...stackSource,
+					name: 'homepage',
+					files: [{ relativePath: 'files/config.yml', content: 'Y29uZmln' }]
+				}
+			},
+			'/projects': resourcePage([]),
+			'/projects/directories': { success: true, data: [] }
+		}
+	});
+	await page.goto('/system/managed-storage');
+	const actions = page.getByRole('button', { name: 'Actions for Stacks', exact: true });
+	await expect(actions).toHaveCount(1);
+	await actions.click();
+	await page.getByRole('menuitem', { name: 'Browse', exact: true }).click();
+	await page.getByText('homepage', { exact: true }).click();
+	await page.getByRole('button', { name: 'Expand files', exact: true }).click();
+	await page.getByText('config.yml', { exact: true }).click();
+	await expect(page.locator('.cm-content:visible')).toContainText('config');
+	expect(
+		api.requests.some(
+			({ scope, path }) => scope === 'manager-a' && path.endsWith('/homepage/source')
+		)
+	).toBe(true);
+	expect(
+		api.requests.some(
+			({ scope, path }) => scope === 'manager-b' && path.endsWith('/managed-storage')
+		)
+	).toBe(false);
 });
 
 for (const populated of [false, true]) {

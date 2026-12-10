@@ -1205,9 +1205,9 @@ The updated build passed 64 backup and repository acceptance checks. The populat
 
 ### Stack Tasks linked text
 
-- [ ] Check link contrast on Stack Tasks in light mode. An additional axe scan
-      flagged the linked service name in desktop and mobile fixtures. Confirm
-      the styles in the affected themes before changing them.
+- [x] Use the shared resource link color on Stack Tasks. Desktop and mobile
+      accessibility checks reproduced low contrast in light mode and pass
+      with the shared link style in both light and dark mode.
 
 ## Swarm node labels
 
@@ -1311,3 +1311,218 @@ These items are outside the cf.135 SOPS import release.
       checks cover the shared groups and actions on Stacks, Services, Nodes,
       repositories, and backups. The compiled QA preview also verified Edit
       Labels on the Node row.
+
+### Live QA on cf.136
+
+These reports are tracked separately from the shared menu release. Screens and
+failure causes are unverified unless noted. The live Swarm and agent request
+logs were inspected without changing deployments.
+
+- [ ] **Stack import or reconciliation of `hirewire` reported a conflict.**
+      The error detail was “disable continuous deployment before replacing the
+      saved bundle.” The operator recalls a Stack list and was later able to
+      deploy the Stack. Live agent logs show two reconcile requests returned
+      409 and three separate deploy requests returned 200. The source checks
+      for an enabled rule just before replacing the saved bundle. Identify
+      the UI entry point and offer a way to resolve the conflict there.
+- [x] **Stack Deploy rule summary and removal.** Show Status, Interval, and
+      Resolve image as separate fields. Use the same status colors as
+      Continuous Deployment and its existing removal confirmation. In QA,
+      removing a disposable rule preserved the saved source and did not
+      create any Docker services.
+- [ ] **Continuous Deployment rule inventory scopes to the selected host.**
+      Show all Stack rules for the cluster, regardless of the selected host.
+      Treat a host as a visible attribute only for a genuinely host-specific
+      rule. The current page requests one manager, and the backend queries
+      that environment’s policy entries. Verify the inventory when switching
+      between managers in one Swarm.
+- [ ] **New Stack editor reports a supported-value error for an environment
+      interpolation.** Resolve values against the supplied `.env` as it
+      changes, then validate the resolved type in both editors. Verify valid
+      typed values, invalid resolved values, and unresolved references.
+- [x] **Managed Storage missed saved Stacks held by an agent.** Read-only
+      inspection found the reported bundles on swarm01. The manager answered
+      the inventory from its own filesystem and the UI read only one manager
+      per Swarm. In QA, the inventory now reaches the agents, combines matching
+      storage locations, and opens a bundle through the agent that listed it.
+      Verified on desktop and mobile with one empty inventory and a second
+      populated inventory, and against two agents on the isolated QA Swarm.
+- [x] **Stack deployment failures now return actionable validation errors.**
+      Replayed the structure of both live bundles in QA. The
+      `hello-world-web` service resolves its network key to
+      `traefik-public`, while Compose declares `traefik_public`.
+      `homepage` has a legacy root Compose with file-backed config
+      references that leave the bundle and files that are absent. Both QA
+      cases returned a clear 400 response with shared secret inputs redacted
+      and created no services. The Stack Deploy page displayed both causes.
+      Corrected synthetic bundles both deployed at 1/1 and the config-backed
+      service had its config attached.
+- [ ] **Repair the two saved production bundles before redeploying.** Keep
+      `hello-world-web`'s service network key consistent with the
+      Compose declaration and put the physical overlay name in the network's
+      `name`. For `homepage`, restore the config files to its bundle and
+      set the references relative to the saved Compose. The live inspection
+      was read-only.
+- [ ] **Events need refresh frequency and Pause/Resume controls.** Pause
+      automatic refresh when an event is opened or expanded so the selected
+      event remains in place. Verify manual pause, event selection, and resume.
+
+### Manager-owned managed sources
+
+This migration remains in the separate QA checkout. Resource backups of manager-owned bundles must pass before it ships.
+
+- [ ] Save and edit each bundle through the HiveMind control plane and read it through either agent in the same Swarm. Keep independent clusters isolated. Managed storage and resource lists show the same saved revision.
+- [ ] Protect and reveal bundle secrets using the control-plane keyring. The agent receives only the data needed to apply a given deployment. Verify config edits and secret replacements persist without changing the running resource until deployment.
+- [ ] Keep deployment rules, execution results and saved-source scheduling on the control plane. Confirm agent selection can change, both Git and filesystem timers read the saved revision, and deleting a rule cancels the schedule.
+- [ ] Keep Project execution and host-local files on the deploy target while saving the authoritative bundle centrally. Confirm volume browsing, logs, shell and inspect still use the selected node.
+- [ ] Reset live test bundles and optional deployment rules and keys only after mapping storage roots and distinguishing them from running Project files. Verify running Docker resources and the SwarmCD import repository are unchanged.
+
+**QA evidence for manager-owned Swarm storage**
+
+- The first two-agent check failed on the original build with a 404 reading a
+  stack through the second agent. The manager-owned implementation created,
+  saved, revealed and deployed the same bundle through either agent. QA verified
+  that the manager alone held the test age key. The one-minute rule reapplied
+  the updated saved source with both filesystem and Git storage.
+- The storage checks compare the Compose and config bytes on disk and, in Git
+  mode, in the managed repository's branch. They compare the actual SOPS
+  ciphertext and verify that the bundle directory is absent from both agents.
+- [ ] Resource backups of manager-owned Swarm bundles still run on the agent.
+      The end-to-end test received a 404 before the configured backup repository
+      was written. It checks Compose/config bytes and ciphertext in the destination
+      commit when the flow works.
+- [ ] System backup destination checks remain red. The current release base
+      rejects Git as a destination (HTTP 422) and disables filesystem system
+      recovery on a socket-free manager (HTTP 409). The Git recovery work on
+      `fix/control-plane-git-backups` is absent from this release base. The tests
+      require an encrypted archive in the configured Git branch or a snapshot in
+      the configured filesystem repository.
+- [ ] Move canonical Project bundles off deployment agents while retaining
+      host-local staging. Verify restored bundles, backups, and host-local actions
+      before merge. Persist verified cluster identity for saved-source access
+      when no deployment agent is online.
+- The live reset moved nine confirmed test stack bundles out of the active
+  source directories and removed four timed deployment rules. The paths on
+  `swarm01` and `swarm05` were agent-local. The manager's configured storage
+  Git checkout contained only a tracked README. Its SwarmCD import repository
+  HEAD was unchanged. SOPS key records were retained. The `bookstack_komga`
+  service version advanced during the first observation window while the
+  separate `bookstack` rule was still configured on `swarm05`. The second
+  reset check confirmed all 141 service versions and all config and secret IDs
+  were unchanged.
+
+Run `tests/spec/swarm-ownership.spec.ts` against the isolated two-agent
+control plane. Set `HIVEMIND_QA_SWARM_FIRST` and `HIVEMIND_QA_SWARM_SECOND` to
+the enrolled agent IDs, and set `HIVEMIND_QA_STORAGE_DIRECTORY` to the mounted
+manager checkout or filesystem directory. Set `HIVEMIND_QA_STORAGE_REPOSITORY`
+to the disposable Git remote's bare directory for Git assertions. Provide both
+agent roots in `HIVEMIND_QA_AGENT_SOURCE_DIRECTORIES`, a disposable
+`HIVEMIND_QA_AGE_IDENTITY`, and `HIVEMIND_QA_TEST_TIMER=1` to cover placement,
+ciphertext, and the timer. To exercise backup writes, provide an independent
+registered backup repository ID and bare directory in
+`HIVEMIND_QA_BACKUP_REPOSITORY_ID` and `HIVEMIND_QA_BACKUP_REPOSITORY`.
+For System backup checks, supply the disposable
+`HIVEMIND_QA_SYSTEM_RECOVERY_KEY` and, for local snapshots, the actual
+`HIVEMIND_QA_SYSTEM_FILESYSTEM_REPOSITORY`. Use separate test runs for the
+timer and backup checks while the agent backup path is being corrected.
+
+### Discovered stack review
+
+- [x] Use the shared import review for discovered secrets. Verify select-all,
+      a mixed selection, a supplied replacement, and the saved Compose and files.
+- [x] Use unambiguous Docker network names in observed Compose and preserve
+      aliases. Report referenced networks that cannot be resolved safely.
+- [x] Save in the isolated QA Swarm and compare the running service and task
+      before and after the save.
+
+The acceptance checks failed on the old review and Docker network IDs before
+implementation. In the isolated QA Swarm, onboarding resolved the overlay
+name and preserved its alias, kept two Docker secrets as external references,
+and saved a third as SOPS ciphertext. The browser sent a source-save request.
+The running service version, network and secret attachments, and task ID
+matched before and after the save.
+
+### Template authoring and read-only views
+
+- [x] Scope the shared template list and New Template button to Stacks and
+      Projects. Retire Manage Registries and remove Service templates from the
+      authoring flows and the template API. Preserve existing stored records.
+- [x] Show metadata and read-only files together. Use a separate editor and
+      verify that Save refreshes the details and Cancel discards changes.
+- [x] Open the matching creation flow from Deploy from Template and deploy
+      a disposable Stack and Project in QA. Verify Docker uses the edited
+      template value in both workloads.
+- [x] Keep Form available in writable Compose editors. Hide it in read-only
+      Compose, Inspect, and discovered-stack review.
+
+The acceptance checks exposed the old registry and read-only Form controls
+before implementation. The isolated QA preview confirmed both deployments.
+Project deployment used the connected QA host selected in the editor.
+
+### Service and Container creation shortcuts
+
+- [x] Remove New Service and Create Container from the resource lists.
+      Keep Stack and Project creation and retain operational actions,
+      including Service scale and force update and Container start, stop,
+      and restart.
+
+The acceptance checks reached Service scale and Container restart on the
+previous build, then failed because both creation shortcuts were visible.
+The shared Service source editor also serves saved bundles, onboarding,
+and backup restore.
+
+All 24 targeted desktop and mobile browser checks passed after the change.
+The QA Swarm verified Service scale and force update and Container start,
+stop, and restart using disposable resources. Both resources were cleaned up.
+
+- [x] Verify row actions on a node-scoped Containers list with multiple
+      nodes visible. The table now checks that rows belong to the linked
+      node. The desktop and mobile acceptance checks verify the restart
+      request targets that node. The isolated QA Swarm confirmed Restart
+      on the list and Stop and Start from Container details.
+
+### Inventory refresh and navigation
+
+- [x] Remove header Refresh from Containers, Services, Stacks, Networks,
+      and Volumes. QA opened all five lists before creating disposable
+      resources with Docker and confirmed they appeared without reloading.
+      List Retry controls and the separate Check Updates action remain
+      available. Pages without verified automatic coverage retain Refresh.
+- [x] Assign shortcuts to main desktop destinations, including Swarm links.
+      Existing bindings remain available. Desktop acceptance verifies the
+      Stacks and Services tooltips and follows their shortcuts to the
+      matching pages.
+- [x] Pin Dashboard, Stacks, Services, Projects, and Containers in the mobile
+      dock. Keep one Menu button and use the same visibility rules as the
+      sidebar. Acceptance verifies the dock at 320 pixels for fresh browsers
+      and browsers with the previous default stored locally.
+
+### Shared node-loading warnings
+
+- [x] Use one warning component for node-loading failures in resource tables
+      and other existing surfaces. Emphasize node names, group disconnected
+      agents under a single sentence, and retain specific causes for other
+      failures. Keep Retry where the page already supports it.
+
+The Task list acceptance check reproduced the old unformatted warning with
+two disconnected nodes and a separate timeout before implementation.
+
+The desktop and mobile checks passed in both themes. They confirmed the
+separate timeout reason, visible task data, and dismissal after Retry.
+The populated QA preview verified a disconnected agent on Tasks, Services,
+and Stacks.
+
+### Error feedback audit
+
+- [x] Give failed operations a named subject and place actionable diagnostic
+      text below it. Share rendering between API error toasts, page errors,
+      and repeated request-failure banners. Keep existing recovery actions.
+- [x] Use the request-failure banner for repeated load failures in resource
+      tables, repository browsing and import, backup browsing, Security,
+      Stack deployment rules, and Cluster keys. Keep inline field feedback
+      and informational notices in their original contexts.
+
+The baseline browser checks showed an unnamed Container action failure,
+a generic resource error, and raw repository diagnostics without inline
+retry. The new checks passed in both themes on desktop and mobile and
+verified that a successful retry clears the banner.

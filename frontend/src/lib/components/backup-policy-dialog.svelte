@@ -11,7 +11,7 @@
 	import type { UpdateBackupPolicy, S3Destination } from '#lib/types/backup.js';
 	import { GLOBAL_SCOPE } from '#lib/types/role.js';
 	import type { BackupPolicy, BackupPolicyForm } from '#lib/types/ui/backup.js';
-	import { extractApiErrorField, extractApiErrorMessage } from '#lib/utils/api.js';
+	import { extractApiErrorField, extractApiErrorMessage, showErrorToast } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { backupDestinationFromFlags, backupPolicyDestinationValues, backupPolicyUpdateFromPolicy } from '#lib/utils/backups.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
@@ -151,7 +151,7 @@
 				const error = operationResult2.error;
 
 				if (extractApiErrorField(error) === 'schedule') form = { ...form, serverError: extractApiErrorMessage(error) };
-				else toast.error(messages.saveFailed, { description: extractApiErrorMessage(error) });
+				else showErrorToast(messages.saveFailed, error);
 			}
 		} finally {
 			saving = false;
@@ -172,7 +172,7 @@
 			if (operationResult3.error !== null) {
 				const error = operationResult3.error;
 
-				toast.error(error instanceof Error ? error.message : messages.saveFailed);
+				showErrorToast(messages.saveFailed, error);
 			}
 		} finally {
 			deleting = false;

@@ -877,11 +877,11 @@ test('Compose editor saves a new stack under its name without deploying', async 
 	expect(api.mutations).toEqual([]);
 });
 
-test('Compose editor adopts observed Compose without deploying the discovered stack', async ({
+test('shared review onboards observed secrets without deploying the discovered stack', async ({
 	page
 }) => {
 	const composeContent =
-		'services:\n  prometheus:\n    image: busybox:1.37\nconfigs:\n  owned:\n    file: ../files/owned\n  shared:\n    external: true\nsecrets:\n  deployment-token:\n    external: true\n';
+		'services:\n  prometheus:\n    image: busybox:1.37\nconfigs:\n  owned:\n    file: ../files/owned\n  shared:\n    external: true\nsecrets:\n  deployment-token:\n    external: true\n  cache-token:\n    external: true\n  report-token:\n    external: true\n';
 	const file = {
 		relativePath: 'files/owned',
 		content: Buffer.from('fixture bytes').toString('base64')
@@ -915,12 +915,28 @@ test('Compose editor adopts observed Compose without deploying the discovered st
 	).toHaveCount(0);
 	await page.getByRole('button', { name: 'Onboard Stack…', exact: true }).click();
 	await expect(page.locator('.cm-content:visible').first()).toContainText('image: busybox:1.37');
-	await expect(page.getByText('Secrets to supply before deployment')).toBeVisible();
-	await expect(page.getByText('secrets/deployment-token', { exact: true })).toBeVisible();
-	const keepExternal = page.getByRole('checkbox', { name: 'Keep existing Docker secret' });
-	await keepExternal.check();
-	await expect(page.locator('.cm-content:visible').first()).toContainText('external: true');
-	await keepExternal.uncheck();
+	await expect(page.getByText('Secrets to supply before deployment')).toHaveCount(0);
+	await expect(page.getByRole('button', { name: 'Form', exact: true })).toHaveCount(0);
+	const keepAll = page.getByRole('checkbox', { name: 'Keep all existing secrets' });
+	const cache = page.getByRole('checkbox', {
+		name: 'Keep existing secret secrets/cache-token',
+		exact: true
+	});
+	const deployment = page.getByRole('checkbox', {
+		name: 'Keep existing secret secrets/deployment-token',
+		exact: true
+	});
+	const report = page.getByRole('checkbox', {
+		name: 'Keep existing secret secrets/report-token',
+		exact: true
+	});
+	await keepAll.check();
+	for (const checkbox of [cache, deployment, report]) await expect(checkbox).toBeChecked();
+	await deployment.uncheck();
+	await expect(keepAll).toHaveAttribute('aria-checked', 'mixed');
+	await page
+		.locator('input[type=password][aria-label*="secrets/deployment-token"]')
+		.fill('disposable-replacement');
 	await expect(page.locator('.cm-content:visible').first()).toContainText(
 		'file: ../secrets/deployment-token'
 	);
@@ -933,12 +949,16 @@ test('Compose editor adopts observed Compose without deploying the discovered st
 	expect(created).toMatchObject({
 		composeContent: expect.stringContaining('file: ../secrets/deployment-token'),
 		composePath: 'compose/compose.yml',
-		files: [file]
+		files: [
+			file,
+			{
+				relativePath: 'secrets/deployment-token',
+				content: Buffer.from('disposable-replacement').toString('base64')
+			}
+		]
 	});
-	await expect(page.getByText('Secrets to supply before deployment')).toBeVisible();
-	await expect(
-		page.getByRole('button', { name: 'Deploy Saved Source', exact: true })
-	).toBeDisabled();
+	expect(created?.composeContent).toContain('cache-token:\n    external: true');
+	expect(created?.composeContent).toContain('report-token:\n    external: true');
 	expect(api.mutations).toEqual([]);
 });
 
@@ -1485,6 +1505,9 @@ for (const [surface, url] of [
 		await expect(dialog).toHaveCount(0);
 		expect(changes).toEqual([{ replicas: 2 }]);
 		expect(api.mutations).toEqual([]);
+		if (surface === 'service list') {
+			await expect(page.getByRole('button', { name: /^new service$/i })).toHaveCount(0);
+		}
 	});
 }
 
@@ -1638,8 +1661,12 @@ test('shared resource lists align with the API Keys page top inset', async ({ pa
 		if (!isMobile) {
 			expect(Math.abs((await heading.boundingBox())!.y - referenceTop)).toBeLessThanOrEqual(2);
 			const action = actions.getByRole('button').filter({ visible: true }).first();
-			await expect(action).toBeVisible();
-			expect(Math.abs((await action.boundingBox())!.y - referenceTop)).toBeLessThanOrEqual(2);
+			if (path === '/swarm/services') {
+				await expect(action).toHaveCount(0);
+			} else {
+				await expect(action).toBeVisible();
+				expect(Math.abs((await action.boundingBox())!.y - referenceTop)).toBeLessThanOrEqual(2);
+			}
 		}
 	}
 });
@@ -1856,3 +1883,101 @@ for (const kind of ['configs', 'secrets'] as const) {
 		await expect(page).not.toHaveURL(/create=1/);
 	});
 }
+
+test('Stack Deploy labels rule settings and removes the rule without deploying', async ({
+	page
+}) => {
+	const api = await installResourcePageAPI(page, {
+		responses: { ...responses(), '/swarm/continuous-deployments': { success: true, data: [] } }
+	});
+	let removed = 0;
+	await page.route(
+		'**/api/agents/*/swarm/stacks/observability/continuous-deployment',
+		async (route) => {
+			if (route.request().method() === 'DELETE') removed += 1;
+			await route.fulfill({
+				json: {
+					success: true,
+					data: {
+						configured: removed === 0,
+						enabled: removed === 0,
+						intervalMinutes: 5,
+						resolveImage: 'changed'
+					}
+				}
+			});
+		}
+	);
+	await page.goto('/swarm/stacks/observability?env=manager-a&tab=deploy');
+	await expect(page.getByText('Status', { exact: true }).filter({ visible: true })).toBeVisible();
+	await expect(page.getByText('Enabled', { exact: true })).toBeVisible();
+	await expect(page.getByText('Interval', { exact: true })).toBeVisible();
+	await expect(page.getByText('Every 5 minutes', { exact: true })).toBeVisible();
+	await expect(page.getByText('Resolve image', { exact: true })).toBeVisible();
+	await expect(page.getByText('When the image reference changes', { exact: true })).toBeVisible();
+	await page.getByRole('link', { name: 'Remove Rule', exact: true }).click();
+	await expect(page.getByRole('heading', { name: 'Remove Rule', exact: true })).toBeVisible();
+	expect(removed).toBe(0);
+	await page.getByRole('button', { name: 'Remove Rule', exact: true }).click();
+	await expect(page).toHaveURL(/\/swarm\/stacks\/observability\?/);
+	await expect(page.getByRole('tab', { name: 'Deploy', exact: true })).toHaveAttribute(
+		'aria-selected',
+		'true'
+	);
+	await expect(page.getByText('No deployment rules', { exact: true })).toBeVisible();
+	expect(removed).toBe(1);
+	expect(api.mutations).toEqual([]);
+});
+
+test('Stack Tasks service links pass text contrast', async ({ page }) => {
+	await installResourcePageAPI(page, { responses: responses() });
+	await page.goto('/swarm/stacks/observability?env=manager-a&tab=tasks');
+	const serviceLink = 'main a[href*="/swarm/services/service-1"]';
+	await expect(page.locator(serviceLink).filter({ visible: true })).toBeVisible();
+	const result = await new AxeBuilder({ page })
+		.include(serviceLink)
+		.withRules(['color-contrast'])
+		.analyze();
+	expect(result.violations).toEqual([]);
+});
+
+test('Task list warnings highlight affected nodes and group disconnection reasons', async ({
+	page
+}) => {
+	await installResourcePageAPI(page, { responses: responses() });
+	let recovered = false;
+	await page.route('**/api/agents/*/swarm/tasks?**', (route) =>
+		route.fulfill({
+			json: {
+				...resourcePage([runtimeTask]),
+				failedEnvironments: recovered
+					? []
+					: [
+							{
+								environment: { id: 'offline-a', name: 'QA Empty Storage' },
+								message: 'Agent is not connected'
+							},
+							{
+								environment: { id: 'offline-b', name: 'QA Worker' },
+								message: 'agent is not connected'
+							},
+							{ environment: { id: 'failed-c', name: 'QA Archive' }, message: 'Request timed out' }
+						]
+			}
+		})
+	);
+	await page.goto('/swarm/tasks');
+	const warning = page.getByRole('alert').filter({ hasText: 'QA Empty Storage' });
+	await expect(warning).toContainText(
+		'These nodes could not be loaded because their agents are disconnected.'
+	);
+	for (const name of ['QA Empty Storage', 'QA Worker', 'QA Archive']) {
+		await expect(warning.getByText(name, { exact: true })).toHaveRole('strong');
+	}
+	await expect(warning).toContainText('Request timed out');
+	await expect(warning.getByRole('link')).toHaveCount(0);
+	await expect(page.getByRole('link', { name: runtimeTask.name, exact: true })).toBeVisible();
+	recovered = true;
+	await warning.getByRole('button', { name: 'Retry', exact: true }).click();
+	await expect(warning).toHaveCount(0);
+});

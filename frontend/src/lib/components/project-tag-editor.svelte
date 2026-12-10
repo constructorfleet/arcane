@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { mergeProps } from 'bits-ui';
-	import { toast } from 'svelte-sonner';
 
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as Command from '#lib/components/ui/command/index.js';
@@ -9,6 +8,7 @@
 	import { AddIcon, CheckIcon, LockIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { ProjectTag, ProjectTagColor, ProjectTagOption } from '#lib/types/project.js';
+	import { showErrorToast } from '#lib/utils/api.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	let {
@@ -121,7 +121,7 @@
 				const error = operationResult1.error;
 
 				tags = previous;
-				toast.error(error instanceof Error ? error.message : m.common_error());
+				showErrorToast(m.common_error(), error);
 			}
 		} finally {
 			pending = null;

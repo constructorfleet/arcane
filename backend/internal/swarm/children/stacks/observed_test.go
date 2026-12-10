@@ -10,6 +10,7 @@ import (
 	"github.com/containerd/errdefs"
 	"github.com/moby/moby/client"
 	"github.com/stretchr/testify/require"
+	"go.yaml.in/yaml/v4"
 
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	"getarcane.dev/types/v3"
@@ -17,7 +18,7 @@ import (
 
 func TestObservedComposeAdoptsOwnedUnsharedConfigs(t *testing.T) {
 	const ownedService = `{"ID":"web","Spec":{"Name":"demo_web","Labels":{"com.docker.stack.namespace":"demo"},
-	"TaskTemplate":{"ContainerSpec":{"Image":"busybox","Configs":[
+	"TaskTemplate":{"Networks":[{"Target":"overlay-1","Aliases":["web","api"]},{"Target":"overlay-2","Aliases":["metrics"]}],"ContainerSpec":{"Image":"busybox","Configs":[
 	{"ConfigID":"one","ConfigName":"owned","File":{"Name":"/etc/owned","UID":"42","GID":"7","Mode":288}},
 	{"ConfigID":"two","ConfigName":"shared","File":{"Name":"/etc/shared","Mode":292}},
 	{"ConfigID":"three","ConfigName":"foreign","File":{"Name":"/etc/foreign","Mode":292}}]}}}}`
@@ -27,6 +28,7 @@ func TestObservedComposeAdoptsOwnedUnsharedConfigs(t *testing.T) {
 	db := setupSwarmServiceTestDB(t)
 	settings, err := newSettingsServiceForSwarmTest(t, t.Context(), db)
 	require.NoError(t, err)
+	networkInventory := `[{"Id":"overlay-1","Name":"traefik-public"},{"Id":"overlay-2","Name":"demo_default"}]`
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if r.Method != http.MethodGet {
@@ -41,6 +43,8 @@ func TestObservedComposeAdoptsOwnedUnsharedConfigs(t *testing.T) {
 			} else {
 				_, _ = w.Write([]byte("[" + ownedService + "," + foreignService + "]"))
 			}
+		case "/networks":
+			_, _ = w.Write([]byte(networkInventory))
 		case "/services/web":
 			_, _ = w.Write([]byte(ownedService))
 		case "/configs/one":
@@ -72,6 +76,36 @@ func TestObservedComposeAdoptsOwnedUnsharedConfigs(t *testing.T) {
 	require.Contains(t, result.ComposeContent, "target: /etc/owned")
 	require.Contains(t, result.ComposeContent, `uid: "42"`)
 	require.Contains(t, result.ComposeContent, `gid: "7"`)
+
+	var rendered struct {
+		Networks map[string]struct {
+			Name     string `yaml:"name"`
+			External bool   `yaml:"external"`
+		} `yaml:"networks"`
+		Services map[string]struct {
+			Networks map[string]struct {
+				Aliases []string `yaml:"aliases"`
+			} `yaml:"networks"`
+		} `yaml:"services"`
+	}
+	require.NoError(t, yaml.Unmarshal([]byte(result.ComposeContent), &rendered))
+	require.Len(t, rendered.Networks, 2)
+	require.Equal(t, "traefik-public", rendered.Networks["traefik-public"].Name)
+	require.True(t, rendered.Networks["traefik-public"].External)
+	require.Equal(t, "demo_default", rendered.Networks["demo_default"].Name)
+	require.Equal(t, []string{"web", "api"}, rendered.Services["web"].Networks["traefik-public"].Aliases)
+	require.NotContains(t, result.ComposeContent, "overlay-1")
+	require.NotContains(t, result.ComposeContent, "overlay-2")
+
+	networkInventory = `[{"Id":"overlay-2","Name":"demo_default"}]`
+	_, err = svc.ObservedCompose(t.Context(), observedComposeOptions{StackName: "demo"})
+	require.ErrorContains(t, err, "overlay-1")
+	require.ErrorContains(t, err, "could not be found")
+
+	networkInventory = `[{"Id":"overlay-1","Name":"demo_default"},{"Id":"overlay-2","Name":"demo_default"}]`
+	_, err = svc.ObservedCompose(t.Context(), observedComposeOptions{StackName: "demo"})
+	require.ErrorContains(t, err, "demo_default")
+	require.ErrorContains(t, err, "ambiguous")
 
 	_, err = svc.ObservedCompose(t.Context(), observedComposeOptions{StackName: "demo_web", ServiceID: "web"})
 	require.True(t, errdefs.IsNotFound(err), "a stack-owned service cannot be onboarded independently")

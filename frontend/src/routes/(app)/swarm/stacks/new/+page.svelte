@@ -15,6 +15,7 @@
 	import EditorTabStrip from '#lib/components/editor-tab-strip.svelte';
 	import ResizableSplit from '#lib/components/resizable-split.svelte';
 	import ResourceHeaderIdentity from '#lib/components/resource-detail/resource-header-identity.svelte';
+	import StackImportReview from '#lib/components/swarm/stack-import-review.svelte';
 	import StackSecretEditor from '#lib/components/swarm/stack-secret-editor.svelte';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import { WorkspaceDraftState } from '#lib/components/workspace-editor/workspace-draft-state.svelte.js';
@@ -45,7 +46,7 @@
 	import { preventDefault, createForm } from '#lib/utils/settings.svelte.js';
 	import { stageObservedStackSecrets } from '#lib/utils/stack-resource-source.js';
 	import { globalVariablesToMap, templateLoadNotices } from '#lib/utils/template-load.js';
-	import { reusableComposeSource, reusableServiceSource, singleServiceTemplateKey } from '#lib/utils/typed-template.js';
+	import { reusableComposeSource } from '#lib/utils/typed-template.js';
 	import {
 		planWorkspaceFileCreate,
 		planWorkspaceFileMove,
@@ -403,7 +404,7 @@
 	}
 
 	function buildStackFilePayload(): SwarmSyncFile[] {
-		return stackWorkspace.files
+		const files = stackWorkspace.files
 			.filter(
 				(file) =>
 					!file.isDirectory &&
@@ -415,6 +416,15 @@
 					? (stackWorkspace.contents[file.relativePath] ?? '')
 					: encodeStackFileContent(stackWorkspace.contents[file.relativePath] ?? '')
 			}));
+		if (reviewingAdoption) {
+			for (const file of data.missingSecretPaths) {
+				const value = adoptionReplacements[initialName]?.[file];
+				if (value && !retainedExternal.includes(file)) {
+					files.push({ relativePath: file, content: encodeStackFileContent(value) });
+				}
+			}
+		}
+		return files;
 	}
 
 	function getTemplateSource() {
@@ -425,17 +435,12 @@
 				throw new Error(m.templates_protected_file_changed());
 			}
 		}
-		const compose = inputs.composeContent.value;
-		const service = data.composeService || (data.selectedTemplate?.kind === 'service' ? singleServiceTemplateKey(compose) : '');
-		const source = service
-			? reusableServiceSource(compose, overrideContent, service)
-			: { content: reusableComposeSource(compose), overrideContent: reusableComposeSource(overrideContent) };
 		return {
-			content: source.content,
+			content: reusableComposeSource(inputs.composeContent.value),
 			envContent: inputs.envContent.value,
 			bundle: {
 				composePath: data.composePath,
-				overrideContent: source.overrideContent,
+				overrideContent: reusableComposeSource(overrideContent),
 				files
 			}
 		};
@@ -583,6 +588,16 @@
 				(hasPermission('swarm-services:create', destinationId) && hasPermission('swarm-services:update', destinationId)))
 	);
 	let retainedExternal = $state<string[]>([]);
+	let adoptionReplacements = $state<Record<string, Record<string, string>>>({});
+	const adoptionEntries = $derived([
+		{
+			id: initialName,
+			name: initialName,
+			match: m.deployment_discovered(),
+			files: data.missingSecretPaths,
+			needsDeploymentKey: []
+		}
+	]);
 	const outstandingSecrets = $derived(
 		data.missingSecretPaths.filter((file) => !retainedExternal.includes(file) && !stackWorkspace.contents[file])
 	);
@@ -591,9 +606,9 @@
 			(file) => file.needsSopsKey && stackWorkspace.contents[file.relativePath] === decodeStackFileContent(file.content)
 		)
 	);
-	function retainExternalFile(file: string, retained: boolean) {
+	function retainExternalFiles(files: string[]) {
 		if (!data.observedComposeContent) return;
-		retainedExternal = retained ? [...retainedExternal, file] : retainedExternal.filter((entry) => entry !== file);
+		retainedExternal = files;
 		inputs.composeContent.value = stageObservedStackSecrets(
 			{
 				name: initialName,
@@ -689,20 +704,20 @@
 					disabled={ui.saving || ui.deploying}
 					onclick={cancelEdit}
 				/>
-				{#if !isEditMode && !data.adoptedStackName && !data.selectedTemplate && data.canUseTemplates}
+				{#if !isEditMode && !data.serviceSource && !data.adoptedStackName && !data.selectedTemplate && data.canUseTemplates}
 					<ArcaneButton
 						action="template"
 						{size}
 						title={m.common_use_template()}
 						tone="ghost"
 						customLabel={m.common_use_template()}
-						href={resourceDetailHref(resolve('/(app)/projects/templates'))}
+						href={resourceDetailHref(resolve('/(app)/projects/templates?tab=stack'))}
 					/>
 				{/if}
-				{#if !data.usesObservedCompose && !data.editorTitleKind && !data.composeResource && !data.onboardConfigs && (activeStackTab === 'compose' || activeStackTab === 'override')}<SaveAsTemplate
+				{#if !data.usesObservedCompose && !data.serviceSource && !data.composeService && !data.editorTitleKind && !data.composeResource && !data.onboardConfigs && (activeStackTab === 'compose' || activeStackTab === 'override')}<SaveAsTemplate
 						{size}
-						sourceName={data.composeService || inputs.name.value}
-						kind={data.serviceSource || data.composeService || data.selectedTemplate?.kind === 'service' ? 'service' : 'stack'}
+						sourceName={inputs.name.value}
+						kind="stack"
 						disabled={!inputs.composeContent.value.trim() || ui.saving || ui.deploying}
 						getSource={getTemplateSource}
 					/>{/if}
@@ -754,29 +769,15 @@
 							</Alert.Description>
 						</Alert.Root>
 					{/if}
-					{#if !viewOnly && (outstandingSecrets.length || (reviewingAdoption && data.missingSecretPaths.length))}
+					{#if !viewOnly && !reviewingAdoption && outstandingSecrets.length}
 						<Alert.Root variant="warning" size="sm">
 							<AlertIcon class="size-4" />
 							<Alert.Description>
 								<p>{m.swarm_onboard_missing_secrets()}</p>
-								{#each reviewingAdoption ? data.missingSecretPaths : outstandingSecrets as file (file)}
-									{#if reviewingAdoption}
-										<div class="flex flex-wrap items-center gap-2">
-											<p class="break-all">{file}</p>
-											<label class="inline-flex items-center gap-2">
-												<input
-													type="checkbox"
-													checked={retainedExternal.includes(file)}
-													onchange={(event) => retainExternalFile(file, event.currentTarget.checked)}
-												/>
-												{m.swarm_onboard_keep_external()}
-											</label>
-										</div>
-									{:else}
-										<button type="button" class="block break-all underline" onclick={() => stackWorkspace.openTab(`file:${file}`)}
-											>{file}</button
-										>
-									{/if}
+								{#each outstandingSecrets as file (file)}
+									<button type="button" class="block break-all underline" onclick={() => stackWorkspace.openTab(`file:${file}`)}
+										>{file}</button
+									>
 								{/each}
 							</Alert.Description>
 						</Alert.Root>
@@ -809,18 +810,28 @@
 							{@render editFile(data.workspaceFile)}
 						</div>
 					{:else if reviewingAdoption}
-						<div class="flex min-h-0 flex-1 flex-col">
-							<CodePanel
-								variant="plain"
-								open={true}
-								title={data.composePath}
-								language="yaml"
-								value={inputs.composeContent.value}
-								validationMode="compose"
-								editorContext={stackEditorContext}
-								readOnly
-								fileId="swarm:adopt:review"
+						<div class="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
+							<StackImportReview
+								entries={adoptionEntries}
+								icon={data.serviceSource ? ServicesIcon : StacksIcon}
+								canReplace={() => hasPermission('swarm-secrets:update', destinationId)}
+								busy={ui.saving}
+								bind:replacements={adoptionReplacements}
+								retention={{ eligible: data.missingSecretPaths, selected: retainedExternal, onChange: retainExternalFiles }}
 							/>
+							<div class="flex min-h-72 flex-1 flex-col">
+								<CodePanel
+									variant="plain"
+									open={true}
+									title={data.composePath}
+									language="yaml"
+									value={inputs.composeContent.value}
+									validationMode="compose"
+									editorContext={stackEditorContext}
+									readOnly
+									fileId="swarm:adopt:review"
+								/>
+							</div>
 						</div>
 					{:else}
 						<p class="text-xs text-muted-foreground" data-workspace-variable-hint>

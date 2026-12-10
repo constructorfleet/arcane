@@ -7,7 +7,7 @@
 	import { Label } from '#lib/components/ui/label/index.js';
 	import { ResponsiveDialog } from '#lib/components/ui/responsive-dialog/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { extractApiErrorField, extractApiErrorMessage } from '#lib/utils/api.js';
+	import { extractApiErrorField, extractApiErrorMessage, showErrorToast } from '#lib/utils/api.js';
 
 	let {
 		name,
@@ -39,7 +39,7 @@
 		},
 		onError: (err) => {
 			if (extractApiErrorField(err) === settingsKey) error = extractApiErrorMessage(err);
-			else toast.error(m.jobs_schedule_update_failed(), { description: extractApiErrorMessage(err) });
+			else showErrorToast(m.jobs_schedule_update_failed(), err);
 		}
 	}));
 	const isLoading = $derived(saveMutation.isPending);

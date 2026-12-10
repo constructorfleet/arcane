@@ -434,7 +434,7 @@
 					title={m.common_use_template()}
 					tone="ghost"
 					customLabel={m.common_use_template()}
-					href={resourceDetailHref(resolve('/(app)/projects/templates'))}
+					href={resourceDetailHref(resolve('/(app)/projects/templates?tab=compose'))}
 				/>
 			{/if}
 			{#if !sourceContainerIds.length && (layoutMode !== 'tree' || !activeProjectTab.startsWith('file:'))}<SaveAsTemplate

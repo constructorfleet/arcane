@@ -7,6 +7,7 @@
 	import { Label } from '#lib/components/ui/label/index.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { activityToastOptions, extractActivityId } from '#lib/utils/activity-toast.js';
+	import { showErrorToast } from '#lib/utils/api.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	let {
@@ -39,7 +40,7 @@
 			if (operationResult1.error !== null) {
 				const e = operationResult1.error;
 
-				toast.error(e.message || m.common_create_failed({ resource: folderName }));
+				showErrorToast(m.common_create_failed({ resource: folderName }), e);
 			}
 		} finally {
 			loading = false;

@@ -10,6 +10,7 @@
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import * as ArcaneTooltip from '#lib/components/arcane-tooltip/index.js';
 	import PruneConfirmationDialog from '#lib/components/dialogs/prune-confirmation-dialog.svelte';
+	import NodeLoadWarning from '#lib/components/states/node-load-warning.svelte';
 	import { swarmEnvironmentsQueryOptions } from '#lib/components/swarm/swarm-environments.js';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
@@ -941,13 +942,7 @@
 				<div class="flex flex-wrap items-center justify-between gap-2">
 					<Alert.Description>
 						{#if failedEnvironments.length > 0}
-							<p>
-								{m.all_environments_unavailable({
-									environments: failedEnvironments
-										.map(({ environment, message }) => `${environment.name} (${message})`)
-										.join(', ')
-								})}
-							</p>
+							<NodeLoadWarning failures={failedEnvironments} />
 						{/if}
 						{#each withOccurrenceKeys(queryErrors) as error (error.key)}
 							<p class="whitespace-pre-line">{error.value}</p>

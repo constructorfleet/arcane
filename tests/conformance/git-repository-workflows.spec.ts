@@ -678,7 +678,7 @@ for (const path of ['/gitops/repositories/new', '/gitops/repositories/fixture-re
 			responses: {}
 		});
 		await page.goto(path);
-		await expect(page.getByText('Access denied - 403', { exact: true })).toBeVisible();
+		await expect(page.getByRole('heading', { name: 'Access denied', exact: true })).toBeVisible();
 		expect(api.mutations).toEqual([]);
 	});
 }

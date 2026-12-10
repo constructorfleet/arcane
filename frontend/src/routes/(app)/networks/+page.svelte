@@ -68,7 +68,6 @@
 		await tryCatch(createNetworkMutation.mutateAsync({ name, options, requestedEnvId: environmentId }));
 	}
 
-	const isRefreshing = $derived(networksQuery.isFetching && !networksQuery.isPending);
 	const networkUsageCounts = $derived.by(() => {
 		if (resourcesReady) return networks.counts ?? countsFallback;
 		return countsFallback;
@@ -99,16 +98,6 @@
 			});
 		}
 
-		buttons.push({
-			id: 'refresh',
-			action: 'refresh',
-			placement: 'secondary',
-			iconOnly: true,
-			label: m.common_refresh(),
-			onclick: () => networksQuery.refetch(),
-			loading: isRefreshing,
-			disabled: networksQuery.isFetching
-		});
 		return buttons;
 	});
 
@@ -135,7 +124,7 @@
 	{statCards}
 >
 	{#snippet mainContent()}
-		<Alert.Root variant="warning-subtle" size="sm" icon={AlertIcon}>
+		<Alert.Root variant="warning-subtle" size="sm" icon={AlertIcon} heading={m.network_usage_warning_title()}>
 			<Alert.Description>{m.network_list_usage_scope()}</Alert.Description>
 		</Alert.Root>
 		{#if resourcesReady}

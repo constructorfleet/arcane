@@ -17,6 +17,7 @@
 	import type { S3Destination } from '#lib/types/backup.js';
 	import type { Paginated } from '#lib/types/base.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
+	import { showErrorToast } from '#lib/utils/api.js';
 	import { formatOptionalDateTime } from '#lib/utils/formatting.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
@@ -114,13 +115,7 @@
 			if (operationResult.error !== null) {
 				const error = operationResult.error;
 
-				toast.error(
-					error instanceof Error
-						? error.message
-						: m.s3_destination_test_failed({
-								name: destination.name
-							})
-				);
+				showErrorToast(m.s3_destination_test_failed({ name: destination.name }), error);
 			}
 		} finally {
 			testingId = null;

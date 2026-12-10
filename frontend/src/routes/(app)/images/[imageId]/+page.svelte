@@ -40,7 +40,7 @@
 	import { featureStore } from '#lib/stores/features.store.svelte.js';
 	import type { ImageRepositoryCopy } from '#lib/types/image.js';
 	import { activityToastOptions, extractActivityId } from '#lib/utils/activity-toast.js';
-	import { handleApiResultWithCallbacks, extractApiErrorMessage } from '#lib/utils/api.js';
+	import { handleApiResultWithCallbacks, extractApiErrorMessage, showErrorToast } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { parseImageRef } from '#lib/utils/docker.js';
 	import { bytes, formatDateTimeShort } from '#lib/utils/formatting.js';
@@ -124,7 +124,7 @@
 			await queryClient.invalidateQueries({ queryKey: queryKeys.vulnerabilities.scanResult(target.environmentId, target.id) });
 		},
 		onError: (error) => {
-			toast.error(m.vuln_scan_failed(), { description: extractApiErrorMessage(error) });
+			showErrorToast(m.vuln_scan_failed(), error);
 		}
 	}));
 	function handleScanImage() {

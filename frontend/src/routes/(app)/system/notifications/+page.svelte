@@ -12,7 +12,7 @@
 	import settingsStore from '#lib/stores/config-store.svelte.js';
 	import type { ApnsDevice } from '#lib/types/apns.js';
 	import { GLOBAL_SCOPE } from '#lib/types/role.js';
-	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
+	import { handleApiResultWithCallbacks, showErrorToast } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { formatRelativeTime } from '#lib/utils/formatting.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
@@ -73,7 +73,7 @@
 		const { error } = await tryCatch(apnsService.testDevice(device.id));
 		testingDeviceId = null;
 		if (error) {
-			toast.error(extractApiErrorMessage(error));
+			showErrorToast(m.error_test_mobile_notification({ device: device.label || device.id }), error);
 			return;
 		}
 		toast.success(m.notifications_mobile_test_sent({ device: device.label || device.id }));
@@ -82,7 +82,7 @@
 	async function removeMobileDevice(device: ApnsDevice) {
 		const { error } = await tryCatch(apnsService.deleteDevice(device.id));
 		if (error) {
-			toast.error(extractApiErrorMessage(error));
+			showErrorToast(m.common_remove_failed({ resource: device.label || device.id }), error);
 			return;
 		}
 		toast.success(m.notifications_mobile_device_removed({ device: device.label || device.id }));

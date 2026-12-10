@@ -67,7 +67,7 @@ func DeployStack(ctx context.Context, dockerClient *dockerclient.Client, opts St
 		PathMapper:      opts.PathMapper,
 	})
 	if err != nil {
-		return invalidStackError(err)
+		return invalidStackCompose(err)
 	}
 	if project.Name == "" {
 		project.Name = stackName

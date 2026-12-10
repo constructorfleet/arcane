@@ -30,6 +30,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { templateService } from '#lib/services/template-service.js';
 	import type { Template } from '#lib/types/template.js';
+	import { showErrorToast } from '#lib/utils/api.js';
 	import { getThemedIconUrl } from '#lib/utils/docker.js';
 	import { hasShownPermission } from '#lib/utils/environments.js';
 	import { withOccurrenceKeys } from '#lib/utils/formatting.js';
@@ -161,7 +162,7 @@
 				const error = requestResult1.error;
 
 				console.error('Error loading template:', error);
-				toast.error(error instanceof Error ? error.message : m.templates_load_failed());
+				showErrorToast(m.templates_load_failed(), error);
 			}
 		} finally {
 			loadingStates.delete(loadingKey);
@@ -190,7 +191,7 @@
 				const error = operationResult1.error;
 
 				console.error('Error downloading template:', error);
-				toast.error(error instanceof Error ? error.message : m.templates_download_failed());
+				showErrorToast(m.templates_download_failed(), error);
 			}
 		} finally {
 			loadingStates.delete(loadingKey);

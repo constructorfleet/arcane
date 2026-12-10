@@ -19,7 +19,7 @@
 	import { gitRepositoryService } from '#lib/services/git-repository-service.js';
 	import type { GitRepository, GitRepositoryUse } from '#lib/types/gitops.js';
 	import type { GitRepositoryCreate, GitRepositoryUpdate } from '#lib/types/ui/gitops.js';
-	import { extractApiErrorMessage } from '#lib/utils/api.js';
+	import { showErrorToast } from '#lib/utils/api.js';
 	import { changedFields } from '#lib/utils/payload.js';
 	import { previousResourcePath } from '#lib/utils/resource-navigation.js';
 	import { createForm, preventDefault } from '#lib/utils/settings.svelte.js';
@@ -54,7 +54,7 @@
 			await goto(backUrl);
 		},
 		onError: (error) => {
-			toast.error(m.common_save_failed(), { description: extractApiErrorMessage(error) });
+			showErrorToast(m.common_save_failed(), error);
 		}
 	}));
 

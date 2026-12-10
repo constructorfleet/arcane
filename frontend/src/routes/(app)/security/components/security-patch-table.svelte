@@ -21,7 +21,7 @@
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { activityToastOptions } from '#lib/utils/activity-toast.js';
-	import { extractApiErrorMessage } from '#lib/utils/api.js';
+	import { showErrorToast } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { formatDateTimeShort } from '#lib/utils/formatting.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
@@ -55,7 +55,7 @@
 			const error = operationResult.error;
 
 			console.error('Failed to patch image:', error);
-			toast.error(m.images_patch_failed(), { description: extractApiErrorMessage(error) });
+			showErrorToast(m.images_patch_failed(), error);
 		}
 	}
 

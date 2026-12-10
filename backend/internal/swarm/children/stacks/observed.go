@@ -14,6 +14,7 @@ import (
 	"github.com/moby/moby/client"
 	"go.yaml.in/yaml/v4"
 
+	"getarcane.dev/arcane/v3/internal/common"
 	libswarm "getarcane.dev/arcane/v3/pkg/swarm"
 	"getarcane.dev/types/v3"
 )
@@ -66,7 +67,11 @@ func (s *Service) ObservedCompose(ctx context.Context, options observedComposeOp
 			return nil, err
 		}
 	}
-	project := projectObservedServices(name, services, ownedConfigs, options.RecoverConfigs)
+	networkNames, err := s.observedNetworkNames(ctx, services)
+	if err != nil {
+		return nil, err
+	}
+	project := projectObservedServices(name, services, ownedConfigs, networkNames, options.RecoverConfigs)
 	if serviceID != "" {
 		project["x-hivemind"] = map[string]string{"adopted-service": serviceID}
 	}
@@ -77,7 +82,46 @@ func (s *Service) ObservedCompose(ctx context.Context, options observedComposeOp
 	return &types.SwarmObservedCompose{ComposeContent: string(content), OwnedConfigs: ownedConfigs}, nil
 }
 
-func projectObservedServices(namespace string, services []swarm.Service, ownedConfigs map[string]types.SwarmSyncFile, recoverConfigs bool) map[string]any {
+func (s *Service) observedNetworkNames(ctx context.Context, services []swarm.Service) (map[string]string, error) {
+	names := make(map[string]string)
+	for _, service := range services {
+		for _, attachment := range service.Spec.TaskTemplate.Networks {
+			names[attachment.Target] = ""
+		}
+	}
+	if len(names) == 0 {
+		return names, nil
+	}
+	networks, err := s.docker.Call(ctx, func(ctx context.Context, cli *client.Client) (client.NetworkListResult, error) {
+		return cli.NetworkList(ctx, client.NetworkListOptions{})
+	})
+	if err != nil {
+		return nil, fmt.Errorf("read Docker networks for observed Compose: %w", err)
+	}
+	counts := make(map[string]int, len(networks.Items))
+	for _, network := range networks.Items {
+		counts[network.Name]++
+		if _, referenced := names[network.ID]; referenced {
+			names[network.ID] = network.Name
+		}
+	}
+	for _, target := range slices.Sorted(maps.Keys(names)) {
+		name := names[target]
+		if name == "" && counts[target] > 0 {
+			name = target
+		}
+		if name == "" {
+			return nil, common.Classify(common.ErrConflict, fmt.Errorf("network %q referenced by the running stack could not be found", target))
+		}
+		if counts[name] != 1 {
+			return nil, common.Classify(common.ErrConflict, fmt.Errorf("network name %q is ambiguous in Docker", name))
+		}
+		names[target] = name
+	}
+	return names, nil
+}
+
+func projectObservedServices(namespace string, services []swarm.Service, ownedConfigs map[string]types.SwarmSyncFile, networkNames map[string]string, recoverConfigs bool) map[string]any {
 	observed := make(map[string]any, len(services))
 	secrets := map[string]any{}
 	configs := map[string]any{}
@@ -89,7 +133,7 @@ func projectObservedServices(namespace string, services []swarm.Service, ownedCo
 		if container == nil {
 			continue
 		}
-		entry := observedContainer(spec, networks, volumes)
+		entry := observedContainer(spec, networks, volumes, networkNames)
 		if deploy := observedDeployment(spec); len(deploy) > 0 {
 			entry["deploy"] = deploy
 		}
@@ -270,7 +314,7 @@ func observedDeployment(spec swarm.ServiceSpec) map[string]any {
 	return deploy
 }
 
-func observedContainer(spec swarm.ServiceSpec, networks, volumes map[string]any) map[string]any {
+func observedContainer(spec swarm.ServiceSpec, networks, volumes map[string]any, networkNames map[string]string) map[string]any {
 	container := spec.TaskTemplate.ContainerSpec
 	entry := map[string]any{"image": container.Image}
 	for key, value := range map[string]string{
@@ -327,8 +371,9 @@ func observedContainer(spec swarm.ServiceSpec, networks, volumes map[string]any)
 	if len(spec.TaskTemplate.Networks) > 0 {
 		attachments := map[string]any{}
 		for _, network := range spec.TaskTemplate.Networks {
-			networks[network.Target] = map[string]bool{"external": true}
-			attachments[network.Target] = map[string]any{"aliases": network.Aliases}
+			name := networkNames[network.Target]
+			networks[name] = map[string]any{"external": true, "name": name}
+			attachments[name] = map[string]any{"aliases": network.Aliases}
 		}
 		entry["networks"] = attachments
 	}

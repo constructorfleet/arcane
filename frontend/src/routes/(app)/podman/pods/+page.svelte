@@ -13,7 +13,7 @@
 	import { podmanService } from '#lib/services/podman-service.js';
 	import type { EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
 	import type { PodCreateRequest } from '#lib/types/podman.js';
-	import { extractApiErrorMessage } from '#lib/utils/api.js';
+	import { showErrorToast } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { acrossEnvironmentsNote, settleAcrossEnvironments } from '#lib/utils/environments.js';
 	import { shownPodmanEnvironments } from '#lib/utils/podman.js';
@@ -52,7 +52,7 @@
 			await queryClient.invalidateQueries({ queryKey: queryKeys.podman.podsPrefix(pageState.scope) });
 		},
 		onError: (error, { request }) => {
-			toast.error(m.common_create_failed({ resource: request.name }), { description: extractApiErrorMessage(error) });
+			showErrorToast(m.common_create_failed({ resource: request.name }), error);
 		}
 	}));
 
@@ -65,7 +65,7 @@
 			await queryClient.invalidateQueries({ queryKey: queryKeys.podman.podsPrefix(pageState.scope) });
 		},
 		onError: (error) => {
-			toast.error(m.podman_pods_prune_failed(), { description: extractApiErrorMessage(error) });
+			showErrorToast(m.podman_pods_prune_failed(), error);
 		}
 	}));
 

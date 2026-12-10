@@ -4,6 +4,7 @@
 
 	import EnvironmentCell from '#lib/components/arcane-table/cells/environment-cell.svelte';
 	import * as StatStrip from '#lib/components/stat-strip/index.js';
+	import NodeLoadWarning from '#lib/components/states/node-load-warning.svelte';
 	import { Badge, type BadgeVariant } from '#lib/components/ui/badge/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
@@ -148,11 +149,9 @@
 
 {#snippet failedNote()}
 	{#if failedEnvironments.length > 0}
-		<p class="text-xs text-muted-foreground">
-			{m.all_environments_unavailable({
-				environments: failedEnvironments.map(({ environment, message }) => `${environment.name} (${message})`).join(', ')
-			})}
-		</p>
+		<div class="text-xs text-muted-foreground">
+			<NodeLoadWarning failures={failedEnvironments} />
+		</div>
 	{/if}
 {/snippet}
 

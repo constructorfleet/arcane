@@ -199,9 +199,7 @@ test('task details can retry container inspection after verification failed', as
 	await expect(page).toHaveURL(/\/containers\/container-contract\?.*tab=overview/);
 });
 
-test('saving a service as a template captures only that service and leaves the source untouched', async ({
-	page
-}) => {
+test('editing a service offers no template action', async ({ page }) => {
 	const compose = [
 		'services:',
 		'  web:',
@@ -228,53 +226,20 @@ test('saving a service as a template captures only that service and leaves the s
 			}
 		}
 	});
-	let saved:
-		| {
-				name: string;
-				kind: string;
-				content: string;
-				bundle: {
-					composePath: string;
-					overrideContent: string;
-					files: Array<{ relativePath: string; content: string }>;
-				};
-		  }
-		| undefined;
-	await page.route('**/api/templates', async (route) => {
-		if (route.request().method() !== 'POST') return route.fallback();
-		saved = route.request().postDataJSON();
-		await route.fulfill({
-			status: 201,
-			json: { success: true, data: { ...saved, id: 'service-template' } }
-		});
-	});
 	await page.goto('/swarm/stacks/new?fromStack=sample&env=manager-a&service=web');
 	await expect(page.getByRole('button', { name: 'Save stack source', exact: true })).toBeDisabled();
-	await page.getByRole('button', { name: 'Save as template', exact: true }).click();
-	const dialog = page.getByRole('dialog', { name: 'Save as template' });
-	await expect(dialog.getByText('Swarm service', { exact: false })).toBeVisible();
-	await dialog.getByRole('textbox', { name: 'Name', exact: true }).fill('Web service');
-	await dialog.getByRole('button', { name: 'Save', exact: true }).click();
-	await expect(dialog).toHaveCount(0);
-	expect(saved).toMatchObject({
-		name: 'Web service',
-		kind: 'service',
-		bundle: { composePath: 'compose/compose.yaml', files: [config] }
-	});
-	expect(saved?.content).toContain('image: nginx:alpine');
-	expect(saved?.content).not.toMatch(/sibling|original-service|adopted-service/);
-	expect(saved?.bundle.overrideContent).toContain('ports: !reset []');
-	expect(saved?.bundle.overrideContent).not.toContain('sibling:');
+	await expect(page.getByRole('button', { name: 'Save as template', exact: true })).toHaveCount(0);
 	expect(api.mutations).toEqual([]);
-	await expect(page.getByRole('button', { name: 'Save stack source', exact: true })).toBeDisabled();
 });
 
-for (const kind of ['compose', 'stack', 'service'] as const) {
-	test(`using a ${kind} template opens the matching unsaved editor`, async ({ page }) => {
+for (const kind of ['compose', 'stack'] as const) {
+	test(`viewing, editing and deploying a ${kind} template use dedicated workflows`, async ({
+		page,
+		isMobile
+	}) => {
 		const kindLabel = {
 			compose: 'Project',
-			stack: 'Swarm stack',
-			service: 'Swarm service'
+			stack: 'Swarm stack'
 		}[kind];
 		const template = {
 			id: 'fixture-template',
@@ -304,16 +269,48 @@ for (const kind of ['compose', 'stack', 'service'] as const) {
 				}
 			}
 		});
+		const listTab = { compose: 'Projects', stack: 'Stacks' }[kind];
 		await page.goto('/projects/templates');
+		await expect(page.getByRole('tab', { name: 'Manage Registries', exact: true })).toHaveCount(0);
+		await expect(page.getByRole('tab', { name: 'Services', exact: true })).toHaveCount(0);
+		await page.getByRole('tab', { name: listTab, exact: true }).click();
+		await expect
+			.poll(() =>
+				api.requests.some(
+					(request) => request.path === '/templates' && request.search.kind === kind
+				)
+			)
+			.toBe(true);
+		await page
+			.getByRole('link', { name: /^Reusable sample/ })
+			.first()
+			.click();
 		await expect(page.getByText(kindLabel, { exact: true }).first()).toBeVisible();
-		await page.getByRole('button', { name: 'Actions for Reusable sample', exact: true }).click();
-		await page.getByRole('menuitem', { name: 'Use Template', exact: true }).click();
+		await expect(page.getByRole('tab', { name: 'compose.yaml', exact: true })).toHaveCount(0);
+		const source = page.locator('.cm-content:visible').first();
+		await expect(source).toContainText('image: nginx:alpine');
+		await expect(source).toHaveAttribute('aria-readonly', 'true');
+		await expect(page.getByRole('button', { name: 'Form', exact: true })).toHaveCount(0);
+		if (isMobile) {
+			await page.getByRole('button', { name: 'More actions', exact: true }).click();
+			await page.getByRole('menuitem', { name: 'Edit', exact: true }).click();
+		} else {
+			await page.getByRole('button', { name: 'Edit', exact: true }).click();
+		}
+		await expect(page).toHaveURL(/\/projects\/templates\/fixture-template\/edit/);
+		await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+		await page
+			.locator('.cm-content:visible')
+			.first()
+			.fill('services:\n  web:\n    image: busybox:1.37\n');
+		await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
+		await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+		await expect(page.locator('.cm-content:visible').first()).toContainText('image: nginx:alpine');
+		await page.getByRole('button', { name: 'Deploy from Template', exact: true }).click();
 		const route =
 			kind === 'compose'
 				? '/projects/new?templateId=fixture-template'
-				: kind === 'service'
-					? '/swarm/services/source?templateId=fixture-template'
-					: '/swarm/stacks/new?templateId=fixture-template';
+				: '/swarm/stacks/new?templateId=fixture-template';
 		await expect(page).toHaveURL(new RegExp(route.replace('?', '\\?')));
 		await expect(page.locator('.cm-content:visible').first()).toContainText('image: nginx:alpine');
 		await expect(page.getByRole('status').filter({ hasText: 'Unsaved changes' })).toBeVisible();
@@ -358,6 +355,34 @@ for (const [kind, url] of [
 		expect(api.mutations).toEqual([]);
 	});
 }
+
+test('the Containers list can restart an existing container on a linked node with multiple visible hosts', async ({
+	page
+}) => {
+	const container = { ...containerSummary, names: ['existing-container'], labels: {} };
+	const api = await installResourcePageAPI(page, {
+		environments: [
+			resourceEnvironment,
+			{ ...resourceEnvironment, id: 'worker-b', name: 'Worker B' }
+		],
+		responses: { '/containers': resourcePage([container]) }
+	});
+	let restarts = 0;
+	await page.route(
+		'**/api/agents/manager-a/containers/container-1?action=restart',
+		async (route) => {
+			expect(route.request().method()).toBe('POST');
+			restarts += 1;
+			await route.fulfill({ json: { success: true, data: {} } });
+		}
+	);
+	await page.goto('/containers?env=manager-a');
+	await page.getByRole('button', { name: 'Actions for existing-container', exact: true }).click();
+	await page.getByRole('menuitem', { name: 'Restart', exact: true }).click();
+	await expect.poll(() => restarts).toBe(1);
+	await expect(page.getByRole('button', { name: /^create container$/i })).toHaveCount(0);
+	expect(api.mutations).toEqual([]);
+});
 
 test('an adopted container opens its saved Compose editor from list and details', async ({
 	page

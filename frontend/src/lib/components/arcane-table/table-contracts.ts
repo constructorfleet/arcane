@@ -79,6 +79,11 @@ export const tableContracts = {
 		kind: 'record',
 		identity: { column: 'title', resource: 'event', icon: 'EventsIcon', navigation: 'none' }
 	},
+	'import-review-files': {
+		owner: 'lib/components/swarm/stack-import-review.svelte',
+		kind: 'record',
+		identity: { column: 'file', resource: 'import file', icon: 'FileTextIcon', navigation: 'none' }
+	},
 	'repository-import-candidates': {
 		owner: 'routes/(app)/gitops/repositories/components/repository-import-browser.svelte',
 		kind: 'record',

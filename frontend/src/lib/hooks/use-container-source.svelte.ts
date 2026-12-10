@@ -1,13 +1,12 @@
 import { goto } from '$app/navigation';
 import { resolve } from '$app/paths';
 import { createQuery } from '@tanstack/svelte-query';
-import { toast } from 'svelte-sonner';
 
 import { m } from '#lib/paraglide/messages.js';
 import { containerOwnershipQuery } from '#lib/query/containers.js';
 import { projectService } from '#lib/services/project-service.js';
 import type { ContainerAdoptedSource } from '#lib/types/container.js';
-import { extractApiErrorMessage } from '#lib/utils/api.js';
+import { showErrorToast } from '#lib/utils/api.js';
 import { hasPermission, isGlobalAdmin } from '#lib/utils/auth.js';
 import { environmentHref } from '#lib/utils/environments.js';
 import { resourceDetailHref } from '#lib/utils/resource-navigation.js';
@@ -89,7 +88,7 @@ export function useContainerSource(
 		try {
 			const result = await tryCatch(projectService.adoptComposeContainer(environmentId, container.id));
 			if (result.error !== null) {
-				toast.error(extractApiErrorMessage(result.error));
+				showErrorToast(m.error_save_container_source({ container: container.id.slice(0, 12) }), result.error);
 				return;
 			}
 			await Promise.all([project.refetch(), goto(origin, { refreshAll: true, replace: true })]);

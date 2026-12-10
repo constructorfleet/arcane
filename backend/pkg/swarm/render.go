@@ -53,7 +53,7 @@ func RenderStackConfig(ctx context.Context, opts StackRenderOptions) (*StackRend
 		PathMapper:      opts.PathMapper,
 	})
 	if err != nil {
-		return nil, invalidStackError(err)
+		return nil, invalidStackCompose(err)
 	}
 	if project.Name == "" {
 		project.Name = stackName

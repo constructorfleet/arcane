@@ -16,6 +16,7 @@
 	import type { S3Destination } from '#lib/types/backup.js';
 	import { GLOBAL_SCOPE } from '#lib/types/role.js';
 	import type { S3DestinationCreate } from '#lib/types/ui/backup.js';
+	import { showErrorToast } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { discoverDestinationBackups } from '#lib/utils/backups.js';
 	import { changedFields } from '#lib/utils/payload.js';
@@ -79,7 +80,7 @@
 			if (operationResult.error !== null) {
 				const error = operationResult.error;
 
-				toast.error(error instanceof Error ? error.message : m.s3_destination_save_failed());
+				showErrorToast(m.s3_destination_save_failed(), error);
 			}
 		} finally {
 			saving = false;
@@ -104,7 +105,7 @@
 					if (operationResult.error !== null) {
 						const error = operationResult.error;
 
-						toast.error(error instanceof Error ? error.message : m.s3_destination_delete_failed());
+						showErrorToast(m.s3_destination_delete_failed(), error);
 					}
 				}
 			}

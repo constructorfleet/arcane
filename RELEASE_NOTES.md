@@ -1,3 +1,12 @@
+# 3.0.1-cf.138
+
+- Let discovered Stack review retain existing secrets and use network names in observed Compose. Improve validation feedback for missing bundle files and undefined networks.
+- Use Stack and Project template workflows, remove standalone Container and Service creation shortcuts, and preserve the operational actions on those inventories.
+- Add desktop navigation shortcuts and update the mobile dock. Remove redundant refresh buttons from inventories verified to receive external Docker changes. Restore Container row actions in linked-node views.
+- Clarify Stack Deploy rule settings and support removing a rule from the Deploy tab. Improve link contrast on Stack Tasks.
+- Use consistent subjects and reasons for error toasts, page errors, and repeated warning banners. Emphasize nodes by name in load warnings and retain their specific failure reasons and recovery actions.
+- QA exercised observed Stack saving, template editing and deployment, inventory updates from external Docker changes, node-scoped Container actions, Stack rule removal, and error recovery. Project bundle relocation and control-plane System backup recovery remain tracked separately.
+
 # 3.0.1-cf.137
 
 - Use title case for shared English action labels. View Details opens Overview, More Views opens other views for the current resource, and Related Resources opens linked resource views.

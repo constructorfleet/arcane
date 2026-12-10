@@ -55,7 +55,7 @@ type (
 	}
 
 	Template struct {
-		Kind       string            `json:"kind,omitempty" enum:"compose,stack,service"`
+		Kind       string            `json:"kind,omitempty" enum:"compose,stack"`
 		Bundle     *TemplateBundle   `json:"bundle,omitempty"`
 		EnvContent *string           `json:"envContent,omitempty"`
 		RegistryID *string           `json:"registryId,omitempty" readOnly:"true"`

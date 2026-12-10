@@ -2,6 +2,7 @@ import { queryOptions } from '@tanstack/svelte-query';
 
 import { queryKeys } from '#lib/query/query-keys.js';
 import { templateService } from '#lib/services/template-service.js';
+import type { TemplateKind } from '#lib/types/template.js';
 import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 
 export function templateListQuery(requestOptions: SearchPaginationSortRequest) {
@@ -11,9 +12,6 @@ export function templateListQuery(requestOptions: SearchPaginationSortRequest) {
 	});
 }
 
-export function templateRegistriesQuery() {
-	return queryOptions({
-		queryKey: queryKeys.templates.registries(),
-		queryFn: () => templateService.getRegistries()
-	});
+export function templateRequestForKind(options: SearchPaginationSortRequest, kind: TemplateKind): SearchPaginationSortRequest {
+	return { ...options, filters: { ...options.filters, kind } };
 }

@@ -28,7 +28,7 @@ type (
 		Tags     string `query:"tags" doc:"Filter by template tag"`
 		Author   string `query:"author" doc:"Filter by declared author"`
 		Type     string `query:"type" doc:"Filter by source (comma-separated: false,true)"`
-		Kind     string `query:"kind" doc:"Filter by resource type (compose, stack, or service)"`
+		Kind     string `query:"kind" doc:"Filter by resource type (compose or stack)"`
 		Start    int    `query:"start" default:"0" doc:"Start index"`
 		Limit    int    `query:"limit" default:"20" doc:"Items per page"`
 	}

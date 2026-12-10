@@ -10,16 +10,19 @@
 	import { ErrorNotFoundIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { environmentStore, LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
+	import { requestErrorDetail } from '#lib/utils/api.js';
 
 	let {
 		message,
 		status,
-		title = m.error_generic(),
+		title,
+		embedded = false,
 		showButton = true,
 		actionHref = resolve('/(app)/dashboard'),
 		actionLabel = m.error_go_to_dashboard()
 	}: {
-		message: string;
+		message?: string;
+		embedded?: boolean;
 		status?: number;
 		title?: string;
 		showButton?: boolean;
@@ -31,7 +34,7 @@
 	const localSettings = useEnvironmentSettings(() => LOCAL_DOCKER_ENVIRONMENT_ID);
 
 	const isConnectionError = $derived.by(() => {
-		const lowerMessage = message.toLowerCase();
+		const lowerMessage = (message ?? page.error?.message ?? '').toLowerCase();
 		const connectionTerms = [
 			'cannot connect to the docker daemon',
 			'failed to connect to docker',
@@ -64,20 +67,37 @@
 	});
 
 	const showConnectionError = $derived(isConnectionError && !!environment);
+	const httpStatus = $derived(status ?? page.status);
+	const heading = $derived(
+		title ??
+			page.error?.title ??
+			(showConnectionError
+				? connectionErrorTitle
+				: httpStatus === 403
+					? m.common_access_denied()
+					: httpStatus === 404
+						? m.error_not_found()
+						: m.error_generic())
+	);
+	const detail = $derived(
+		requestErrorDetail(heading, showConnectionError ? connectionErrorMessage : (message ?? page.error?.message))
+	);
 </script>
 
-<div class="grid h-full min-h-screen place-items-center px-6">
+<div
+	class={embedded
+		? 'flex h-full flex-1 flex-col items-center justify-center p-8'
+		: 'grid h-full min-h-screen place-items-center px-6'}
+>
 	<Empty.Root>
 		<Empty.Header>
 			<Empty.Media>
 				<ErrorNotFoundIcon class="size-20 text-destructive" aria-hidden="true" />
 			</Empty.Media>
-			<Empty.Title role="heading" aria-level={1}>{showConnectionError ? connectionErrorTitle : title}</Empty.Title>
-			<Empty.Description
-				>{showConnectionError
-					? connectionErrorMessage
-					: message}{#if !page.error?.moduleLoadFailed}{` - ${status}`}{/if}</Empty.Description
-			>
+			<Empty.Title role="heading" aria-level={1}>{heading}</Empty.Title>
+			{#if detail}
+				<Empty.Description class="wrap-anywhere whitespace-pre-line">{detail}</Empty.Description>
+			{/if}
 		</Empty.Header>
 		<Empty.Content>
 			<div class="flex flex-col gap-3">

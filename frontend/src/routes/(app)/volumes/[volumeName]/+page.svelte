@@ -18,6 +18,7 @@
 	import ResourceConsumers from '#lib/components/resource-consumers.svelte';
 	import { DetailSection, KeyValueCard, KeyValueGrid } from '#lib/components/resource-detail/index.js';
 	import RawInspect from '#lib/components/resource-detail/raw-inspect.svelte';
+	import NodeLoadWarning from '#lib/components/states/node-load-warning.svelte';
 	import { swarmManagerQueryOptions } from '#lib/components/swarm/swarm-environments.js';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	// fallow-ignore-file code-duplication -- useUrlTab initialization is the hook's intended per-page integration surface
@@ -43,7 +44,7 @@
 	import type { VolumeWorkspaceFileContent } from '#lib/types/ui/volume.js';
 	import type { VolumeBackupEntry, VolumeWorkspaceFileChange, Volume } from '#lib/types/volume.js';
 	import { activityToastOptions, extractActivityId } from '#lib/utils/activity-toast.js';
-	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
+	import { handleApiResultWithCallbacks, showErrorToast } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { composeTreeSplitProps } from '#lib/utils/compose-flow.js';
 	import { environmentHref } from '#lib/utils/environments.js';
@@ -776,7 +777,7 @@
 			if (operationResult.error !== null) {
 				const error = operationResult.error;
 
-				toast.error(error instanceof Error ? error.message : m.common_failed());
+				showErrorToast(m.volumes_backup_load_failed(), error);
 			}
 		} finally {
 			if (active && environmentId === currentEnvId && name === volume?.name && workspaceRestorePath === relativePath) {
@@ -789,8 +790,7 @@
 	function notifyWorkspaceBackupError(error: unknown) {
 		if (!active || !volume?.name || !showWorkspaceRestore || !error || error === lastWorkspaceBackupError) return;
 		lastWorkspaceBackupError = error;
-		if (error instanceof Error) toast.error(error.message);
-		else toast.error(m.common_failed());
+		showErrorToast(m.backup_preview_load_failed(), error);
 	}
 
 	function stageWorkspaceRestore() {
@@ -828,7 +828,7 @@
 		if (operationResult.error !== null) {
 			const error = operationResult.error;
 
-			toast.error(error instanceof Error ? error.message : m.common_download_error());
+			showErrorToast(m.common_download_error(), error);
 		}
 	}
 
@@ -1237,13 +1237,9 @@
 			<div class="space-y-6">
 				{#if data.logicalFailures.length > 0}
 					<Alert.Root variant="warning-subtle" icon={AlertIcon}>
-						<Alert.Description
-							>{m.all_environments_unavailable({
-								environments: data.logicalFailures
-									.map(({ environment, message }) => `${environment.name} (${message})`)
-									.join(', ')
-							})}</Alert.Description
-						>
+						<Alert.Description>
+							<NodeLoadWarning failures={data.logicalFailures} />
+						</Alert.Description>
 					</Alert.Root>
 				{/if}
 				{#if data.logicalExcluded.length > 0}

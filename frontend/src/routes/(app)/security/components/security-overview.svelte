@@ -7,6 +7,7 @@
 	import SegmentToggle from '#lib/components/segment-toggle.svelte';
 	import * as StatStrip from '#lib/components/stat-strip/index.js';
 	import { EmptyState } from '#lib/components/states/index.js';
+	import NodeLoadWarning from '#lib/components/states/node-load-warning.svelte';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import RiskGauge from '#lib/components/vulnerability/risk-gauge.svelte';
@@ -154,11 +155,7 @@
 	<Alert.Root variant="warning-subtle" size="sm" icon={AlertIcon}>
 		<div class="flex flex-wrap items-center justify-between gap-2">
 			<Alert.Description>
-				{m.all_environments_unavailable({
-					environments: overview.failedEnvironments
-						.map(({ environment, message }) => `${environment.name} (${message})`)
-						.join(', ')
-				})}
+				<NodeLoadWarning failures={overview.failedEnvironments} />
 			</Alert.Description>
 			<ArcaneButton action="refresh" customLabel={m.common_retry()} onClickPromise={onRetry} />
 		</div>

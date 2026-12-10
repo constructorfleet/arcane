@@ -13,7 +13,7 @@ import type {
 	S3Destination
 } from '#lib/types/backup.js';
 import type { BackupPolicy, BackupRun } from '#lib/types/ui/backup.js';
-import { extractApiErrorMessage } from '#lib/utils/api.js';
+import { extractApiErrorMessage, showErrorToast } from '#lib/utils/api.js';
 import { tryCatch } from '#lib/utils/try-catch.js';
 
 export function backupStatusLabel(status: BackupStatus): string {
@@ -141,7 +141,7 @@ export async function discoverDestinationBackups(destinationId: string): Promise
 			toast.warning(m.volume_backups_discover_failed(), { description: failure });
 		}
 	} else {
-		toast.error(volumeResult.error instanceof Error ? volumeResult.error.message : m.volume_backups_discover_failed());
+		showErrorToast(m.volume_backups_discover_failed(), volumeResult.error);
 	}
 }
 

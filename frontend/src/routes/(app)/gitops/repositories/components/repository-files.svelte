@@ -5,6 +5,7 @@
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import CodePanel from '#lib/components/code-panel.svelte';
+	import RequestFailure from '#lib/components/states/request-failure.svelte';
 	import BrowseWorkspace from '#lib/components/workspace-editor/browse-workspace.svelte';
 	import { GitBranchIcon } from '#lib/icons/index.js';
 	import { ResourceDetailLayout } from '#lib/layouts/index.js';
@@ -109,7 +110,13 @@
 	</div>
 
 	{#if branches.isError || listing.isError}
-		<p role="alert" class="text-sm text-destructive">{(branches.error ?? listing.error)?.message}</p>
+		<RequestFailure
+			title={branches.isError
+				? m.error_repository_branches({ repository: repository.name })
+				: m.error_repository_files({ repository: repository.name })}
+			error={branches.error ?? listing.error}
+			onRetry={() => (branches.isError ? branches.refetch() : listing.refetch())}
+		/>
 	{:else if listing.data}
 		{#key `${branch}:${listing.data.revision ?? revision}:${folder}`}
 			<BrowseWorkspace
@@ -127,7 +134,11 @@
 						<p class="p-4 text-sm text-muted-foreground">{m.volumes_workspace_select_file()}</p>
 					{:else}
 						{#if content.isError}
-							<p role="alert" class="text-sm text-destructive">{content.error.message}</p>
+							<RequestFailure
+								title={m.common_load_failed({ resource: file })}
+								error={content.error}
+								onRetry={() => content.refetch()}
+							/>
 						{:else if content.data}
 							<CodePanel
 								title={file}

@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import type { Snippet } from 'svelte';
-	import { toast } from 'svelte-sonner';
 
 	import FormInput from '#lib/components/form/form-input.svelte';
 	import SelectWithLabel from '#lib/components/form/select-with-label.svelte';
@@ -13,7 +12,7 @@
 	import { Switch } from '#lib/components/ui/switch/index.js';
 	import { ArrowRightIcon, CodeIcon, InfoIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { extractApiErrorMessage } from '#lib/utils/api.js';
+	import { showErrorToast } from '#lib/utils/api.js';
 
 	import type { GitOpsSyncBrowseTarget, GitOpsSyncFormState, GitOpsSyncTargetType } from './gitops-sync-form.svelte';
 	import GitOpsSyncScheduleFields from './gitops-sync-schedule-fields.svelte';
@@ -61,7 +60,7 @@
 			const existing = inputs.envContent.value.trimEnd();
 			inputs.envContent.value = existing ? `${existing}\n${content}` : content;
 		} catch (error) {
-			toast.error(m.failed_to_load_file(), { description: extractApiErrorMessage(error) });
+			showErrorToast(m.failed_to_load_file(), error);
 		} finally {
 			input.value = '';
 		}

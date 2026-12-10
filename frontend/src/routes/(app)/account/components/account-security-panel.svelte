@@ -9,7 +9,7 @@
 	import { userService } from '#lib/services/user-service.js';
 	import settingsStore from '#lib/stores/config-store.svelte.js';
 	import userStore from '#lib/stores/user-store.svelte.js';
-	import { extractApiErrorMessage } from '#lib/utils/api.js';
+	import { extractApiErrorMessage, showErrorToast } from '#lib/utils/api.js';
 	import { passwordRequirements } from '#lib/utils/password-policy.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
@@ -69,7 +69,7 @@
 			if (operationResult.error !== null) {
 				const error = operationResult.error;
 
-				toast.error(error instanceof Error ? error.message : m.common_action_failed());
+				showErrorToast(m.common_action_failed(), error);
 			}
 		} finally {
 			revokingAll = false;

@@ -10,7 +10,13 @@
 	import OperationWatchDialog from '#lib/components/operation-watch-dialog.svelte';
 	import AppSidebar from '#lib/components/sidebar/sidebar.svelte';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
-	import { navigationItems, filterByPermissions, type NavigationItem } from '#lib/config/navigation-config.js';
+	import {
+		navigationItems,
+		filterByPermissions,
+		getSwarmNavigationItems,
+		getPodmanNavigationItems,
+		type NavigationItem
+	} from '#lib/config/navigation-config.js';
 	import { IsMobile } from '#lib/hooks/is-mobile.svelte.js';
 	import { IsTablet } from '#lib/hooks/is-tablet.svelte.js';
 	import { m } from '#lib/paraglide/messages.js';
@@ -54,7 +60,17 @@
 	const resourceItems = $derived(filterByPermissions(navigationItems.resourceItems, user ?? null, permissionsManifest));
 	const adminItems = $derived(filterByPermissions(navigationItems.adminItems, user ?? null, permissionsManifest));
 	const shortcutItems = $derived.by(() => {
-		const items: NavigationItem[] = [...overviewItems, ...deployItems, ...configurationItems, ...resourceItems, ...adminItems];
+		const swarmItems = filterByPermissions(getSwarmNavigationItems(swarmEnabled), user ?? null, permissionsManifest);
+		const podmanItems = filterByPermissions(getPodmanNavigationItems(podmanStatuses), user ?? null, permissionsManifest);
+		const items = [
+			...overviewItems,
+			...deployItems,
+			...configurationItems,
+			...resourceItems,
+			...swarmItems,
+			...podmanItems,
+			...adminItems
+		];
 		return flattenNavigationItems(items).filter((item) => item.shortcut?.length);
 	});
 

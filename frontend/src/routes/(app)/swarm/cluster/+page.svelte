@@ -3,6 +3,7 @@
 	import { createQuery } from '@tanstack/svelte-query';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
+	import NodeLoadWarning from '#lib/components/states/node-load-warning.svelte';
 	import { TabBar } from '#lib/components/tab-bar/index.js';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
@@ -102,11 +103,7 @@
 							{#if statusQuery.isError}
 								{extractApiErrorMessage(statusQuery.error)}
 							{:else}
-								{m.all_environments_unavailable({
-									environments: failedEnvironments
-										.map(({ environment, message }) => `${environment.name} (${message})`)
-										.join(', ')
-								})}
+								<NodeLoadWarning failures={failedEnvironments} />
 							{/if}
 						</Alert.Description>
 						<ArcaneButton action="refresh" customLabel={m.common_retry()} onclick={refresh} />

@@ -14,7 +14,7 @@
 	import { containerRegistryService } from '#lib/services/container-registry-service.js';
 	import type { ContainerRegistry, ContainerRegistryPullUsage } from '#lib/types/containerregistry.js';
 	import type { ContainerRegistryCreate, ContainerRegistryUpdate } from '#lib/types/ui/containerregistry.js';
-	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
+	import { handleApiResultWithCallbacks, showErrorToast } from '#lib/utils/api.js';
 	import { hasShownPermission } from '#lib/utils/environments.js';
 	import { ResourceListPageState } from '#lib/utils/resource-list-page.svelte.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
@@ -64,7 +64,7 @@
 			isRegistryDialogOpen = false;
 		},
 		onError: (error) => {
-			toast.error(m.registries_save_failed(), { description: extractApiErrorMessage(error) });
+			showErrorToast(m.registries_save_failed(), error);
 		}
 	}));
 

@@ -58,6 +58,7 @@ const containerLifecycleActionConfigs: Record<ContainerLifecycleAction, Containe
 type RunContainerLifecycleActionOptions = {
 	action: ContainerLifecycleAction;
 	containerId: string;
+	containerName: string;
 	environmentId: string;
 	setStatus: (status: ContainerLifecycleStatus) => void;
 	onRefresh?: () => unknown;
@@ -66,6 +67,7 @@ type RunContainerLifecycleActionOptions = {
 export async function runContainerLifecycleAction({
 	action,
 	containerId,
+	containerName,
 	environmentId,
 	setStatus,
 	onRefresh
@@ -79,7 +81,7 @@ export async function runContainerLifecycleAction({
 		(async () => {
 			await handleApiResultWithCallbacks({
 				result: await tryCatch(config.run(containerId, environmentId)),
-				message: config.failure(),
+				message: m.error_title_with_subject({ title: config.failure(), subject: containerName }),
 				setLoadingState: (value) => {
 					setStatus(value ? config.status : '');
 				},

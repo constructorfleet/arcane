@@ -4,6 +4,7 @@
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import NetworkDiagram from '#lib/components/network-diagram/network-diagram.svelte';
 	import { fetchEnvironmentTopology } from '#lib/components/network-diagram/topology.js';
+	import NodeLoadWarning from '#lib/components/states/node-load-warning.svelte';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import { AlertIcon } from '#lib/icons/index.js';
 	import { ResourcePageLayout, type ActionButton } from '#lib/layouts/index.js';
@@ -53,11 +54,7 @@
 					<Alert.Root variant="warning-subtle" size="sm" icon={AlertIcon}>
 						<div class="flex flex-wrap items-center justify-between gap-2">
 							<Alert.Description>
-								{m.all_environments_unavailable({
-									environments: topology.failedEnvironments
-										.map(({ environment, message }) => `${environment.name} (${message})`)
-										.join(', ')
-								})}
+								<NodeLoadWarning failures={topology.failedEnvironments} />
 							</Alert.Description>
 							<ArcaneButton
 								action="refresh"

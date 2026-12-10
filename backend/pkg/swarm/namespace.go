@@ -13,11 +13,18 @@ import (
 	composegotypes "github.com/compose-spec/compose-go/v2/types"
 
 	"kit.getarcane.app"
+
+	"getarcane.dev/arcane/v3/pkg/projects"
 )
 
 type (
 	namespace struct {
 		name string
+	}
+
+	stackValidationHint struct {
+		error
+		message string
 	}
 )
 
@@ -66,6 +73,24 @@ func ValidateStackName(stackName string) error {
 	default:
 		return nil
 	}
+}
+
+// StackValidationHint returns operator guidance that contains no interpolated values.
+func StackValidationHint(err error) string {
+	if hint, ok := errors.AsType[*stackValidationHint](err); ok {
+		return hint.message
+	}
+	return ""
+}
+
+func (e *stackValidationHint) Unwrap() error { return e.error }
+
+func invalidStackCompose(err error) error {
+	message := "The saved Compose is invalid. Check its service settings, resource references, and environment values."
+	if errors.Is(err, projects.ErrUndefinedComposeNetwork) {
+		message = "The saved Compose references an undeclared network. Check the service network key and its environment variables."
+	}
+	return invalidStackError(&stackValidationHint{error: err, message: message})
 }
 
 func invalidStackError(err error) error {

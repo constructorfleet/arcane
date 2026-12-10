@@ -94,7 +94,12 @@
 			void runProjectAction({ ...options, action, projectId: resourceId });
 			return;
 		}
-		void runContainerLifecycleAction({ ...options, action, containerId: resourceId });
+		void runContainerLifecycleAction({
+			...options,
+			action,
+			containerId: resourceId,
+			containerName: containerQuery.data?.name || resourceId.slice(0, 12)
+		});
 	}
 </script>
 

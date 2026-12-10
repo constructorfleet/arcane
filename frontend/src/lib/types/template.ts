@@ -1,7 +1,7 @@
 import type { EnvVariable } from './env';
 import type { SwarmSyncFile } from './swarm';
 
-export type TemplateKind = 'compose' | 'stack' | 'service';
+export type TemplateKind = 'compose' | 'stack';
 
 export interface TemplateBundle {
 	composePath?: string;

@@ -4,7 +4,7 @@ import { SvelteMap } from 'svelte/reactivity';
 import { m } from '#lib/paraglide/messages.js';
 import { buildWorkspaceService } from '#lib/services/build-workspace-service.js';
 import type { Workspace, WorkspaceFileChange, WorkspaceFileContent } from '#lib/types/workspace.js';
-import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
+import { extractApiErrorMessage, handleApiResultWithCallbacks, showErrorToast } from '#lib/utils/api.js';
 import { tryCatch } from '#lib/utils/try-catch.js';
 import {
 	applyWorkspaceFileChangesForDisplay,
@@ -238,7 +238,7 @@ export class BuildWorkspaceDraft {
 		const serverPath = workspaceFileServerPath(this.changes, relativePath);
 		if (serverPath === null) return;
 		const result = await tryCatch(buildWorkspaceService.downloadWorkspaceFile(serverPath, this.environmentId));
-		if (result.error !== null) toast.error(m.common_download_error(), { description: extractApiErrorMessage(result.error) });
+		if (result.error !== null) showErrorToast(m.common_download_error(), result.error);
 	};
 
 	save = async (): Promise<boolean> => {

@@ -11,6 +11,7 @@
 	import { s3DestinationService } from '#lib/services/s3-destination-service.js';
 	import type { S3Destination } from '#lib/types/backup.js';
 	import type { S3DestinationCreate } from '#lib/types/ui/backup.js';
+	import { showErrorToast } from '#lib/utils/api.js';
 	import { createForm, preventDefault } from '#lib/utils/settings.svelte.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
@@ -126,7 +127,7 @@
 			if (operationResult.error !== null) {
 				const error = operationResult.error;
 
-				toast.error(error instanceof Error ? error.message : m.s3_destination_test_failed({ name: data.name }));
+				showErrorToast(m.s3_destination_test_failed({ name: data.name }), error);
 			}
 		} finally {
 			testing = false;

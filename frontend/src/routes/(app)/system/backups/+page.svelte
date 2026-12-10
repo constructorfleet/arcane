@@ -37,7 +37,7 @@
 	} from '#lib/types/backup.js';
 	import { GLOBAL_SCOPE } from '#lib/types/role.js';
 	import { activityToastOptions, extractActivityId } from '#lib/utils/activity-toast.js';
-	import { extractApiErrorMessage } from '#lib/utils/api.js';
+	import { extractApiErrorMessage, showErrorToast } from '#lib/utils/api.js';
 	import { hasAnyPermission, hasPermission, isGlobalAdmin } from '#lib/utils/auth.js';
 	import {
 		backupDestinationOptions,
@@ -176,7 +176,7 @@
 			if (operationResult.error !== null) {
 				const error = operationResult.error;
 
-				toast.error(error instanceof Error ? error.message : m.system_backups_recovery_key_save_failed());
+				showErrorToast(m.system_backups_recovery_key_save_failed(), error);
 			}
 		} finally {
 			generatingKey = false;
@@ -223,7 +223,7 @@
 			if (operationResult.error !== null) {
 				const error = operationResult.error;
 
-				toast.error(error instanceof Error ? error.message : m.system_backups_recovery_key_save_failed());
+				showErrorToast(m.system_backups_recovery_key_save_failed(), error);
 			}
 		} finally {
 			importingKey = false;
@@ -306,7 +306,7 @@
 			if (operationResult.error !== null) {
 				const error = operationResult.error;
 
-				toast.error(error instanceof Error ? error.message : m.system_volume_backups_options_failed());
+				showErrorToast(m.system_volume_backups_options_failed(), error);
 			}
 		} finally {
 			systemVolumeOptionsLoading = false;
@@ -362,7 +362,7 @@
 					if (operationResult.error !== null) {
 						const error = operationResult.error;
 
-						toast.error(error instanceof Error ? error.message : m.common_failed());
+						showErrorToast(m.common_failed(), error);
 					}
 				}
 			}
@@ -445,7 +445,7 @@
 				const error = operationResult.error;
 
 				const fallback = actionFailedMessage();
-				toast.error(error instanceof Error ? error.message : fallback);
+				showErrorToast(fallback, error);
 			}
 		} finally {
 			loading = false;

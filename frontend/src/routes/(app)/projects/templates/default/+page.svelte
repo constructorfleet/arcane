@@ -13,7 +13,7 @@
 	import { queryKeys } from '#lib/query/query-keys.js';
 	import { templateService } from '#lib/services/template-service.js';
 	import type { Template } from '#lib/types/template.js';
-	import { extractApiErrorMessage } from '#lib/utils/api.js';
+	import { showErrorToast } from '#lib/utils/api.js';
 	import { createForm } from '#lib/utils/settings.svelte.js';
 	import {
 		createTemplateContentSchema,
@@ -105,7 +105,7 @@
 				})()
 			);
 			if (operationResult.error !== null) {
-				toast.error(m.templates_download_failed(), { description: extractApiErrorMessage(operationResult.error) });
+				showErrorToast(m.templates_download_failed(), operationResult.error);
 			}
 		} finally {
 			ui.isLoadingTemplate = false;

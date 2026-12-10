@@ -126,7 +126,7 @@
 			'shadow-sm transition duration-300 ease-out select-none',
 			'flex items-center',
 			'rounded-3xl border',
-			showLabels ? 'gap-1.5 px-2.5 py-1.5 sm:gap-2 sm:px-3 sm:py-2' : 'gap-2.5 px-3.5 py-2 sm:gap-3 sm:px-4 sm:py-2.5',
+			showLabels ? 'gap-1 px-1.5 py-1.5 sm:gap-2 sm:px-3 sm:py-2' : 'gap-1 px-2 py-2 sm:gap-3 sm:px-4 sm:py-2.5',
 			visible ? 'translate-y-0 scale-100 opacity-100' : 'translate-y-full scale-95 opacity-0',
 			className
 		)
@@ -157,10 +157,6 @@
 	{#each rightItems as item (item.url)}
 		<MobileNavItem {item} {showLabels} active={isNavigationItemActive(currentPath, item.url)} />
 	{/each}
-
-	{#if pinnedItems.length === 0}
-		<MobileNavMenuButton {showLabels} onclick={() => setMenuOpen(true)} />
-	{/if}
 </nav>
 
 <MobileNavSheet

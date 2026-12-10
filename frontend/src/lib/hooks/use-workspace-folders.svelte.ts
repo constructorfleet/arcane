@@ -1,10 +1,9 @@
 import { createQueries, hashKey, useQueryClient, type CreateQueryOptions, type QueryKey } from '@tanstack/svelte-query';
 import { tick } from 'svelte';
-import { toast } from 'svelte-sonner';
 
 import { m } from '#lib/paraglide/messages.js';
 import type { Workspace, WorkspaceFileEntry } from '#lib/types/workspace.js';
-import { extractApiErrorMessage } from '#lib/utils/api.js';
+import { showErrorToast } from '#lib/utils/api.js';
 import { tryCatch } from '#lib/utils/try-catch.js';
 import {
 	applyWorkspaceFileChangesForDisplay,
@@ -90,7 +89,7 @@ export function useWorkspaceFolders<TQueryKey extends QueryKey>({
 			const result = await tryCatch(queryClient.ensureQueryData({ ...folderQuery(serverPath), revalidateIfStale: true }));
 			if (requestedScope !== scope) return false;
 			if (result.error !== null) {
-				toast.error(m.common_load_failed({ resource: relativePath }), { description: extractApiErrorMessage(result.error) });
+				showErrorToast(m.common_load_failed({ resource: relativePath }), result.error);
 				return false;
 			}
 			await tick();

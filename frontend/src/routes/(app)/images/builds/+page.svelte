@@ -18,7 +18,7 @@
 	import type { ImageBuildRecord, ImageBuildRequest } from '#lib/types/image.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import type { ResolvedSettings } from '#lib/types/ui/settings.js';
-	import { extractApiErrorMessage } from '#lib/utils/api.js';
+	import { extractApiErrorMessage, showErrorToast } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { isDepotBuildAvailable } from '#lib/utils/build-provider.js';
 	import { destinationEnvironmentId, readableEnvironments } from '#lib/utils/environments.js';
@@ -236,7 +236,7 @@
 		const settings = remote ? undefined : await tryCatch(queryClient.ensureQueryData(buildSettingsOptions(environmentId)));
 		if (apply !== latestApply) return;
 		if (settings?.error) {
-			toast.error(m.common_load_failed({ resource: m.settings() }), { description: extractApiErrorMessage(settings.error) });
+			showErrorToast(m.common_load_failed({ resource: m.settings() }), settings.error);
 			return;
 		}
 		selectEnvironment(environmentId);

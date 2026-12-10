@@ -4,23 +4,14 @@
 	import { onMount, onDestroy, untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
-	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import FeatureDisabled from '#lib/components/features/feature-disabled.svelte';
 	import { EmptyState } from '#lib/components/states/index.js';
+	import RequestFailure from '#lib/components/states/request-failure.svelte';
 	import { TabBar, type TabItem } from '#lib/components/tab-bar/index.js';
-	import * as Alert from '#lib/components/ui/alert/index.js';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import { BULK_FETCH_MAX_ITEMS, BULK_FETCH_PAGE_SIZE } from '#lib/constants/table-pagination.js';
 	import { useUrlTab } from '#lib/hooks/use-url-tab.svelte.js';
-	import {
-		AlertIcon,
-		ImagesIcon,
-		InspectIcon,
-		SearchIcon,
-		ShieldAlertIcon,
-		ShieldCheckIcon,
-		OverviewIcon
-	} from '#lib/icons/index.js';
+	import { ImagesIcon, InspectIcon, SearchIcon, ShieldAlertIcon, ShieldCheckIcon, OverviewIcon } from '#lib/icons/index.js';
 	import { ResourcePageLayout, type ActionButton } from '#lib/layouts/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { queryKeys } from '#lib/query/query-keys.js';
@@ -32,7 +23,7 @@
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
 	import { featureStore } from '#lib/stores/features.store.svelte.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
-	import { extractApiErrorMessage, parallelRefresh } from '#lib/utils/api.js';
+	import { parallelRefresh, showErrorToast } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import {
 		destinationEnvironmentId,
@@ -137,7 +128,7 @@
 		const result = await patchTargetsQuery.refetch();
 		if (result.error) {
 			console.error('Failed to load image patch targets:', result.error);
-			toast.error(m.common_refresh_failed({ resource: m.patches() }), { description: extractApiErrorMessage(result.error) });
+			showErrorToast(m.common_refresh_failed({ resource: m.patches() }), result.error);
 		}
 	}
 
@@ -147,7 +138,7 @@
 		if (!vulnerabilityManagementEnabled) return;
 		const result = await overviewQuery.refetch();
 		if (result.error) {
-			toast.error(m.common_refresh_failed({ resource: m.security() }), { description: extractApiErrorMessage(result.error) });
+			showErrorToast(m.common_refresh_failed({ resource: m.security() }), result.error);
 		}
 	}
 
@@ -422,12 +413,11 @@
 					{#if overview}
 						<SecurityOverview {overview} onRetry={refreshOverview} onSelectVulnerability={showVulnerability} />
 					{:else if overviewQuery.error}
-						<Alert.Root variant="warning-subtle" size="sm" icon={AlertIcon}>
-							<div class="flex flex-wrap items-center justify-between gap-2">
-								<Alert.Description>{extractApiErrorMessage(overviewQuery.error)}</Alert.Description>
-								<ArcaneButton action="refresh" customLabel={m.common_retry()} onClickPromise={refreshOverview} />
-							</div>
-						</Alert.Root>
+						<RequestFailure
+							title={m.common_load_failed({ resource: m.security() })}
+							error={overviewQuery.error}
+							onRetry={refreshOverview}
+						/>
 					{/if}
 				</Tabs.Content>
 				<Tabs.Content value="vulnerabilities" class="mt-4">
@@ -462,12 +452,12 @@
 				</Tabs.Content>
 				<Tabs.Content value="patches" class="mt-4">
 					{#if patchTargetsQuery.error}
-						<Alert.Root variant="warning-subtle" size="sm" icon={AlertIcon} class="mb-3">
-							<div class="flex flex-wrap items-center justify-between gap-2">
-								<Alert.Description>{extractApiErrorMessage(patchTargetsQuery.error)}</Alert.Description>
-								<ArcaneButton action="refresh" customLabel={m.common_retry()} onClickPromise={loadPatches} />
-							</div>
-						</Alert.Root>
+						<RequestFailure
+							title={m.common_load_failed({ resource: m.patches() })}
+							error={patchTargetsQuery.error}
+							onRetry={loadPatches}
+							class="mb-3"
+						/>
 					{/if}
 					<SecurityPatchTable
 						targets={patchTargets}

@@ -85,7 +85,7 @@ export const load = (async ({ parent, url }) => {
 	if (adoptedStackName && !observedStack) error(404, m.swarm_stack_observed_load_failed());
 
 	const template = selectedTemplate?.content?.template;
-	if (template && (template.kind ?? 'compose') === 'compose') {
+	if (templateId && (serviceSource || (template && template.kind !== 'stack'))) {
 		error(400, m.templates_incompatible_kind());
 	}
 

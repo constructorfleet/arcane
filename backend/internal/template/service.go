@@ -171,7 +171,7 @@ func (s *TemplateService) GetAllTemplates(ctx context.Context) ([]ComposeTemplat
 	}
 
 	var templates []ComposeTemplate
-	if err := s.db.WithContext(ctx).Omit("bundle").Preload("Registry").Find(&templates).Error; err != nil {
+	if err := s.db.WithContext(ctx).Omit("bundle").Preload("Registry").Where("COALESCE(kind, '') <> ?", "service").Find(&templates).Error; err != nil {
 		return nil, fmt.Errorf("failed to get local templates: %w", err)
 	}
 
@@ -306,6 +306,9 @@ func (s *TemplateService) GetTemplate(ctx context.Context, id string) (*ComposeT
 
 	var template ComposeTemplate
 	if err := s.db.WithContext(ctx).Preload("Registry").Where("id = ?", id).First(&template).Error; err == nil {
+		if template.Kind == "service" {
+			return nil, common.Classify(common.ErrTemplateNotFound, errors.New("template type is no longer supported"))
+		}
 		return &template, nil
 	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, fmt.Errorf("failed to query local template: %w", err)

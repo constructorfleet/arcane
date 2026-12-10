@@ -8,6 +8,7 @@
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
 	import CodePanel from '#lib/components/code-panel.svelte';
 	import TextInputWithLabel from '#lib/components/form/text-input-with-label.svelte';
+	import RequestFailure from '#lib/components/states/request-failure.svelte';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import BrowseWorkspace from '#lib/components/workspace-editor/browse-workspace.svelte';
 	import { BackupIcon } from '#lib/icons/index.js';
@@ -337,7 +338,7 @@
 		</p>
 	{:else}
 		{#if content.isError}
-			<p role="alert" class="text-sm text-destructive">{extractApiErrorMessage(content.error)}</p>
+			<RequestFailure title={m.common_load_failed({ resource: file })} error={content.error} onRetry={() => content.refetch()} />
 		{:else if content.data}
 			<CodePanel
 				title={file}
@@ -447,7 +448,7 @@
 
 	{#if showDiff}
 		{#if diff.isError}
-			<p role="alert" class="text-sm text-destructive">{diff.error.message}</p>
+			<RequestFailure title={m.error_backup_compare()} error={diff.error} onRetry={() => diff.refetch()} />
 		{:else if diff.isPending}
 			<p role="status">{m.common_loading()}</p>
 		{:else if !diff.data.diffs?.length}
@@ -458,9 +459,13 @@
 			{/each}
 		{/if}
 	{:else if sync.isError || files.isError}
-		<p role="alert" class="text-sm text-destructive">{extractApiErrorMessage(sync.error ?? files.error)}</p>
+		<RequestFailure
+			title={m.backup_file_browser_load_failed()}
+			error={sync.error ?? files.error}
+			onRetry={() => (sync.isError ? sync.refetch() : files.refetch())}
+		/>
 	{:else if source === 'resources' && sync.isSuccess && !root}
-		<p role="alert" class="text-sm text-destructive">{m.backup_file_browser_load_failed()}</p>
+		<RequestFailure title={m.backup_file_browser_load_failed()} />
 	{:else if workspacePage}
 		{#key `${revision ?? ''}:${directory}:${request.search ?? ''}:${request.pagination?.page ?? 1}`}
 			<BrowseWorkspace
@@ -501,7 +506,11 @@
 		<p role="status" class="text-sm text-muted-foreground">{m.common_loading()}</p>
 	{/if}
 	{#if restore && canRestoreFiles}
-		{#if restoreFilesError}<p role="alert" class="text-destructive">{restoreFilesError}</p>{/if}
+		{#if restoreFilesError}<RequestFailure
+				title={m.error_restore_backup_files()}
+				error={restoreFilesError}
+				variant="destructive-subtle"
+			/>{/if}
 		<div class="flex flex-wrap items-center gap-3">
 			{#if workspacePage}
 				<label class="flex items-center gap-2 text-sm">

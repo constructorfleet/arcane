@@ -25,7 +25,7 @@
 	import type { PaginationResponse } from '#lib/types/base.js';
 	import type { ContainerRegistryRepositoryTagRow } from '#lib/types/ui/containerregistry.js';
 	import { cn } from '#lib/utils.js';
-	import { extractApiErrorMessage } from '#lib/utils/api.js';
+	import { showErrorToast } from '#lib/utils/api.js';
 	import { bulkConfirmAndRun, confirmAndRun } from '#lib/utils/bulk-actions.js';
 	import { hasShownPermission } from '#lib/utils/environments.js';
 	import { bytes, formatRelativeTime } from '#lib/utils/formatting.js';
@@ -137,7 +137,7 @@
 			}
 			await refreshAll();
 		} catch (err) {
-			toast.error(m.common_refresh_failed({ resource: m.common_registry() }), { description: extractApiErrorMessage(err) });
+			showErrorToast(m.common_refresh_failed({ resource: m.common_registry() }), err);
 		} finally {
 			refreshing = false;
 		}

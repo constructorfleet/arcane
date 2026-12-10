@@ -26,7 +26,7 @@
 	import type { ImageUsageCounts } from '#lib/types/image.js';
 	import type { ChunkedUploadProgress } from '#lib/types/ui/upload.js';
 	import { activityToastOptions, extractActivityId } from '#lib/utils/activity-toast.js';
-	import { extractApiErrorMessage } from '#lib/utils/api.js';
+	import { showErrorToast } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import {
 		acrossEnvironmentsNote,
@@ -126,7 +126,7 @@
 			if (requestedScope === pageState.scope) isConfirmPruneDialogOpen = false;
 		},
 		onError: (error) => {
-			toast.error(m.images_prune_failed(), { description: extractApiErrorMessage(error) });
+			showErrorToast(m.images_prune_failed(), error);
 		}
 	}));
 
@@ -138,7 +138,7 @@
 			await invalidateEnvironmentImages(results);
 		},
 		onError: (error) => {
-			toast.error(m.images_update_check_failed(), { description: extractApiErrorMessage(error) });
+			showErrorToast(m.images_update_check_failed(), error);
 		}
 	}));
 

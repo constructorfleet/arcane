@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { createQuery } from '@tanstack/svelte-query';
 	import { untrack } from 'svelte';
@@ -9,15 +8,8 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { containerListQuery } from '#lib/query/containers.js';
 	import type { ContainerStatusCounts } from '#lib/types/container.js';
-	import {
-		ENVIRONMENT_FILTER,
-		environmentFilterIds,
-		environmentName,
-		hasShownPermission,
-		readableEnvironments
-	} from '#lib/utils/environments.js';
+	import { ENVIRONMENT_FILTER, environmentFilterIds, environmentName, readableEnvironments } from '#lib/utils/environments.js';
 	import { ResourceListPageState } from '#lib/utils/resource-list-page.svelte.js';
-	import { resourceDetailHref } from '#lib/utils/resource-navigation.js';
 
 	import ContainerEnvironmentSync from './components/container-environment-sync.svelte';
 	import ContainerTable from './components/container-table.svelte';
@@ -57,7 +49,6 @@
 
 	const containers = $derived(containersQuery.data?.value ?? data.containers);
 	const resourcesReady = $derived(containersQuery.data?.envId === pageState.scope);
-	const isRefreshing = $derived(containersQuery.isFetching && !containersQuery.isPending);
 
 	function handleEnvironmentChange() {
 		if (!hasSeenEnvironmentSync) {
@@ -76,40 +67,10 @@
 
 	const containerStatusCounts = $derived(resourcesReady ? (containers.counts ?? countsFallback) : countsFallback);
 
-	const canCreateContainers = $derived(hasShownPermission('projects:create'));
 	const actionButtons: ActionButton[] = $derived(
-		[
-			canCreateContainers
-				? {
-						id: 'create',
-						action: 'create',
-						placement: 'primary',
-						label: m.common_create_button({ resource: m.container() }),
-						onclick: () => goto(resourceDetailHref(resolve('/(app)/projects/new'))),
-						disabled: !resourcesReady
-					}
-				: null,
-			data.linkedAgent
-				? {
-						id: 'all-agents',
-						action: 'base',
-						placement: 'secondary',
-						label: m.all_nodes(),
-						href: resolve('/(app)/containers')
-					}
-				: null,
-
-			{
-				id: 'refresh',
-				action: 'refresh',
-				placement: 'secondary',
-				iconOnly: true,
-				label: m.common_refresh(),
-				onclick: () => containersQuery.refetch(),
-				loading: isRefreshing,
-				disabled: isRefreshing
-			}
-		].filter((b) => b !== null) as ActionButton[]
+		data.linkedAgent
+			? [{ id: 'all-agents', action: 'base', placement: 'secondary', label: m.all_nodes(), href: resolve('/(app)/containers') }]
+			: []
 	);
 
 	const statCards: StatCardConfig[] = $derived([
@@ -149,6 +110,7 @@
 			{#key data.linkedAgent}
 				<ContainerTable
 					showEnvironment={!data.linkedAgent}
+					linkedAgent={data.linkedAgent}
 					scope={pageState.scope}
 					{containers}
 					bind:requestOptions={pageState.requestOptions}

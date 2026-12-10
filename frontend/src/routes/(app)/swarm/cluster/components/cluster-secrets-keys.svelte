@@ -2,6 +2,7 @@
 	import { createQuery } from '@tanstack/svelte-query';
 
 	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
+	import RequestFailure from '#lib/components/states/request-failure.svelte';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { m } from '#lib/paraglide/messages.js';
@@ -44,7 +45,7 @@
 			{#if keys.isPending}
 				<p class="text-sm text-muted-foreground">{m.common_loading()}</p>
 			{:else if keys.isError}
-				<p role="alert" class="text-sm text-destructive">{extractApiErrorMessage(keys.error)}</p>
+				<RequestFailure title={m.error_load_cluster_keys()} error={keys.error} onRetry={() => keys.refetch()} />
 			{:else if keys.data.length}
 				<ul class="space-y-1 text-sm">
 					{#each keys.data as recipient (recipient)}
@@ -67,7 +68,7 @@
 					loading={saving}
 				/>
 			</form>
-			{#if saveError}<p role="alert" class="text-sm text-destructive">{saveError}</p>{/if}
+			{#if saveError}<RequestFailure title={m.error_save_cluster_keys()} error={saveError} variant="destructive-subtle" />{/if}
 		</div>
 	</Card.Content>
 </Card.Root>

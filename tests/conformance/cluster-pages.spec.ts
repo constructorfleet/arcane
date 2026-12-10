@@ -235,7 +235,7 @@ test('read-only users cannot open the join workflow or use a Node details link',
 		.click();
 	await expect(page.getByRole('menuitem', { name: 'Easy Join' })).toHaveCount(0);
 	await page.goto('/swarm/cluster/join?env=manager-a');
-	await expect(page.getByText(/Access denied\s*-\s*403/)).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Access denied', exact: true })).toBeVisible();
 });
 
 test('Cluster stores multiple age keys and shows only public recipients', async ({ page }) => {

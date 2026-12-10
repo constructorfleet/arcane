@@ -1,5 +1,5 @@
 import { error as kitError } from '@sveltejs/kit';
-import { toast } from 'svelte-sonner';
+import { toast, type ExternalToast } from 'svelte-sonner';
 
 import { APIError, extractServerMessage, isSessionCancelledError } from '#lib/services/api-service.js';
 import type { Result } from '#lib/types/ui/result.js';
@@ -8,6 +8,7 @@ import { tryCatch } from '#lib/utils/try-catch.js';
 
 export function extractApiErrorMessage(error: unknown): string {
 	if (!error) return 'Unknown error';
+	if (typeof error === 'string') return error;
 	const record: Record<string, unknown> = typeof error === 'object' ? (error as Record<string, unknown>) : {};
 	const response = record['response'];
 	const respData = response !== null && typeof response === 'object' ? (response as Record<string, unknown>)['data'] : undefined;
@@ -30,6 +31,17 @@ export function extractApiErrorMessage(error: unknown): string {
 	} catch {
 		return 'Unknown error';
 	}
+}
+
+export function requestErrorDetail(title: string, error: unknown): string | undefined {
+	if (!error) return undefined;
+	const detail = extractApiErrorMessage(error).trim();
+	const comparable = (message: string) => message.trim().toLowerCase().replace(/[.!]$/, '');
+	return detail && comparable(detail) !== comparable(title) ? detail : undefined;
+}
+
+export function showErrorToast(title: string, error: unknown, options?: Omit<ExternalToast, 'description'>) {
+	return toast.error(title, { ...options, description: requestErrorDetail(title, error) });
 }
 
 export function extractApiErrorField(error: unknown): string | undefined {
@@ -66,7 +78,7 @@ export async function handleApiResultWithCallbacks<T>({
 		if (result.error) {
 			console.error(`API Error: ${message}:`, result.error);
 			if (!(result.error instanceof APIError) || result.error.status !== 403) {
-				toast.error(message, { description: extractApiErrorMessage(result.error) });
+				showErrorToast(message, result.error);
 			}
 			await Promise.resolve(onError(result.error));
 		} else {
@@ -113,8 +125,8 @@ export function isAuthRejectionError(err: unknown): boolean {
 
 export function throwPageLoadError(err: unknown, fallbackMessage: string): never {
 	const status = extractApiErrorStatus(err);
-	const message = extractApiErrorMessage(err) || fallbackMessage;
-	kitError(status, message);
+	const message = requestErrorDetail(fallbackMessage, err) ?? fallbackMessage;
+	kitError(status, { title: fallbackMessage, message });
 }
 
 export interface RefreshTask<T> {

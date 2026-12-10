@@ -4,7 +4,7 @@ import { z } from 'zod/v4';
 import { UseSettingsForm } from '#lib/hooks/use-settings-form.svelte.js';
 import { m } from '#lib/paraglide/messages.js';
 import type { Settings } from '#lib/types/settings.js';
-import { applyApiFieldError, extractApiErrorMessage } from '#lib/utils/api.js';
+import { applyApiFieldError, showErrorToast } from '#lib/utils/api.js';
 import { createForm } from '#lib/utils/settings.svelte.js';
 import { tryCatch } from '#lib/utils/try-catch.js';
 
@@ -66,7 +66,7 @@ export function createSettingsForm<T extends z.ZodType<SettingsPayload>>(config:
 			if (operationResult.error !== null) {
 				const error = operationResult.error;
 				applyApiFieldError(formInputs, error);
-				toast.error(errorMessage, { description: extractApiErrorMessage(error) });
+				showErrorToast(errorMessage, error);
 			}
 		} finally {
 			settingsForm.setLoading(false);

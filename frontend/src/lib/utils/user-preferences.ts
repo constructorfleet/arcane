@@ -1,9 +1,8 @@
-import { toast } from 'svelte-sonner';
-
 import { m } from '#lib/paraglide/messages.js';
 import { userService } from '#lib/services/user-service.js';
 import userStore from '#lib/stores/user-store.svelte.js';
 import type { User, UserPreferences } from '#lib/types/user.js';
+import { showErrorToast } from '#lib/utils/api.js';
 import { tryCatch } from '#lib/utils/try-catch.js';
 
 let saves = Promise.resolve();
@@ -35,7 +34,7 @@ export function saveUserPreferences(patch: Partial<UserPreferences>): Promise<vo
 		if (operationResult.error !== null) {
 			const error = operationResult.error;
 
-			toast.error(error instanceof Error ? error.message : m.common_update_failed({ resource: m.account_preferences() }));
+			showErrorToast(m.common_update_failed({ resource: m.account_preferences() }), error);
 		} else {
 			confirmed = operationResult.data;
 		}

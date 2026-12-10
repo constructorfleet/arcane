@@ -12,7 +12,7 @@
 	import type { GlobalVariable, EnvironmentSyncStatus } from '#lib/types/env.js';
 	import { GLOBAL_SCOPE } from '#lib/types/role.js';
 	import type { GlobalVariableCreate, GlobalVariableUpdate } from '#lib/types/ui/env.js';
-	import { extractApiErrorMessage } from '#lib/utils/api.js';
+	import { extractApiErrorMessage, showErrorToast } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
@@ -100,7 +100,7 @@
 			reportSyncResults(response?.syncResults);
 		},
 		onError: async (error) => {
-			toast.error(m.common_delete_failed({ resource: m.variable() }), { description: extractApiErrorMessage(error) });
+			showErrorToast(m.common_delete_failed({ resource: m.variable() }), error);
 			await queryClient.invalidateQueries({ queryKey: queryKeys.variables.all });
 		}
 	}));

@@ -141,7 +141,6 @@
 	{#if item.serviceId && item.serviceName && hasPermission('swarm-services:read', item.environmentId)}
 		<ResourceNameLink
 			hitArea="cell"
-			class="text-primary hover:underline"
 			href={resourceTableHref(
 				environmentHref(
 					resolve('/(app)/swarm/services/[serviceId]', { serviceId: item.serviceId }) + '?tab=overview',

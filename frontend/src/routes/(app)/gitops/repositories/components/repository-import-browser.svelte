@@ -12,6 +12,8 @@
 	import RowActionsMenu from '#lib/components/arcane-table/row-actions-menu.svelte';
 	import ResourceHeaderIdentity from '#lib/components/resource-detail/resource-header-identity.svelte';
 	import StatCard from '#lib/components/stat-card.svelte';
+	import RequestFailure from '#lib/components/states/request-failure.svelte';
+	import RepositoryImportReview from '#lib/components/swarm/stack-import-review.svelte';
 	import { swarmEnvironmentsQueryOptions } from '#lib/components/swarm/swarm-environments.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
@@ -37,7 +39,6 @@
 
 	import RepositoryImportCandidateIdentity from './repository-import-candidate-identity.svelte';
 	import RepositoryImportDestinationName from './repository-import-destination-name.svelte';
-	import RepositoryImportReview from './repository-import-review.svelte';
 	import RepositoryImportSelectors from './repository-import-selectors.svelte';
 
 	let {
@@ -566,14 +567,21 @@
 		<p>{m.git_repository_no_import_sources()}</p>
 	{/if}
 	{#if !isDatastore && !isBackup}
-		{#if loadError || repositories.isError}<p role="alert">{loadError || extractApiErrorMessage(repositories.error)}</p>{/if}
+		{#if loadError || repositories.isError}<RequestFailure
+				title={m.common_load_failed({ resource: m.git_repositories_title() })}
+				error={loadError || repositories.error}
+				onRetry={repositories.isError ? () => repositories.refetch() : undefined}
+			/>{/if}
 	{/if}
 	{#if canOnboard}
 		{#if scanning}
 			<p role="status">{m.git_repository_scanning()}</p>
 		{:else if discovery.isError}
-			<p role="alert">{extractApiErrorMessage(discovery.error)}</p>
-			<ArcaneButton action="base" customLabel={m.common_retry()} onclick={() => discovery.refetch()} />
+			<RequestFailure
+				title={m.error_find_import_resources({ resource })}
+				error={discovery.error}
+				onRetry={() => discovery.refetch()}
+			/>
 		{:else if loadedBranch && loadedBranch === branch}
 			<ArcaneTable
 				contract="repository-import-candidates"

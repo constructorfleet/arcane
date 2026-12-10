@@ -70,7 +70,7 @@
 	import type { WorkspaceFileChange, WorkspaceFileContent } from '#lib/types/workspace.js';
 	import { cn } from '#lib/utils.js';
 	import { activityToastOptions, extractActivityId } from '#lib/utils/activity-toast.js';
-	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
+	import { extractApiErrorMessage, handleApiResultWithCallbacks, showErrorToast } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import {
 		composeTreeSplitProps,
@@ -1484,7 +1484,7 @@
 		if (operationResult.error !== null) {
 			const error = operationResult.error;
 
-			toast.error(error instanceof Error ? error.message : m.common_download_error());
+			showErrorToast(m.common_download_error(), error);
 		}
 	}
 

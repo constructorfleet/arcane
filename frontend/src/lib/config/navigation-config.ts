@@ -98,6 +98,7 @@ export const navigationItems: NavigationSections = {
 			url: resolve('/(app)/security'),
 			requiredFeature: 'vulnerabilityManagement',
 			icon: SecurityIcon,
+			shortcut: ['alt', 'shift', 'y'],
 			accessSurfaceId: 'route.images.vulnerabilities'
 		},
 		{
@@ -120,17 +121,25 @@ export const navigationItems: NavigationSections = {
 			title: m.templates_title(),
 			url: resolve('/(app)/projects/templates'),
 			icon: TemplateIcon,
+			shortcut: ['alt', 'shift', 'e'],
 			accessSurfaceId: 'route.projects.templates'
 		},
 		{
 			title: m.variables_title(),
 			url: resolve('/(app)/projects/variables'),
 			icon: VariableIcon,
+			shortcut: ['alt', 'shift', 'r'],
 			accessSurfaceId: 'route.projects.variables'
 		}
 	],
 	configurationItems: [
-		{ title: m.cluster(), url: resolve('/(app)/swarm/cluster'), icon: ClusterIcon, accessSurfaceId: 'route.swarm.cluster' },
+		{
+			title: m.cluster(),
+			url: resolve('/(app)/swarm/cluster'),
+			icon: ClusterIcon,
+			shortcut: ['alt', 'shift', 'c'],
+			accessSurfaceId: 'route.swarm.cluster'
+		},
 		{
 			title: m.git_repositories_title(),
 			url: resolve('/(app)/gitops/repositories'),
@@ -142,12 +151,14 @@ export const navigationItems: NavigationSections = {
 			title: m.swarm_continuous_deployment(),
 			url: resolve('/(app)/swarm/continuous-deployment'),
 			icon: StacksIcon,
+			shortcut: ['alt', 'shift', 'd'],
 			accessSurfaceId: 'route.swarm.continuous-deployment'
 		},
 		{
 			title: m.managed_storage(),
 			url: resolve('/(app)/system/managed-storage'),
 			icon: FileTextIcon,
+			shortcut: ['alt', 'shift', 'm'],
 			accessSurfaceId: 'route.system.managed-storage'
 		}
 	],
@@ -200,32 +211,83 @@ export const navigationItems: NavigationSections = {
 		}
 	],
 	swarmItems: [
-		{ title: 'Services', url: resolve('/(app)/swarm/services'), icon: ServicesIcon, accessSurfaceId: 'route.swarm.services' },
-		{ title: 'Nodes', url: resolve('/(app)/swarm/nodes'), icon: NodesIcon, accessSurfaceId: 'route.swarm.nodes' },
-		{ title: 'Tasks', url: resolve('/(app)/swarm/tasks'), icon: TasksIcon, accessSurfaceId: 'route.swarm.tasks' },
-		{ title: 'Stacks', url: resolve('/(app)/swarm/stacks'), icon: StacksIcon, accessSurfaceId: 'route.swarm.stacks' },
-		{ title: 'Configs', url: resolve('/(app)/swarm/configs'), icon: ConfigsIcon, accessSurfaceId: 'route.swarm.configs' },
-		{ title: 'Secrets', url: resolve('/(app)/swarm/secrets'), icon: SecretsIcon, accessSurfaceId: 'route.swarm.secrets' }
+		{
+			title: 'Services',
+			url: resolve('/(app)/swarm/services'),
+			icon: ServicesIcon,
+			shortcut: ['alt', 'shift', 'v'],
+			accessSurfaceId: 'route.swarm.services'
+		},
+		{
+			title: 'Nodes',
+			url: resolve('/(app)/swarm/nodes'),
+			icon: NodesIcon,
+			shortcut: ['alt', 'shift', 'n'],
+			accessSurfaceId: 'route.swarm.nodes'
+		},
+		{
+			title: 'Tasks',
+			url: resolve('/(app)/swarm/tasks'),
+			icon: TasksIcon,
+			shortcut: ['alt', 'shift', 't'],
+			accessSurfaceId: 'route.swarm.tasks'
+		},
+		{
+			title: 'Stacks',
+			url: resolve('/(app)/swarm/stacks'),
+			icon: StacksIcon,
+			shortcut: ['alt', 'shift', 's'],
+			accessSurfaceId: 'route.swarm.stacks'
+		},
+		{
+			title: 'Configs',
+			url: resolve('/(app)/swarm/configs'),
+			icon: ConfigsIcon,
+			shortcut: ['alt', 'shift', 'f'],
+			accessSurfaceId: 'route.swarm.configs'
+		},
+		{
+			title: 'Secrets',
+			url: resolve('/(app)/swarm/secrets'),
+			icon: SecretsIcon,
+			shortcut: ['alt', 'shift', 'x'],
+			accessSurfaceId: 'route.swarm.secrets'
+		}
 	],
 	podmanItems: [
-		{ title: m.podman_pods_title(), url: resolve('/(app)/podman/pods'), icon: ContainersIcon, accessSurfaceId: 'route.podman' },
+		{
+			title: m.podman_pods_title(),
+			url: resolve('/(app)/podman/pods'),
+			icon: ContainersIcon,
+			shortcut: ['alt', 'shift', 'p'],
+			accessSurfaceId: 'route.podman'
+		},
 		{
 			title: m.podman_quadlets_title(),
 			url: resolve('/(app)/podman/quadlets'),
 			icon: FileTextIcon,
+			shortcut: ['alt', 'shift', 'q'],
 			accessSurfaceId: 'route.podman.quadlets'
 		},
-		{ title: m.podman_kube_title(), url: resolve('/(app)/podman/kube'), icon: LayersIcon, accessSurfaceId: 'route.podman.kube' },
+		{
+			title: m.podman_kube_title(),
+			url: resolve('/(app)/podman/kube'),
+			icon: LayersIcon,
+			shortcut: ['alt', 'shift', 'k'],
+			accessSurfaceId: 'route.podman.kube'
+		},
 		{
 			title: m.podman_secrets_title(),
 			url: resolve('/(app)/podman/secrets'),
 			icon: LockIcon,
+			shortcut: ['alt', 'shift', 'b'],
 			accessSurfaceId: 'route.podman.secrets'
 		},
 		{
 			title: m.auto_update(),
 			url: resolve('/(app)/podman/autoupdate'),
 			icon: UpdateIcon,
+			shortcut: ['alt', 'shift', 'a'],
 			accessSurfaceId: 'route.podman.autoupdate'
 		}
 	],
@@ -292,6 +354,7 @@ export const navigationItems: NavigationSections = {
 			title: m.system(),
 			url: resolve('/(app)/system'),
 			icon: MonitorIcon,
+			shortcut: ['alt', 'shift', 'o'],
 			accessSurfaceId: 'landing.system',
 			items: [
 				{
@@ -464,17 +527,6 @@ export function getSettingsSubpageUrlsInNavOrder(): string[] {
 	return entry?.items?.map((item) => item.url) ?? [];
 }
 
-const defaultMobilePinnedItems: NavigationItem[] = [
-	...navigationItems.overviewItems,
-	...navigationItems.deployItems,
-	...navigationItems.configurationItems,
-	...navigationItems.resourceItems
-].filter((item) =>
-	[resolve('/(app)/dashboard'), resolve('/(app)/projects'), resolve('/(app)/containers'), resolve('/(app)/images')].includes(
-		item.url
-	)
-);
-
 export function getSwarmNavigationItems(swarmEnabled: boolean | undefined): NavigationItem[] {
 	return swarmEnabled ? navigationItems.swarmItems : [];
 }
@@ -533,6 +585,12 @@ export function getAvailableMobileNavItems(options?: {
 }
 
 export const defaultMobileNavigationSettings: MobileNavigationSettings = {
-	pinnedItems: defaultMobilePinnedItems.map((item) => item.url),
+	pinnedItems: [
+		resolve('/(app)/dashboard'),
+		resolve('/(app)/swarm/stacks'),
+		resolve('/(app)/swarm/services'),
+		resolve('/(app)/projects'),
+		resolve('/(app)/containers')
+	],
 	showLabels: true
 };

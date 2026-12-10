@@ -2,6 +2,7 @@
 	import { createQuery } from '@tanstack/svelte-query';
 
 	import { DetailSection, KeyValueCard, KeyValueGrid } from '#lib/components/resource-detail/index.js';
+	import NodeLoadWarning from '#lib/components/states/node-load-warning.svelte';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import { AlertIcon, GlobeIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
@@ -94,13 +95,9 @@
 		{/if}
 		{#if recordsQuery.data?.failedEnvironments?.length}
 			<Alert.Root variant="warning-subtle" icon={AlertIcon}>
-				<Alert.Description
-					>{m.all_environments_unavailable({
-						environments: recordsQuery.data.failedEnvironments
-							.map(({ environment, message }) => environment.name + ' (' + message + ')')
-							.join(', ')
-					})}</Alert.Description
-				>
+				<Alert.Description>
+					<NodeLoadWarning failures={recordsQuery.data.failedEnvironments} />
+				</Alert.Description>
 			</Alert.Root>
 		{/if}
 	{/if}

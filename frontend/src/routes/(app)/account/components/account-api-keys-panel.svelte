@@ -10,6 +10,7 @@
 	import type { ApiKey, ApiKeyCreatedDto } from '#lib/types/apikey.js';
 	import type { ApiKeyUpdate, PersonalApiKeyCreate } from '#lib/types/ui/apikey.js';
 	import { confirmDeleteApiKey } from '#lib/utils/api-keys.js';
+	import { showErrorToast } from '#lib/utils/api.js';
 	import { formatDate, formatRelativeTime } from '#lib/utils/formatting.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
@@ -27,7 +28,7 @@
 			if (operationResult.error !== null) {
 				const error = operationResult.error;
 
-				toast.error(error instanceof Error ? error.message : m.common_refresh_failed({ resource: m.api_key_page_title() }));
+				showErrorToast(m.common_refresh_failed({ resource: m.api_key_page_title() }), error);
 			} else {
 				apiKeys = operationResult.data;
 			}
@@ -57,7 +58,7 @@
 			if (operationResult.error !== null) {
 				const error = operationResult.error;
 
-				toast.error(error instanceof Error ? error.message : m.api_key_create_failed({ name: apiKey.name }));
+				showErrorToast(m.api_key_create_failed({ name: apiKey.name }), error);
 			}
 		} finally {
 			creatingKey = false;

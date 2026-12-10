@@ -9,6 +9,7 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import type { ChunkedUploadProgress, UploadProgressCallback } from '#lib/types/ui/upload.js';
 	import { activityToastOptions, extractActivityId } from '#lib/utils/activity-toast.js';
+	import { showErrorToast } from '#lib/utils/api.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	let {
@@ -31,7 +32,7 @@
 	};
 
 	const onFileRejected: FileDropZoneProps['onFileRejected'] = ({ reason, file }) => {
-		toast.error(`${file.name} failed to upload!`, { description: reason });
+		showErrorToast(m.error_upload_file({ file: file.name }), reason);
 	};
 
 	function removeFile(index: number) {
@@ -58,7 +59,7 @@
 			if (operationResult1.error !== null) {
 				const e = operationResult1.error;
 
-				toast.error(e.message || m.common_failed());
+				showErrorToast(uploadingFile ? m.error_upload_file({ file: uploadingFile }) : m.error_upload_files(), e);
 			}
 		} finally {
 			uploading = false;

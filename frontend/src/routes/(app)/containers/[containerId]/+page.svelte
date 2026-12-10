@@ -246,6 +246,7 @@
 		await runContainerLifecycleAction({
 			action: 'pause',
 			containerId: container.id,
+			containerName: containerDisplayName,
 			environmentId: currentEnvId,
 			setStatus: (status) => {
 				lifecycleStatus = status === 'pausing' ? status : '';
@@ -259,6 +260,7 @@
 		await runContainerLifecycleAction({
 			action: 'unpause',
 			containerId: container.id,
+			containerName: containerDisplayName,
 			environmentId: currentEnvId,
 			setStatus: (status) => {
 				lifecycleStatus = status === 'unpausing' ? status : '';

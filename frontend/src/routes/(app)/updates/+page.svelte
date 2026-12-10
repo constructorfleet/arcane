@@ -18,7 +18,7 @@
 	import { environmentStore, type EnvironmentRef } from '#lib/stores/environment.store.svelte.js';
 	import type { ContainerListRequestOptions } from '#lib/types/ui/container.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
-	import { extractApiErrorMessage } from '#lib/utils/api.js';
+	import { extractApiErrorMessage, showErrorToast } from '#lib/utils/api.js';
 	import { ensureStandaloneContainerUpdatesFilter, ensureUpdatesFilter } from '#lib/utils/docker.js';
 	import {
 		actionEnvironments,
@@ -109,7 +109,7 @@
 			]);
 		},
 		onError: (error) => {
-			toast.error(m.images_update_check_failed(), { description: extractApiErrorMessage(error) });
+			showErrorToast(m.images_update_check_failed(), error);
 		}
 	}));
 

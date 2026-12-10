@@ -13,4 +13,4 @@
 	);
 </script>
 
-<ErrorView {status} {message} />
+<ErrorView {status} {message} title={props.error?.title} />
