@@ -1297,3 +1297,17 @@ The original stopped source remains archived after a successful transfer.
 
 The UI fixes were also verified against an isolated Swarm on the QA preview.
 These items are outside the cf.135 SOPS import release.
+
+### Resource action menus
+
+- [x] **Replace the Details submenu with More Views.** View Details opens
+      Overview. More Views groups destinations for the current resource.
+      Related Resources groups linked resources and owners. Browser checks
+      verify direct navigation, hidden links, empty submenus, and the image
+      Release Notes action. The compiled QA preview verified Overview and a
+      submenu destination on Stacks, Services, Projects, Containers, Nodes,
+      and Images.
+- [x] **Use title case consistently in English action menus.** Acceptance
+      checks cover the shared groups and actions on Stacks, Services, Nodes,
+      repositories, and backups. The compiled QA preview also verified Edit
+      Labels on the Node row.

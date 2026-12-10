@@ -132,7 +132,7 @@ function responses(): Record<string, unknown> {
 }
 
 async function related(page: Page) {
-	const trigger = page.getByRole('menuitem', { name: 'Related resources', exact: true });
+	const trigger = page.getByRole('menuitem', { name: 'Related Resources', exact: true });
 	await trigger.hover();
 	await trigger.focus();
 	await page.keyboard.press('ArrowRight');
@@ -452,7 +452,7 @@ test('container Related resources lazily resolves exact service ownership and om
 		'href',
 		/tab=overview/
 	);
-	for (const label of ['Commit', 'Release notes', 'Pin to dashboard', 'Configuration'])
+	for (const label of ['Commit', 'Release Notes', 'Pin to dashboard', 'Configuration'])
 		await expect(page.getByRole('menuitem', { name: label, exact: true })).toHaveCount(0);
 	await related(page);
 	await expect(page.getByRole('menuitem', { name: 'Service', exact: true })).toHaveAttribute(

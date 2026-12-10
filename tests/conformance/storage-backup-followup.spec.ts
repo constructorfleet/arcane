@@ -83,12 +83,12 @@ test('Services can be created from scratch and old service import links return t
 	await page.goto('/swarm/services?env=manager-a');
 	await page.getByRole('button', { name: 'New Service', exact: true }).click();
 	await expect(
-		page.getByRole('menuitem', { name: 'Create from scratch', exact: true })
+		page.getByRole('menuitem', { name: 'Create from Scratch', exact: true })
 	).toBeVisible();
 	await expect(
-		page.getByRole('menuitem', { name: 'Import from repository', exact: true })
+		page.getByRole('menuitem', { name: 'Import from Repository', exact: true })
 	).toHaveCount(0);
-	await page.getByRole('menuitem', { name: 'Create from scratch', exact: true }).click();
+	await page.getByRole('menuitem', { name: 'Create from Scratch', exact: true }).click();
 	await expect(page).toHaveURL(/\/swarm\/services\/source/);
 	await page.goto('/gitops/repositories/import?kind=service&repository=source&env=manager-a');
 	await expect(page).toHaveURL(/\/swarm\/services\?env=manager-a/);
@@ -197,11 +197,11 @@ for (const kind of ['stack', 'compose'] as const) {
 		const list = kind === 'compose' ? '/projects' : `/swarm/${kind}s?env=manager-a`;
 		const resource = { stack: 'Stack', compose: 'Project' }[kind];
 		const create = `New ${resource}`;
-		const importLabel = 'Import from repository';
+		const importLabel = 'Import from Repository';
 		const scratch = kind === 'compose' ? '/projects/new' : '/swarm/stacks/new';
 		await page.goto(list);
 		await page.getByRole('button', { name: create, exact: true }).click();
-		await page.getByRole('menuitem', { name: 'Create from scratch', exact: true }).click();
+		await page.getByRole('menuitem', { name: 'Create from Scratch', exact: true }).click();
 		await expect(page).toHaveURL(new RegExp(scratch));
 		await page.getByRole('button', { name: `My New ${resource}`, exact: true }).click();
 		await expect(page.getByPlaceholder(`My New ${resource}`)).toBeVisible();
@@ -449,10 +449,10 @@ test('resource backup destination browses read-only files scoped to the selected
 		});
 	});
 	await page.goto('/system/backups?source=resources&env=manager-a');
-	await page.getByRole('button', { name: 'Browse backup files', exact: true }).click();
+	await page.getByRole('button', { name: 'Browse Backup Files', exact: true }).click();
 	await expect(page).toHaveURL(/browse=backup-1/);
 	await expect(
-		page.getByRole('heading', { name: 'Browse backup files', exact: true })
+		page.getByRole('heading', { name: 'Browse Backup Files', exact: true })
 	).toBeVisible();
 	await expect(page.getByRole('dialog')).toHaveCount(0);
 	await expect(page.getByText('compose.yml', { exact: true })).toBeVisible();
@@ -518,10 +518,10 @@ for (const source of ['system', 'volume'] as const) {
 		});
 		await page.goto('/system/backups?source=' + source);
 		await page.getByRole('button', { name: new RegExp('^Actions for ' + resourceName) }).click();
-		await page.getByRole('menuitem', { name: 'Browse backup files', exact: true }).click();
+		await page.getByRole('menuitem', { name: 'Browse Backup Files', exact: true }).click();
 		await expect(page).toHaveURL(/browse=fixture-backup/);
 		await expect(
-			page.getByRole('heading', { name: 'Browse backup files', exact: true })
+			page.getByRole('heading', { name: 'Browse Backup Files', exact: true })
 		).toBeVisible();
 		await expect(page.getByRole('dialog')).toHaveCount(0);
 		await page.getByRole('button', { name: 'fixture.conf', exact: true }).click();
@@ -678,15 +678,15 @@ test('resource backup history browses and restores the selected revision without
 	await page.goto('/system/backups?source=resources');
 	const history = page.getByRole('region', { name: 'Backup history', exact: true });
 	await history.getByRole('button', { name: /Actions for Fixture resource backup/ }).click();
-	await expect(page.getByRole('menuitem', { name: 'View changes', exact: true })).toBeVisible();
-	await page.getByRole('menuitem', { name: 'View changes', exact: true }).click();
+	await expect(page.getByRole('menuitem', { name: 'View Changes', exact: true })).toBeVisible();
+	await page.getByRole('menuitem', { name: 'View Changes', exact: true }).click();
 	const diff = page.locator('.cm-content:visible');
 	await expect(diff).toContainText('+retained');
 	await expect(diff).not.toBeEditable();
 	await expect(page.getByRole('dialog')).toHaveCount(0);
 	await page.goBack();
 	await history.getByRole('button', { name: /Actions for Fixture resource backup/ }).click();
-	await page.getByRole('menuitem', { name: 'Browse backup files', exact: true }).click();
+	await page.getByRole('menuitem', { name: 'Browse Backup Files', exact: true }).click();
 	await expect(page).toHaveURL(new RegExp('revision=' + commit));
 	await expect(page.getByText('older.yml', { exact: true })).toBeVisible();
 	expect(api.requests).toContainEqual(
@@ -753,17 +753,17 @@ test('system file restore opens a dedicated browser and supports cancelling', as
 	});
 	await page.goto('/system/backups?source=system');
 	await page.getByRole('button', { name: /^Actions for HiveMind/ }).click();
-	await page.getByRole('menuitem', { name: 'Restore files', exact: true }).click();
-	await expect(page.getByRole('heading', { name: 'Restore files', exact: true })).toBeVisible();
+	await page.getByRole('menuitem', { name: 'Restore Files', exact: true }).click();
+	await expect(page.getByRole('heading', { name: 'Restore Files', exact: true })).toBeVisible();
 	await expect(page.getByRole('dialog')).toHaveCount(0);
 	await page.getByRole('checkbox', { name: /fixture.conf/ }).check();
 	await page.getByRole('button', { name: 'Cancel', exact: true }).click();
 	await expect(page.getByRole('heading', { name: 'Backup history', exact: true })).toBeVisible();
 	expect(submitted).toBeUndefined();
 	await page.getByRole('button', { name: /^Actions for HiveMind/ }).click();
-	await page.getByRole('menuitem', { name: 'Restore files', exact: true }).click();
+	await page.getByRole('menuitem', { name: 'Restore Files', exact: true }).click();
 	await page.getByRole('checkbox', { name: 'Select fixture.conf', exact: true }).check();
-	await page.getByRole('button', { name: 'Restore files', exact: true }).click();
+	await page.getByRole('button', { name: 'Restore Files', exact: true }).click();
 	await expect
 		.poll(() => submitted)
 		.toEqual({
@@ -818,12 +818,12 @@ test('volume restore keeps selections across folders and submits them to the sel
 	);
 	await page.goto(`/volumes/${volume.name}?env=manager-a&tab=backups`);
 	await page.getByRole('button', { name: `Actions for ${id}`, exact: true }).click();
-	await page.getByRole('menuitem', { name: 'Restore files', exact: true }).click();
+	await page.getByRole('menuitem', { name: 'Restore Files', exact: true }).click();
 	await expect(page.getByRole('dialog')).toHaveCount(0);
 	await page.getByRole('checkbox', { name: 'Select main.txt', exact: true }).check();
 	await page.getByText('configs', { exact: true }).click();
 	await page.getByRole('checkbox', { name: 'Select configs/settings', exact: true }).check();
-	await page.getByRole('button', { name: 'Restore files', exact: true }).click();
+	await page.getByRole('button', { name: 'Restore Files', exact: true }).click();
 	await expect
 		.poll(() => submitted)
 		.toEqual({ paths: ['main.txt', 'configs/settings'], selectAll: false });

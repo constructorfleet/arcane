@@ -266,12 +266,12 @@ test.describe('Workspace restore', () => {
 		await expect(page.getByText(BACKUP_ID, { exact: true }).first()).toBeVisible();
 		const backupRow = page.getByRole('row').filter({ hasText: BACKUP_ID }).first();
 		const menu = await openRowActionsMenu(page, backupRow);
-		await menu.getByRole('menuitem', { name: 'Restore files' }).click();
-		await expect(page.getByRole('dialog', { name: 'Restore files' })).toBeVisible();
+		await menu.getByRole('menuitem', { name: 'Restore Files' }).click();
+		await expect(page.getByRole('dialog', { name: 'Restore Files' })).toBeVisible();
 	}
 
 	async function selectVolumeRestoreFile(page: Page) {
-		const dialog = page.getByRole('dialog', { name: 'Restore files' });
+		const dialog = page.getByRole('dialog', { name: 'Restore Files' });
 		await dialog.locator('[data-path="workspace.txt"]').getByRole('checkbox').click();
 		return dialog;
 	}
@@ -441,8 +441,8 @@ test.describe('Workspace restore', () => {
 		await expect(page.getByText(SYSTEM_BACKUP_ID, { exact: false }).first()).toBeVisible();
 		const backupRow = page.getByRole('row').filter({ hasText: SYSTEM_BACKUP_ID }).first();
 		const menu = await openRowActionsMenu(page, backupRow);
-		await menu.getByRole('menuitem', { name: 'Restore files' }).click();
-		await expect(page.getByRole('dialog', { name: 'Restore files' })).toBeVisible();
+		await menu.getByRole('menuitem', { name: 'Restore Files' }).click();
+		await expect(page.getByRole('dialog', { name: 'Restore Files' })).toBeVisible();
 	}
 
 	async function navigateInApp(page: Page, path: string) {
@@ -496,7 +496,7 @@ test.describe('Workspace restore', () => {
 			await openVolumeRestoreFilesDialog(page);
 			const dialog = await selectVolumeRestoreFile(page);
 			await expect(dialog).not.toContainText('discard all unsaved text and staged file operations');
-			await dialog.getByRole('button', { name: 'Restore files' }).click();
+			await dialog.getByRole('button', { name: 'Restore Files' }).click();
 			await expect.poll(() => state.restoreBodies.length).toBe(1);
 			expect(state.restoreBodies[0]).toEqual({
 				paths: ['workspace.txt'],
@@ -556,7 +556,7 @@ test.describe('Workspace restore', () => {
 			await expect(restoreDialog).toContainText(
 				'discard all unsaved text and staged file operations'
 			);
-			await restoreDialog.getByRole('button', { name: 'Restore files' }).click();
+			await restoreDialog.getByRole('button', { name: 'Restore Files' }).click();
 			await expect.poll(() => state.restoreBodies.length).toBe(1);
 			await restoreDialog.getByRole('button', { name: 'Cancel', exact: true }).click();
 			await expect(restoreDialog).not.toBeVisible();
@@ -571,7 +571,7 @@ test.describe('Workspace restore', () => {
 			await expect(restoreDialog).toContainText(
 				'discard all unsaved text and staged file operations'
 			);
-			await restoreDialog.getByRole('button', { name: 'Restore files' }).click();
+			await restoreDialog.getByRole('button', { name: 'Restore Files' }).click();
 			await expect.poll(() => state.restoreBodies.length).toBe(2);
 			await expect(restoreDialog).not.toBeVisible();
 
@@ -657,12 +657,12 @@ test.describe('Workspace restore', () => {
 			await navigateInApp(page, '/system/backups');
 			await openSystemRestoreDialog(page);
 
-			const dialog = page.getByRole('dialog', { name: 'Restore files' });
+			const dialog = page.getByRole('dialog', { name: 'Restore Files' });
 			await dialog
 				.locator(`[data-path="${PROJECT_ID}/workspace.txt"]`)
 				.getByRole('checkbox')
 				.click();
-			await dialog.getByRole('button', { name: 'Restore files' }).click();
+			await dialog.getByRole('button', { name: 'Restore Files' }).click();
 			await expect.poll(() => restoreBodies.length).toBe(1);
 
 			await navigateInApp(page, `/projects/${PROJECT_ID}?tab=compose&env=0`);
@@ -804,7 +804,7 @@ test.describe('Workspace restore', () => {
 				});
 			});
 
-			const dialog = page.getByRole('dialog', { name: 'Restore files' });
+			const dialog = page.getByRole('dialog', { name: 'Restore Files' });
 			const folder = dialog.locator('[data-path="folder"]');
 			await folder.getByRole('button', { name: 'Expand folder' }).click();
 			const child = dialog.locator('[data-path="folder/a.txt"]');
@@ -817,7 +817,7 @@ test.describe('Workspace restore', () => {
 			await dialog.getByRole('button', { name: 'Clear' }).click();
 			await dialog.getByRole('button', { name: 'Select all' }).click();
 			await expect(dialog.locator('[data-path="root.txt"]').getByRole('checkbox')).toBeDisabled();
-			await dialog.getByRole('button', { name: 'Restore files' }).click();
+			await dialog.getByRole('button', { name: 'Restore Files' }).click();
 			await expect.poll(() => restoreBodies.length).toBe(1);
 			expect(restoreBodies[0]).toEqual({ paths: [], selectAll: true, search: '' });
 
@@ -836,12 +836,12 @@ test.describe('Workspace restore', () => {
 				}
 				await route.fulfill({ json: browseResponse(rootEntries(2)) });
 			});
-			const reopened = page.getByRole('dialog', { name: 'Restore files' });
+			const reopened = page.getByRole('dialog', { name: 'Restore Files' });
 			await reopened.getByPlaceholder('Search files').fill('match');
 			await expect(reopened.locator('[data-path="folder/match.txt"]')).toBeVisible();
 			await reopened.getByRole('button', { name: 'Select all search matches' }).click();
 			await reopened.getByPlaceholder('Search files').fill('changed');
-			await expect(reopened.getByRole('button', { name: 'Restore files' })).toBeDisabled();
+			await expect(reopened.getByRole('button', { name: 'Restore Files' })).toBeDisabled();
 		});
 
 		test('keeps a synthetic 100,000-entry result bounded to the viewport', async ({ page }) => {
@@ -882,9 +882,9 @@ test.describe('Workspace restore', () => {
 			await expect.poll(() => browseBodies.length).toBe(1);
 			expect(browseBodies[0]).toEqual({ recoveryKey: '' });
 			expect(browseRequests[0]).toMatchObject({ path: '', search: '', start: 0, limit: null });
-			const dialog = page.getByRole('dialog', { name: 'Restore files' });
+			const dialog = page.getByRole('dialog', { name: 'Restore Files' });
 			await dialog.getByRole('button', { name: 'Select all' }).click();
-			await dialog.getByRole('button', { name: 'Restore files' }).click();
+			await dialog.getByRole('button', { name: 'Restore Files' }).click();
 			await expect.poll(() => restoreBodies.length).toBe(1);
 			expect(restoreBodies[0]).toEqual({ recoveryKey: '', paths: [], selectAll: true, search: '' });
 		});

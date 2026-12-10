@@ -106,7 +106,7 @@ async function expectUsableMobileHeader(page: Page, isMobile: boolean) {
 }
 
 async function openRelated(page: Page) {
-	const related = page.getByRole('menuitem', { name: 'Related resources', exact: true });
+	const related = page.getByRole('menuitem', { name: 'Related Resources', exact: true });
 	await related.hover();
 	await related.focus();
 	await page.keyboard.press('ArrowRight');
@@ -185,7 +185,7 @@ test('node row Edit labels opens its Labels tab and saves to that node', async (
 	await page
 		.getByRole('button', { name: `Actions for ${contractNode.hostname}`, exact: true })
 		.click();
-	const editLabels = page.getByRole('menuitem', { name: 'Edit labels', exact: true });
+	const editLabels = page.getByRole('menuitem', { name: 'Edit Labels', exact: true });
 	await expect(editLabels).toHaveAttribute('href', /tab=labels.*env=manager-a/);
 	await editLabels.click();
 	await expect(page.getByRole('tab', { name: 'Labels', exact: true })).toHaveAttribute(
@@ -212,7 +212,7 @@ test('node readers can view labels without editing them', async ({ page }) => {
 	await page
 		.getByRole('button', { name: `Actions for ${contractNode.hostname}`, exact: true })
 		.click();
-	await expect(page.getByRole('menuitem', { name: 'Edit labels', exact: true })).toHaveCount(0);
+	await expect(page.getByRole('menuitem', { name: 'Edit Labels', exact: true })).toHaveCount(0);
 	await page.getByRole('menuitem', { name: 'View Details', exact: true }).click();
 	await page.getByRole('tab', { name: 'Labels', exact: true }).click();
 	await expect(page.getByText(/automation-label-value-0$/)).toBeVisible();
@@ -268,7 +268,7 @@ test('actual Tasks route keeps node plain, verifies visible containers and route
 	}
 	await page.getByRole('button', { name: 'Actions for contract_web.1', exact: true }).click();
 	await openRelated(page);
-	await expect(page.getByRole('menuitem', { name: 'View service', exact: true })).toHaveAttribute(
+	await expect(page.getByRole('menuitem', { name: 'View Service', exact: true })).toHaveAttribute(
 		'href',
 		/service-contract/
 	);
@@ -442,7 +442,7 @@ test('Project configs and secrets expose metadata and open the backing file in C
 	await page.getByRole('tab', { name: 'Secrets', exact: true }).click();
 	await expect(page.getByText('/run/secrets/token', { exact: true })).toBeVisible();
 	await page.getByRole('button', { name: 'Actions for access-token', exact: true }).click();
-	await page.getByRole('menuitem', { name: 'Open backing file', exact: true }).click();
+	await page.getByRole('menuitem', { name: 'Open Backing File', exact: true }).click();
 	await expect(page).toHaveURL(/tab=compose.*workspaceFile=secrets%2Ftoken.txt/);
 	await expect(page.getByRole('button', { name: 'Reveal value', exact: true })).toBeVisible();
 	await expect(page.getByRole('region', { name: 'Files', exact: true })).toHaveCount(0);
@@ -511,7 +511,7 @@ test('a discovered Project opens Overview and offers onboarding on its deploy ho
 	await expect(menu.getByRole('menuitem', { name: 'Onboard Project…', exact: true })).toBeVisible();
 	await expect(menu.getByRole('menuitem', { name: 'Edit', exact: true })).toHaveCount(0);
 	await expect(
-		menu.getByRole('menuitem', { name: 'Deploy saved source', exact: true })
+		menu.getByRole('menuitem', { name: 'Deploy Saved Source', exact: true })
 	).toHaveCount(0);
 	await page.keyboard.press('Escape');
 	await page.getByRole('link', { name: 'camera', exact: true }).click();
@@ -654,7 +654,7 @@ test('actual task container navigation requires observation and rechecks a stopp
 		api.requests.filter((request) => request.path === '/containers/container-contract').length
 	).toBeGreaterThanOrEqual(2);
 	await expect(page).toHaveURL(/\/swarm\/tasks$/);
-	await expect(page.getByRole('button', { name: 'View container', exact: true })).toHaveCount(0);
+	await expect(page.getByRole('button', { name: 'View Container', exact: true })).toHaveCount(0);
 	expect(api.unknownGET).toEqual([]);
 	expect(api.mutations).toEqual([]);
 });
@@ -698,7 +698,7 @@ test('a saved Project has one clear deploy action in its editor', async ({ page 
 		}
 	);
 	await page.goto('/projects/project-contract?env=manager-a&tab=compose');
-	const deploy = page.getByRole('button', { name: 'Deploy saved source', exact: true });
+	const deploy = page.getByRole('button', { name: 'Deploy Saved Source', exact: true });
 	await expect(deploy).toBeEnabled();
 	for (const name of ['Up', 'Redeploy', 'More actions']) {
 		await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0);

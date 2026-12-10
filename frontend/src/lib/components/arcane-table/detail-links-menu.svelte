@@ -67,7 +67,7 @@
 
 {#if detailTabs.length > 0 || details}
 	<DropdownMenu.Sub>
-		<DropdownMenu.SubTrigger {disabled}><DetailsIcon class="size-4" />{m.details()}</DropdownMenu.SubTrigger>
+		<DropdownMenu.SubTrigger {disabled}><DetailsIcon class="size-4" />{m.more_views()}</DropdownMenu.SubTrigger>
 		<DropdownMenu.SubContent>
 			{@render tabLinks(detailTabs)}
 			{@render details?.()}

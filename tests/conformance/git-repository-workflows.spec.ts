@@ -272,8 +272,8 @@ test('repository roles reflect configured saved storage and backup jobs', async 
 	await expect(page.getByText('Backup destination', { exact: true })).toHaveCount(2);
 	await expect(page.getByRole('main').getByText('Managed Storage', { exact: true })).toBeVisible();
 	await page.getByRole('button', { name: 'Actions for Fixture repository' }).click();
-	await expect(page.getByRole('menuitem', { name: 'Browse stacks' })).toHaveCount(0);
-	await expect(page.getByRole('menuitem', { name: 'Related resources' })).toBeVisible();
+	await expect(page.getByRole('menuitem', { name: 'Browse Stacks' })).toHaveCount(0);
+	await expect(page.getByRole('menuitem', { name: 'Related Resources' })).toBeVisible();
 });
 
 test('repository details link to their managed storage and backup schedules', async ({ page }) => {
@@ -314,11 +314,11 @@ test('only eligible repositories offer import and browsing actions', async ({ pa
 	await page.goto('/gitops/repositories');
 	for (const name of ['Backup only', 'Disabled source']) {
 		await page.getByRole('button', { name: 'Actions for ' + name, exact: true }).click();
-		await expect(page.getByRole('menuitem', { name: 'Browse stacks' })).toHaveCount(0);
+		await expect(page.getByRole('menuitem', { name: 'Browse Stacks' })).toHaveCount(0);
 		await page.keyboard.press('Escape');
 	}
 	await page.getByRole('button', { name: 'Actions for Unassigned repository' }).click();
-	await page.getByRole('menuitem', { name: 'Browse stacks' }).click();
+	await page.getByRole('menuitem', { name: 'Browse Stacks' }).click();
 	await expect(page).toHaveURL(/\/gitops\/repositories\/source-only\/stacks/);
 	await expect(page.getByRole('button', { name: 'Review stacks', exact: true })).toBeVisible();
 	await page.goto('/gitops/repositories/fixture-repo/stacks');
@@ -485,7 +485,7 @@ test('a saved standalone service can deploy directly from the Services table', a
 	await expect(page.getByText('Not deployed', { exact: true })).toBeVisible();
 	await page.getByRole('button', { name: 'Actions for example-service' }).click();
 	await expect(page.getByRole('menuitem', { name: 'Scale', exact: true })).toHaveCount(0);
-	await page.getByRole('menuitem', { name: 'Deploy saved source', exact: true }).click();
+	await page.getByRole('menuitem', { name: 'Deploy Saved Source', exact: true }).click();
 	await expect(sourceLink).toHaveAttribute('href', /\/swarm\/services\/docker-service-id\?/);
 	await expect(sourceLink).toHaveCount(1);
 	await expect(page.getByText('Not deployed', { exact: true })).toHaveCount(0);
@@ -659,7 +659,7 @@ test('repository reader can view details without management or import actions', 
 	await page.goto('/gitops/repositories');
 	await expect(page.getByRole('button', { name: 'Add Repository' })).toHaveCount(0);
 	await page.getByRole('button', { name: 'Actions for Fixture repository' }).click();
-	for (const action of ['Edit', 'Remove', 'Test Connection', 'Browse stacks']) {
+	for (const action of ['Edit', 'Remove', 'Test Connection', 'Browse Stacks']) {
 		await expect(page.getByRole('menuitem', { name: action, exact: true })).toHaveCount(0);
 	}
 	await page.getByRole('menuitem', { name: 'View Details', exact: true }).click();
@@ -852,7 +852,7 @@ test('repository details open a branch-scoped file browser and a read-only previ
 		});
 	});
 	await page.goto('/gitops/repositories/fixture-repo');
-	await page.getByRole('button', { name: 'Browse files', exact: true }).click();
+	await page.getByRole('button', { name: 'Browse Files', exact: true }).click();
 	await page.getByText('files', { exact: true }).click();
 	await page.getByText('settings.txt', { exact: true }).click();
 	await expect(page.locator('[data-path="files/settings.txt"]')).toBeVisible();

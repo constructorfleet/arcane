@@ -1,3 +1,8 @@
+# 3.0.1-cf.137
+
+- Use title case for shared English action labels. View Details opens Overview, More Views opens other views for the current resource, and Related Resources opens linked resource views.
+- Verified navigation on Stacks, Services, Projects, Containers, Nodes, and Images against the isolated QA Swarm. Browser checks also covered empty menus, permissions, and common repository and backup actions.
+
 # 3.0.1-cf.136
 
 - Keep Stack Deploy on the correct saved Compose during navigation and when returning from Continuous Deployment configuration. Use the standard spacing between the rule and the document.

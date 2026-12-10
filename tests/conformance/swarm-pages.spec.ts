@@ -358,7 +358,7 @@ test('standalone service onboarding saves Compose without updating the running s
 	await copy.click();
 	await expect.poll(clipboard).toContain('DB_PASSWORD=fixture-secret');
 	await inspect.getByRole('button', { name: 'Hide', exact: true }).click();
-	await page.getByRole('button', { name: 'Onboard service…', exact: true }).click();
+	await page.getByRole('button', { name: 'Onboard Service…', exact: true }).click();
 	await expect(page).toHaveURL(/fromService=service-1/);
 	await expect(page.locator('.cm-content:visible')).toContainText('image: busybox:1.37');
 	await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -369,7 +369,7 @@ test('standalone service onboarding saves Compose without updating the running s
 	expect(api.mutations).toEqual([]);
 
 	await page.goto('/swarm/services/service-1?env=manager-a');
-	await page.getByRole('button', { name: 'Edit service', exact: true }).click();
+	await page.getByRole('button', { name: 'Edit Service', exact: true }).click();
 	await expect(page).toHaveURL(/fromStack=standalone/);
 	await expect(page.locator('.cm-content:visible')).toContainText('image: busybox:1.37');
 });
@@ -413,7 +413,7 @@ test('Compose editor opens service list actions on the first try for discovered 
 	);
 	await page.goto('/swarm/services?env=manager-a');
 	await page.getByRole('button', { name: 'Actions for discovered_demo', exact: true }).click();
-	await page.getByRole('menuitem', { name: 'Onboard stack…', exact: true }).click();
+	await page.getByRole('menuitem', { name: 'Onboard Stack…', exact: true }).click();
 	await expect(page).toHaveURL(/adoptStack=discovered/);
 	await expect(page).not.toHaveURL(/[?&]service=/);
 	await expect(page.locator('.cm-content:visible')).not.toBeEditable();
@@ -424,7 +424,7 @@ test('Compose editor opens service list actions on the first try for discovered 
 	await page
 		.getByRole('button', { name: 'Actions for observability_prometheus', exact: true })
 		.click();
-	await page.getByRole('menuitem', { name: 'Edit service', exact: true }).click();
+	await page.getByRole('menuitem', { name: 'Edit Service', exact: true }).click();
 	await expect(page).toHaveURL(/fromStack=observability/);
 	await expect(page.locator('.cm-content:visible')).toContainText(
 		'registry.example.test/observability/prometheus:3.0'
@@ -462,14 +462,14 @@ test('a Swarm task opens onboarding for its stack and only edits the owning serv
 	const detail = '/containers/container-1?env=manager-a';
 	await page.goto('/swarm/tasks?env=manager-a');
 	await page.getByRole('button', { name: `Actions for ${runtimeTask.name}`, exact: true }).click();
-	await expect(page.getByRole('menuitem', { name: 'Onboard stack…', exact: true })).toBeVisible();
+	await expect(page.getByRole('menuitem', { name: 'Onboard Stack…', exact: true })).toBeVisible();
 
 	await page.goto(detail);
 	await page.getByRole('button', { name: 'More actions' }).click();
 	await expect(
-		page.getByRole('menuitem', { name: 'Edit owning service', exact: true })
+		page.getByRole('menuitem', { name: 'Edit Owning Service', exact: true })
 	).toHaveCount(0);
-	await expect(page.getByRole('menuitem', { name: 'Onboard stack…', exact: true })).toBeVisible();
+	await expect(page.getByRole('menuitem', { name: 'Onboard Stack…', exact: true })).toBeVisible();
 	await page.goto('/containers/container-1/edit?env=manager-a');
 	await expect(page).toHaveURL(/adoptStack=observability/);
 	await expect(page).not.toHaveURL(/[?&]service=/);
@@ -478,7 +478,7 @@ test('a Swarm task opens onboarding for its stack and only edits the owning serv
 	await page.getByRole('button', { name: 'Save stack source', exact: true }).click();
 	await expect(page).toHaveURL(/\/containers\/container-1\?env=manager-a/);
 	await page.getByRole('button', { name: 'More actions' }).click();
-	await page.getByRole('menuitem', { name: 'Edit owning service', exact: true }).click();
+	await page.getByRole('menuitem', { name: 'Edit Owning Service', exact: true }).click();
 	await expect(page).toHaveURL(/fromStack=observability.*service=prometheus/);
 	await expect(page.locator('.cm-content:visible')).toBeEditable();
 });
@@ -514,7 +514,7 @@ test('Compose form edits existing fields and appends newly activated schema fiel
 
 	await page.goto('/swarm/services/service-1?env=manager-a&tab=inspect');
 	await expect(page.getByRole('tabpanel', { name: 'Inspect' })).toBeVisible();
-	await page.getByRole('button', { name: 'Edit service', exact: true }).click();
+	await page.getByRole('button', { name: 'Edit Service', exact: true }).click();
 
 	await page.getByRole('button', { name: 'Form', exact: true }).click();
 	const form = page.getByRole('region', { name: 'Compose form' });
@@ -782,7 +782,7 @@ for (const managed of [false, true]) {
 		await page.goto('/swarm/secrets/secret-1?env=manager-a');
 		if (!managed) {
 			await expect(page.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0);
-			await page.getByRole('button', { name: 'Onboard stack…', exact: true }).click();
+			await page.getByRole('button', { name: 'Onboard Stack…', exact: true }).click();
 			await expect(page).toHaveURL(/adoptStack=observability/);
 			await expect(page).not.toHaveURL(/replaceSecret=/);
 			await expect(page.locator('.cm-content:visible')).not.toBeEditable();
@@ -913,7 +913,7 @@ test('Compose editor adopts observed Compose without deploying the discovered st
 	await expect(
 		page.getByRole('button', { name: 'Import Compose from Git', exact: true })
 	).toHaveCount(0);
-	await page.getByRole('button', { name: 'Onboard stack…', exact: true }).click();
+	await page.getByRole('button', { name: 'Onboard Stack…', exact: true }).click();
 	await expect(page.locator('.cm-content:visible').first()).toContainText('image: busybox:1.37');
 	await expect(page.getByText('Secrets to supply before deployment')).toBeVisible();
 	await expect(page.getByText('secrets/deployment-token', { exact: true })).toBeVisible();
@@ -928,7 +928,7 @@ test('Compose editor adopts observed Compose without deploying the discovered st
 	await expect(save).toBeEnabled();
 	await save.click();
 	await expect(page).toHaveURL(/\/swarm\/stacks\/observability\?.*tab=compose/);
-	await page.getByRole('button', { name: 'Edit stack', exact: true }).click();
+	await page.getByRole('button', { name: 'Edit Stack', exact: true }).click();
 	await expect(page.locator('.cm-content:visible').first()).toContainText('image: busybox:1.37');
 	expect(created).toMatchObject({
 		composeContent: expect.stringContaining('file: ../secrets/deployment-token'),
@@ -937,7 +937,7 @@ test('Compose editor adopts observed Compose without deploying the discovered st
 	});
 	await expect(page.getByText('Secrets to supply before deployment')).toBeVisible();
 	await expect(
-		page.getByRole('button', { name: 'Deploy saved source', exact: true })
+		page.getByRole('button', { name: 'Deploy Saved Source', exact: true })
 	).toBeDisabled();
 	expect(api.mutations).toEqual([]);
 });
@@ -1053,7 +1053,7 @@ test('Create stack imports from Git and opens the saved bundle', async ({ page }
 	});
 	await page.goto('/swarm/stacks?env=manager-a');
 	await page.getByRole('button', { name: 'Actions for observability', exact: true }).click();
-	await page.getByRole('menuitem', { name: 'Details', exact: true }).focus();
+	await page.getByRole('menuitem', { name: 'More Views', exact: true }).focus();
 	await page.keyboard.press('ArrowRight');
 	await expect(page.getByRole('menuitem', { name: 'Source', exact: true })).toHaveCount(0);
 	await expect(page.getByRole('menuitem', { name: 'Deploy', exact: true })).toHaveAttribute(
@@ -1063,7 +1063,7 @@ test('Create stack imports from Git and opens the saved bundle', async ({ page }
 	await page.keyboard.press('Escape');
 	await page.keyboard.press('Escape');
 	await page.getByRole('button', { name: 'New Stack', exact: true }).click();
-	await page.getByRole('menuitem', { name: 'Import from repository', exact: true }).click();
+	await page.getByRole('menuitem', { name: 'Import from Repository', exact: true }).click();
 	await expect(page).toHaveURL(/\/gitops\/repositories\/import/);
 	await page.getByRole('combobox', { name: 'Git Repository' }).click();
 	await page.getByRole('option', { name: 'Fixture repository' }).click();
@@ -1085,8 +1085,8 @@ test('Create stack imports from Git and opens the saved bundle', async ({ page }
 	await savedStack.click();
 	await expect(page).toHaveURL(/\/swarm\/stacks\/observability\?.*tab=compose/);
 	await expect(page.getByRole('tab', { name: 'Source', exact: true })).toHaveCount(0);
-	await expect(page.getByRole('button', { name: 'Edit stack', exact: true })).toBeVisible();
-	await page.getByRole('button', { name: 'Edit stack', exact: true }).click();
+	await expect(page.getByRole('button', { name: 'Edit Stack', exact: true })).toBeVisible();
+	await page.getByRole('button', { name: 'Edit Stack', exact: true }).click();
 	await expect(page).toHaveURL(/fromStack=observability/);
 	await expect(page.locator('.cm-content:visible').first()).toContainText('image: nginx:alpine');
 	await page.getByRole('button', { name: 'Expand files', exact: true }).click();
@@ -1372,7 +1372,7 @@ test('stack editor deploys saved source and only deploys a dirty draft after its
 		return route.fulfill({ json: { success: true, data: {} } });
 	});
 	await page.goto('/swarm/stacks/new?fromStack=observability&env=manager-a');
-	await page.getByRole('button', { name: 'Deploy saved source', exact: true }).click();
+	await page.getByRole('button', { name: 'Deploy Saved Source', exact: true }).click();
 	await expect.poll(() => operations).toEqual(['deploy']);
 	await page
 		.locator('.cm-content[contenteditable="true"]:visible')
@@ -1413,15 +1413,15 @@ for (const [surface, url] of [
 				? page.getByRole('button', { name: 'More actions', exact: true })
 				: page.getByRole('button', { name: `Actions for ${serviceSummary.name}`, exact: true });
 		await menu.click();
-		await page.getByRole('menuitem', { name: 'Force update', exact: true }).click();
+		await page.getByRole('menuitem', { name: 'Force Update', exact: true }).click();
 		const dialog = page.getByRole('dialog', { name: 'Force update service' });
 		await expect(dialog.getByText(/Swarm will recreate this service’s tasks/)).toBeVisible();
 		expect(updates).toBe(0);
 		await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
 		expect(updates).toBe(0);
 		await menu.click();
-		await page.getByRole('menuitem', { name: 'Force update', exact: true }).click();
-		await dialog.getByRole('button', { name: 'Force update', exact: true }).click();
+		await page.getByRole('menuitem', { name: 'Force Update', exact: true }).click();
+		await dialog.getByRole('button', { name: 'Force Update', exact: true }).click();
 		await expect.poll(() => updates).toBe(1);
 		expect(api.mutations).toEqual([]);
 	});
@@ -1445,13 +1445,13 @@ for (const [surface, url] of [
 				? page.getByRole('button', { name: 'More actions', exact: true })
 				: page.getByRole('button', { name: `Actions for ${serviceSummary.name}`, exact: true });
 		await menu.click();
-		const entry = page.getByRole('menuitem', { name: 'Update image', exact: true });
+		const entry = page.getByRole('menuitem', { name: 'Update Image', exact: true });
 		await expect(entry).toBeVisible();
 		await entry.click();
-		const dialog = page.getByRole('dialog', { name: 'Update image' });
+		const dialog = page.getByRole('dialog', { name: 'Update Image' });
 		await expect(dialog.getByText(/same tag/)).toBeVisible();
 		expect(updates).toBe(0);
-		await dialog.getByRole('button', { name: 'Update image', exact: true }).click();
+		await dialog.getByRole('button', { name: 'Update Image', exact: true }).click();
 		await expect.poll(() => updates).toBe(1);
 		expect(api.mutations).toEqual([]);
 	});
@@ -1473,7 +1473,7 @@ for (const [surface, url] of [
 				: page.getByRole('button', { name: `Actions for ${serviceSummary.name}`, exact: true });
 		await menu.click();
 		await expect(
-			page.getByRole('menuitem', { name: 'Deploy saved source', exact: true })
+			page.getByRole('menuitem', { name: 'Deploy Saved Source', exact: true })
 		).toBeVisible();
 		await page.getByRole('menuitem', { name: 'Scale', exact: true }).click();
 		const dialog = page.getByRole('dialog', { name: 'Scale' });
@@ -1515,12 +1515,12 @@ for (const surface of ['list', 'details'] as const) {
 				exact: true
 			})
 			.click();
-		const entry = page.getByRole('menuitem', { name: 'Update images', exact: true });
+		const entry = page.getByRole('menuitem', { name: 'Update Images', exact: true });
 		await expect(entry).toBeVisible();
 		await entry.click();
-		const dialog = page.getByRole('dialog', { name: 'Update images' });
+		const dialog = page.getByRole('dialog', { name: 'Update Images' });
 		await expect(dialog.getByText(/same tag/)).toBeVisible();
-		await dialog.getByRole('button', { name: 'Update images', exact: true }).click();
+		await dialog.getByRole('button', { name: 'Update Images', exact: true }).click();
 		await expect.poll(() => updates).toBe(1);
 		expect(api.mutations).toEqual([]);
 	});
@@ -1536,7 +1536,7 @@ test('read-only Service menus do not offer Force update', async ({ page }) => {
 		.getByRole('button', { name: `Actions for ${serviceSummary.name}`, exact: true })
 		.click();
 	await expect(page.getByRole('menuitem', { name: 'View Details', exact: true })).toBeVisible();
-	await expect(page.getByRole('menuitem', { name: 'Force update', exact: true })).toHaveCount(0);
+	await expect(page.getByRole('menuitem', { name: 'Force Update', exact: true })).toHaveCount(0);
 });
 
 test('service deployment identifies the owning stack before applying its saved source', async ({
@@ -1554,13 +1554,13 @@ test('service deployment identifies the owning stack before applying its saved s
 		exact: true
 	});
 	await menu.click();
-	await page.getByRole('menuitem', { name: 'Deploy saved source', exact: true }).click();
-	const dialog = page.getByRole('dialog', { name: 'Deploy saved source' });
+	await page.getByRole('menuitem', { name: 'Deploy Saved Source', exact: true }).click();
+	const dialog = page.getByRole('dialog', { name: 'Deploy Saved Source' });
 	await expect(
 		dialog.getByText('This applies to every service in the stack.', { exact: false })
 	).toBeVisible();
 	expect(deployments).toBe(0);
-	await dialog.getByRole('button', { name: 'Deploy saved source', exact: true }).click();
+	await dialog.getByRole('button', { name: 'Deploy Saved Source', exact: true }).click();
 	await expect.poll(() => deployments).toBe(1);
 	expect(api.mutations).toEqual([]);
 });
@@ -1580,10 +1580,10 @@ test('global services do not offer Scale and discovered services do not offer De
 	);
 	await page.goto('/swarm/services');
 	await page.getByRole('button', { name: `Actions for ${global.name}`, exact: true }).click();
-	await expect(page.getByRole('menuitem', { name: 'Onboard service…', exact: true })).toBeVisible();
+	await expect(page.getByRole('menuitem', { name: 'Onboard Service…', exact: true })).toBeVisible();
 	await expect(page.getByRole('menuitem', { name: 'Scale', exact: true })).toHaveCount(0);
 	await expect(
-		page.getByRole('menuitem', { name: 'Deploy saved source', exact: true })
+		page.getByRole('menuitem', { name: 'Deploy Saved Source', exact: true })
 	).toHaveCount(0);
 });
 
@@ -1669,7 +1669,7 @@ for (const [kind, url, title] of [
 		await page.goto(url);
 		await expect(
 			page.getByRole('button', {
-				name: kind === 'stack' ? 'Edit stack' : 'Edit service',
+				name: kind === 'stack' ? 'Edit Stack' : 'Edit Service',
 				exact: true
 			})
 		).toBeVisible();
@@ -1679,7 +1679,7 @@ for (const [kind, url, title] of [
 			.boundingBox())!;
 		const detailBand = (await page.locator('[data-slot="resource-header-band"]').boundingBox())!;
 		await page
-			.getByRole('button', { name: kind === 'stack' ? 'Edit stack' : 'Edit service', exact: true })
+			.getByRole('button', { name: kind === 'stack' ? 'Edit Stack' : 'Edit Service', exact: true })
 			.click();
 		await expect(page).toHaveURL(/\/swarm\/stacks\/new\?.*fromStack=/);
 		expect(await measure()).toEqual(original);
@@ -1729,7 +1729,7 @@ test('stack continuous deployment changes the policy without deploying the stack
 		await route.fulfill({ json: { success: true, data: { ...policy, configured } } });
 	});
 	await page.goto('/swarm/stacks/observability?env=manager-a&tab=compose');
-	await page.getByRole('link', { name: 'Add rule', exact: true }).click();
+	await page.getByRole('link', { name: 'Add Rule', exact: true }).click();
 	await expect(
 		page.getByRole('heading', { name: 'Add deployment rule', exact: true })
 	).toBeVisible();
@@ -1739,7 +1739,7 @@ test('stack continuous deployment changes the policy without deploying the stack
 	await page.getByRole('button', { name: 'Save rule', exact: true }).click();
 	await expect(page).toHaveURL(/swarm\/stacks\/observability.*tab=compose/);
 	expect(policy).toEqual({ enabled: true, intervalMinutes: 5, resolveImage: 'changed' });
-	await page.getByRole('link', { name: 'Edit rule', exact: true }).click();
+	await page.getByRole('link', { name: 'Edit Rule', exact: true }).click();
 	await expect(page.getByLabel('Redeploy every', { exact: true })).toHaveValue('5');
 	expect(api.mutations).toEqual([]);
 });
@@ -1813,7 +1813,7 @@ test('the manual stack release keeps stack actions while hiding the timer and de
 		}
 	});
 	await page.goto('/swarm/stacks/observability?env=manager-a&tab=overview');
-	await expect(page.getByRole('button', { name: 'Edit stack', exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Edit Stack', exact: true })).toBeVisible();
 	await expect(page.getByText('Continuous deployment', { exact: true })).toHaveCount(0);
 	if (isMobile) await page.getByRole('button', { name: 'Mobile navigation', exact: true }).click();
 	const navigation = isMobile ? page.getByRole('dialog') : page.locator('[data-sidebar="content"]');

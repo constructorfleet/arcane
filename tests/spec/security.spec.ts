@@ -238,7 +238,7 @@ test.describe('Security Page', () => {
 
 		let vulnerabilityRow = page.getByRole('row').filter({ hasText: vulnerability.vulnerabilityId });
 		let menu = await openRowActionsMenu(page, vulnerabilityRow);
-		await menu.getByRole('menuitem', { name: 'Ignore vulnerability' }).click();
+		await menu.getByRole('menuitem', { name: 'Ignore Vulnerability' }).click();
 
 		await expect(
 			page.getByText(`Ignored ${vulnerability.vulnerabilityId}`, { exact: true })

@@ -23,6 +23,7 @@
 		TemplateIcon,
 		VolumesIcon
 	} from '../src/lib/icons/index';
+	import { m } from '../src/lib/paraglide/messages.js';
 
 	const resourceIcons = {
 		StacksIcon,
@@ -78,7 +79,9 @@
 </script>
 
 {#snippet imageDetails()}
-	<DropdownMenu.Item onclick={() => (releaseNotesOpen = true)}><InspectIcon class="size-4" />Release notes</DropdownMenu.Item>
+	<DropdownMenu.Item onclick={() => (releaseNotesOpen = true)}
+		><InspectIcon class="size-4" />{m.image_update_release_notes_button()}</DropdownMenu.Item
+	>
 {/snippet}
 
 <main class="min-h-screen bg-background p-4 text-foreground">

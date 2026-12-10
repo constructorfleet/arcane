@@ -116,9 +116,9 @@ test('Cluster separates Overview and Hosts and links only verified Swarm nodes',
 		'true'
 	);
 	await candidateActions.click();
-	await page.getByRole('menuitem', { name: 'Manage Swarm membership' }).click();
+	await page.getByRole('menuitem', { name: 'Manage Swarm Membership' }).click();
 	await expect(page).toHaveURL(/cluster\/manage\?env=candidate/);
-	await expect(page.getByRole('heading', { name: 'Manage Swarm membership' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Manage Swarm Membership' })).toBeVisible();
 	await expect(page.getByRole('dialog')).toHaveCount(0);
 	await page.getByRole('link', { name: 'Back', exact: true }).click();
 	await expect(page).toHaveURL(/\/cluster\?tab=hosts/);

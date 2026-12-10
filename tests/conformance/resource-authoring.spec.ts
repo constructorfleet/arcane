@@ -69,7 +69,7 @@ test('Project import saves to the selected host without requesting a deploy', as
 	await page.goto('/projects');
 	await expect(page.getByRole('heading', { name: 'Projects', exact: true })).toBeVisible();
 	await page.getByRole('button', { name: 'New Project', exact: true }).click();
-	await page.getByRole('menuitem', { name: 'Import from repository', exact: true }).click();
+	await page.getByRole('menuitem', { name: 'Import from Repository', exact: true }).click();
 	await expect(page).toHaveURL(/\/gitops\/repositories\/import/);
 	const header = page
 		.locator('[data-slot="resource-detail-titlebar"]')

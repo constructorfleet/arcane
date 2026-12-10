@@ -49,7 +49,7 @@ test('Stack Deploy shows saved Compose and its Stack-only rule above the documen
 	await installResourcePageAPI(page, { responses: responses() });
 	await page.goto(`${stackPath}?env=manager-a`);
 	await page.getByRole('tab', { name: 'Deploy', exact: true }).click();
-	const rule = page.getByRole('link', { name: 'Edit rule', exact: true });
+	const rule = page.getByRole('link', { name: 'Edit Rule', exact: true });
 	await expect(rule).toBeVisible();
 	await expect(page.getByText('Saved Compose', { exact: true }).first()).toBeVisible();
 	await rule.click();
@@ -128,7 +128,7 @@ for (const configured of [true, false]) {
 		await page.goto(`${stackPath}?env=manager-a&tab=deploy`);
 		const panel = page.getByRole('tabpanel', { name: 'Deploy' });
 		const rule = panel.getByRole('link', {
-			name: configured ? 'Edit rule' : 'Add rule',
+			name: configured ? 'Edit Rule' : 'Add Rule',
 			exact: true
 		});
 		const compose = panel.getByText('Saved Compose', { exact: true }).first();
@@ -205,7 +205,7 @@ test('Continuous Deployment adds, edits and removes a Stack rule from the shared
 	await expect(
 		page.getByRole('heading', { name: 'Continuous Deployment', exact: true })
 	).toBeVisible();
-	await page.getByRole('link', { name: 'Add rule' }).click();
+	await page.getByRole('link', { name: 'Add Rule' }).click();
 	await page.getByRole('combobox', { name: 'Stack', exact: true }).selectOption('observability');
 	await page.getByLabel('Redeploy every', { exact: true }).fill('2');
 	await page.getByLabel('Interval unit', { exact: true }).selectOption('hours');
@@ -213,15 +213,15 @@ test('Continuous Deployment adds, edits and removes a Stack rule from the shared
 	await expect(page.getByText('Every 2 hours', { exact: true })).toBeVisible();
 	expect(rule?.intervalMinutes).toBe(120);
 	await page.getByRole('button', { name: 'Actions for observability', exact: true }).click();
-	await page.getByRole('menuitem', { name: 'Edit rule', exact: true }).click();
+	await page.getByRole('menuitem', { name: 'Edit Rule', exact: true }).click();
 	await expect(page.getByRole('combobox', { name: 'Stack', exact: true })).toHaveCount(0);
 	await expect(page.getByLabel('Redeploy every', { exact: true })).toHaveValue('2');
 	await page.getByLabel('Redeploy every', { exact: true }).fill('3');
 	await page.getByRole('button', { name: 'Save rule', exact: true }).click();
 	await expect(page.getByText('Every 3 hours', { exact: true })).toBeVisible();
 	await page.getByRole('button', { name: 'Actions for observability', exact: true }).click();
-	await page.getByRole('menuitem', { name: 'Remove rule', exact: true }).click();
-	await page.getByRole('button', { name: 'Remove rule', exact: true }).click();
+	await page.getByRole('menuitem', { name: 'Remove Rule', exact: true }).click();
+	await page.getByRole('button', { name: 'Remove Rule', exact: true }).click();
 	await expect(
 		page.getByRole('button', { name: 'Actions for observability', exact: true })
 	).toHaveCount(0);
@@ -263,16 +263,16 @@ test('Projects keeps deployment actions on each saved resource and omits bulk co
 	await expect(page.getByRole('checkbox', { name: /Select (all|row)/i })).toHaveCount(0);
 	await savedActions.click();
 	const menu = page.getByRole('menu');
-	for (const action of ['Deploy saved source', 'Down', 'Restart', 'Pull & Redeploy', 'Archive']) {
+	for (const action of ['Deploy Saved Source', 'Down', 'Restart', 'Pull & Redeploy', 'Archive']) {
 		await expect(menu.getByRole('menuitem', { name: action, exact: true })).toBeVisible();
 	}
-	await menu.getByRole('menuitem', { name: 'Deploy saved source', exact: true }).click();
+	await menu.getByRole('menuitem', { name: 'Deploy Saved Source', exact: true }).click();
 	await expect
 		.poll(() => requests)
 		.toEqual([`/api/agents/manager-a${projectPath}/deploy?action=up`]);
 	await page.getByRole('button', { name: 'Actions for other', exact: true }).click();
 	await expect(menu.getByRole('menuitem', { name: 'Onboard Project…', exact: true })).toBeVisible();
 	await expect(
-		menu.getByRole('menuitem', { name: 'Deploy saved source', exact: true })
+		menu.getByRole('menuitem', { name: 'Deploy Saved Source', exact: true })
 	).toHaveCount(0);
 });

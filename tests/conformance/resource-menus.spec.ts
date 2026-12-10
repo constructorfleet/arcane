@@ -69,7 +69,7 @@ async function expectInsideViewport(page: Page, locator: Locator) {
 	);
 }
 
-test('Overview is the single top-level destination; details and relationships are separate', async ({
+test('View Details opens Overview and More Views groups other destinations', async ({
 	page
 }, testInfo) => {
 	await openActions(page);
@@ -80,8 +80,8 @@ test('Overview is the single top-level destination; details and relationships ar
 	};
 	for (const [name, glyph] of [
 		['View Details', 'md-information-outline'],
-		['Details', 'md-text-box-outline'],
-		['Related resources', 'md-link-variant']
+		['More Views', 'md-text-box-outline'],
+		['Related Resources', 'md-link-variant']
 	]) {
 		const expectedPath = catalog.icons[glyph].body.match(/\sd="([^"]+)"/)?.[1];
 		expect(expectedPath, glyph).toBeDefined();
@@ -91,19 +91,25 @@ test('Overview is the single top-level destination; details and relationships ar
 	}
 	await expect(page.getByRole('menuitem', { name: 'View Details', exact: true })).toHaveCount(1);
 	await expect(page.getByRole('menuitem', { name: 'Overview', exact: true })).toHaveCount(0);
-	await expect(page.getByRole('menuitem', { name: 'Details', exact: true })).toBeVisible();
+	await expect(page.getByRole('menuitem', { name: 'More Views', exact: true })).toBeVisible();
+	await expect(page.getByRole('menuitem', { name: 'Details', exact: true })).toHaveCount(0);
+	await expect(page.getByRole('menuitem', { name: 'Resource views', exact: true })).toHaveCount(0);
 	await expect(
-		page.getByRole('menuitem', { name: 'Related resources', exact: true })
+		page.getByRole('menuitem', { name: 'Related Resources', exact: true })
 	).toBeVisible();
-	await openSubmenu(page, 'Details');
+	await openSubmenu(page, 'More Views');
 	await expect(page.getByRole('menuitem', { name: 'Configuration', exact: true })).toBeVisible();
 	await expect(page.getByRole('menuitem', { name: 'Logs', exact: true })).toBeVisible();
 	await expect(page.getByRole('menuitem', { name: 'Tasks', exact: true })).toHaveCount(0);
 	await expectInsideViewport(page, page.getByRole('menu').last());
-	await testInfo.attach('details-menu', {
+	await testInfo.attach('more-views-menu', {
 		body: await page.screenshot({ animations: 'disabled' }),
 		contentType: 'image/png'
 	});
+
+	await openActions(page);
+	await page.getByRole('menuitem', { name: 'View Details', exact: true }).click();
+	await expect(page).toHaveURL(/tab=overview#resource$/);
 });
 
 test('scoped related destinations preserve identity, return context and fragment', async ({
@@ -115,7 +121,7 @@ test('scoped related destinations preserve identity, return context and fragment
 		'href',
 		'/swarm/services/service-7?env=node-2&cluster=cluster-9&agents=node-2%2Cnode-3&prev=%2Fswarm%2Fstacks%2Fobservability%3Fenv%3Dmanager%26tab%3Dservices%26tablePage%3D2&tablePage=3&tab=overview#resource'
 	);
-	await openSubmenu(page, 'Related resources');
+	await openSubmenu(page, 'Related Resources');
 	const tasks = page.getByRole('menuitem', { name: 'Tasks', exact: true });
 	await expect(tasks).toHaveAttribute(
 		'href',
@@ -148,14 +154,14 @@ test('empty groups are omitted and permission-hidden tabs do not appear', async 
 	await expect(page.getByRole('menuitem')).toHaveCount(1);
 	await page.keyboard.press('Escape');
 	await openActions(page, 'restricted');
-	await openSubmenu(page, 'Details');
+	await openSubmenu(page, 'More Views');
 	await expect(page.getByRole('menuitem', { name: 'Logs', exact: true })).toHaveCount(0);
 	await expect(page.getByRole('menuitem', { name: 'Configuration', exact: true })).toBeVisible();
 });
 
 test('unavailable resources disable all navigation groups', async ({ page }) => {
 	await openActions(page, 'unavailable');
-	for (const name of ['View Details', 'Details', 'Related resources']) {
+	for (const name of ['View Details', 'More Views', 'Related Resources']) {
 		await expect(page.getByRole('menuitem', { name, exact: true })).toHaveAttribute(
 			'aria-disabled',
 			'true'
@@ -170,13 +176,13 @@ test('unavailable resources disable all navigation groups', async ({ page }) => 
 test('duplicate destinations do not leak into multiple submenus', async ({ page }) => {
 	await openActions(page, 'duplicates');
 	await expect(page.getByRole('menuitem', { name: 'View Details', exact: true })).toHaveCount(1);
-	await openSubmenu(page, 'Details');
+	await openSubmenu(page, 'More Views');
 	await expect(
 		page.getByRole('menuitem', { name: 'Duplicate configuration', exact: true })
 	).toHaveCount(0);
 	await expect(page.getByRole('menuitem', { name: 'Configuration', exact: true })).toHaveCount(1);
 	await page.keyboard.press('ArrowLeft');
-	await openSubmenu(page, 'Related resources');
+	await openSubmenu(page, 'Related Resources');
 	await expect(
 		page.getByRole('menuitem', { name: 'Duplicate configuration', exact: true })
 	).toHaveCount(0);
@@ -184,7 +190,7 @@ test('duplicate destinations do not leak into multiple submenus', async ({ page 
 
 test('open menus meet automated accessibility checks including contrast', async ({ page }) => {
 	await openActions(page);
-	await openSubmenu(page, 'Related resources');
+	await openSubmenu(page, 'Related Resources');
 	const results = await new AxeBuilder({ page })
 		.withTags(['wcag2a', 'wcag2aa', 'wcag21aa'])
 		.analyze();
@@ -193,7 +199,7 @@ test('open menus meet automated accessibility checks including contrast', async 
 
 test('a disabled destination cannot navigate even when activated directly', async ({ page }) => {
 	await openActions(page);
-	await openSubmenu(page, 'Related resources');
+	await openSubmenu(page, 'Related Resources');
 	const currentURL = page.url();
 	await page
 		.getByRole('menuitem', { name: 'Volumes', exact: true })
@@ -204,7 +210,7 @@ test('a disabled destination cannot navigate even when activated directly', asyn
 test('resources without an Overview keep their other destinations', async ({ page }) => {
 	await openActions(page, 'no-overview');
 	await expect(page.getByRole('menuitem', { name: 'View Details', exact: true })).toHaveCount(0);
-	await openSubmenu(page, 'Details');
+	await openSubmenu(page, 'More Views');
 	await expect(page.getByRole('menuitem', { name: 'Configuration', exact: true })).toBeVisible();
 });
 
@@ -212,7 +218,7 @@ test('related owners keep their exact destination and canonical duplicates are o
 	page
 }) => {
 	await openActions(page, 'owners');
-	await openSubmenu(page, 'Related resources');
+	await openSubmenu(page, 'Related Resources');
 	await expect(page.getByRole('menuitem', { name: 'Owning stack', exact: true })).toHaveAttribute(
 		'href',
 		'/swarm/stacks/observability?env=manager&tab=overview'
@@ -220,12 +226,12 @@ test('related owners keep their exact destination and canonical duplicates are o
 	await expect(page.getByRole('menuitem', { name: 'Duplicate stack', exact: true })).toHaveCount(0);
 });
 
-test('resource-specific details actions remain actionable in the Details group', async ({
+test('resource-specific details actions remain actionable in the More Views group', async ({
 	page
 }) => {
 	await openActions(page, 'image');
-	await openSubmenu(page, 'Details');
-	const releaseNotes = page.getByRole('menuitem', { name: 'Release notes', exact: true });
+	await openSubmenu(page, 'More Views');
+	const releaseNotes = page.getByRole('menuitem', { name: 'Release Notes', exact: true });
 	await expect(releaseNotes.locator('svg')).toHaveCount(1);
 	await releaseNotes.click();
 	await expect(page.getByRole('status')).toHaveText('Release notes requested');

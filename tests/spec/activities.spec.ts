@@ -592,7 +592,7 @@ test.describe('Activity Center', () => {
 
 		const activityCenter = await openActivityCenter(page);
 		await activityCenter.getByRole('button', { name: 'More options' }).click();
-		await page.getByRole('menuitem', { name: 'Clear history' }).click();
+		await page.getByRole('menuitem', { name: 'Clear History' }).click();
 		await page.getByRole('button', { name: 'Clear History', exact: true }).last().click();
 
 		await expect.poll(() => deletedEnvironments.sort()).toEqual(['0', 'remote-activity-test']);
