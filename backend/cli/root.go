@@ -34,7 +34,7 @@ var rootCmd = &cobra.Command{
 func init() {
 	rootCmd.AddCommand(admin.AdminCmd)
 	rootCmd.AddCommand(upgrade.UpgradeCmd)
-	rootCmd.AddCommand(recovery.RestoreCmd)
+	rootCmd.AddCommand(recovery.RestoreCmd, recovery.StageGitRestoreCmd)
 	rootCmd.AddCommand(generate.Command())
 }
 

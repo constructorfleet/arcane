@@ -13,6 +13,9 @@ type (
 	SystemBackupTrigger string
 
 	SystemBackupRun struct {
+		GitRepositoryID string `gorm:"column:git_repository_id"`
+		GitBranch       string `gorm:"column:git_branch"`
+		GitCommit       string `gorm:"column:git_commit"`
 		database.BaseModel
 
 		CreatedAt         time.Time                     `json:"createdAt" gorm:"column:created_at" sortable:"true"`
@@ -57,6 +60,7 @@ func (SystemBackupRun) TableName() string { return "system_backup_runs" }
 func (b SystemBackupRun) ToDTO() types.SystemBackupRun {
 	return types.SystemBackupRun{
 		ID: b.ID, Size: b.Size, CreatedAt: b.CreatedAt, Status: string(b.Status), Trigger: string(b.Trigger),
+		GitRepositoryID: b.GitRepositoryID, GitBranch: b.GitBranch, GitCommit: b.GitCommit,
 		Destination: b.Destination, LocalSnapshotID: b.LocalSnapshotID, RemoteSnapshotID: b.RemoteSnapshotID,
 		S3DestinationID: b.S3DestinationID, S3DestinationName: b.S3DestinationName, PolicyID: b.PolicyID, Error: b.Error,
 	}

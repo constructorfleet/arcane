@@ -884,3 +884,75 @@ test('volume restore keeps selections across folders and submits them to the sel
 		.toEqual({ paths: ['main.txt', 'configs/settings'], selectAll: false });
 	await expect(page).not.toHaveURL(/volumeBackup=/);
 });
+
+test('a socketless control plane can create and stage a Git system backup', async ({ page }) => {
+	const systemBackup = {
+		id: 'system-qa',
+		createdAt: '2026-12-01T00:00:00Z',
+		status: 'succeeded',
+		trigger: 'manual',
+		destination: 'git',
+		type: 'system',
+		resourceType: 'system',
+		resourceName: 'HiveMind',
+		size: 420
+	};
+	await installResourcePageAPI(page, {
+		responses: {
+			'/backups/history': resourcePage([systemBackup]),
+			'/backups/s3/options': { success: true, data: [] },
+			'/backups/policies': {
+				success: true,
+				data: {
+					policies: [],
+					recoveryKeyStored: true,
+					executionSupported: false,
+					gitExecutionSupported: true
+				}
+			},
+			'/gitops/repositories': resourcePage([
+				source,
+				target,
+				store,
+				{ ...target, id: 'disabled', name: 'Disabled repo', enabled: false }
+			])
+		}
+	});
+	let created = false;
+	await page.route('**/api/backups', async (route) => {
+		expect(route.request().postDataJSON()).toMatchObject({
+			destination: 'git',
+			gitRepositoryId: target.id,
+			gitBranch: 'main'
+		});
+		created = true;
+		await route.fulfill({ json: { success: true, data: systemBackup } });
+	});
+	await page.goto('/system/backups?source=system');
+	await page.getByRole('button', { name: 'Create', exact: true }).first().click();
+	await page.getByRole('menuitem', { name: 'Create backup', exact: true }).click();
+	const dialog = page.getByRole('dialog', { name: 'Create backup' });
+	await expect(dialog.getByText('Git repository', { exact: true })).toBeVisible();
+	await dialog.getByText(target.name, { exact: true }).click();
+	await expect(page.getByRole('option', { name: target.name, exact: true })).toBeVisible();
+	for (const name of [source.name, store.name, 'Disabled repo']) {
+		await expect(page.getByRole('option', { name, exact: true })).toHaveCount(0);
+	}
+	await page.keyboard.press('Escape');
+	await dialog.getByRole('button', { name: 'Create backup', exact: true }).click();
+	await expect.poll(() => created).toBe(true);
+	await page.getByRole('button', { name: 'Actions for HiveMind', exact: true }).first().click();
+	await expect(page.getByRole('menuitem', { name: 'Browse backup files' })).toHaveCount(0);
+	await expect(page.getByRole('menuitem', { name: 'Restore files' })).toHaveCount(0);
+	await page.getByRole('menuitem', { name: 'Restore', exact: true }).click();
+	const restore = page.getByRole('dialog', { name: 'Restore HiveMind' });
+	await expect(restore).toContainText('next manager restart');
+	let submitted: unknown;
+	await page.route('**/api/backups/system-qa/restore', async (route) => {
+		submitted = route.request().postDataJSON();
+		await route.fulfill({ json: { success: true, data: { message: 'Staged' } } });
+	});
+	await restore.getByLabel('Recovery key', { exact: true }).fill('fixture recovery key');
+	await restore.getByRole('button', { name: 'Restore HiveMind', exact: true }).click();
+	await expect.poll(() => submitted).toEqual({ recoveryKey: 'fixture recovery key' });
+});

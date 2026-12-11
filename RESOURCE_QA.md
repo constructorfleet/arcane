@@ -433,6 +433,23 @@ Verification in the QA preview:
       completed a new encrypted System snapshot through Create backup. The original
       preview still needs compatible mounts. Production execution was not verified.
 
+- [x] **QA-BACKUP-08 — Create and recover a System Git backup on the control plane.**
+      [Issue #312](https://gitea.home.prettybaked.com/constructorfleet/arcane/issues/312).
+      The manual release profile in QA ran the manager in control-plane mode
+      with persistent SQLite, a data volume, and no Docker socket. The
+      UI compressed and encrypted a 149 MiB database and committed only
+      the resulting archive to private Gitea over SSH with a write deploy
+      key. A wrong recovery key was rejected. The correct
+      key staged a restore without changing the active database. A manager
+      restart restored the repository configuration from the snapshot. The
+      pre-restore database remained available and the restored backup kept
+      its successful run and pinned Git revision. Project and managed bundle
+      files, a test Docker volume, and the workload start time were unchanged.
+      Local and S3 schedules still use the existing Docker-dependent workflow.
+      The Git destination supports manual runs. The desktop and mobile
+      acceptance checks cover destination filtering and the manager restore
+      route.
+
 - [x] **QA-BACKUP-06 — Replace read-only backup browser popups with a page.**
       Open the shared file browser from the Resources destination and System and
       Volume history. Keep folder navigation, a return link, and read-only actions.
@@ -1569,3 +1586,14 @@ and the frontend check passed. Disposable QA resources were removed.
       with 3 skips. In the isolated Swarm a disposable running Project opened
       directly, saved a source edit without replacing its container, and returned
       to Deploy. The disposable Project was removed.
+
+### System backup release retest
+
+- [x] Run the System backup workflow against a socket-free QA control plane
+      using a private Git destination. Verify the pinned Git revision adds
+      one compressed, encrypted database archive under `system/` and
+      leaves the existing repository contents intact.
+- [x] Reject an incorrect recovery key. Accept the correct key and stage
+      the restore while the current settings remain in use. Restart the
+      disposable manager, confirm the previous settings and pinned backup
+      history are recovered, and verify the previous database is retained.

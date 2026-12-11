@@ -29,7 +29,7 @@ export type S3Destination = {
 	secretConfigured: boolean;
 };
 
-export type SystemBackupDestination = 'local' | 's3' | 'local_s3';
+export type SystemBackupDestination = 'local' | 's3' | 'local_s3' | 'git';
 
 export type SystemBackupRun = {
 	createdAt: string;
@@ -75,6 +75,7 @@ export type SystemBackupPolicyCollection = {
 	policies: SystemBackupPolicy[];
 	recoveryKeyStored: boolean;
 	executionSupported?: boolean;
+	gitExecutionSupported?: boolean;
 };
 
 export type SystemBackupRecoveryKey = {
@@ -82,6 +83,8 @@ export type SystemBackupRecoveryKey = {
 };
 
 export type CreateSystemBackupRequest = {
+	gitRepositoryId?: string;
+	gitBranch?: string;
 	destination?: SystemBackupDestination;
 	s3DestinationId?: string;
 	recoveryKey?: string;

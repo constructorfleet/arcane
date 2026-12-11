@@ -47,6 +47,7 @@ export function backupManagementFilterOptions() {
 }
 
 export function backupDestinationLabel(destination: SystemBackupDestination): string {
+	if (destination === 'git') return m.git_repository();
 	if (destination === 'local_s3') return m.backups_destination_local_s3();
 	if (destination === 's3') return m.backups_destination_s3();
 	return m.local();

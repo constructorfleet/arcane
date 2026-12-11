@@ -1,5 +1,6 @@
 import { queryOptions } from '@tanstack/svelte-query';
 
+import { m } from '#lib/paraglide/messages.js';
 import { queryKeys } from '#lib/query/query-keys.js';
 import { s3DestinationService } from '#lib/services/s3-destination-service.js';
 import { systemBackupService } from '#lib/services/system-backup-service.js';
@@ -11,21 +12,30 @@ export function systemBackupHistoryQuery(
 	scope: string,
 	environments: EnvironmentRef[],
 	requestOptions: SearchPaginationSortRequest,
-	resourceType?: 'system' | 'volume'
+	resourceType?: 'system' | 'volume',
+	managerOnly = false
 ) {
 	const request = resourceType ? { ...requestOptions, filters: { ...requestOptions.filters, resourceType } } : requestOptions;
 	return queryOptions({
-		queryKey: queryKeys.systemBackups.history(scope, request),
-		queryFn: () =>
-			environments.length > 0
-				? fetchAcrossEnvironments(environments, request, (id, request, config) =>
-						systemBackupService.listHistory(id, request, config)
-					)
-				: fetchAcrossEnvironments(
-						environmentStore.available.filter((env) => env.id === LOCAL_DOCKER_ENVIRONMENT_ID),
-						request,
-						(_id, request, config) => systemBackupService.listManagerHistory(request, config)
-					)
+		queryKey: queryKeys.systemBackups.history(managerOnly ? LOCAL_DOCKER_ENVIRONMENT_ID : scope, request),
+		queryFn: () => {
+			if (managerOnly || (resourceType === 'system' && environments.length === 0)) {
+				const manager = environmentStore.getLocalEnvironment() ?? { id: LOCAL_DOCKER_ENVIRONMENT_ID, name: m.manager() };
+				return fetchAcrossEnvironments([manager], request, (_id, options, config) =>
+					systemBackupService.listManagerHistory(options, config)
+				);
+			}
+			if (environments.length > 0) {
+				return fetchAcrossEnvironments(environments, request, (id, options, config) =>
+					systemBackupService.listHistory(id, options, config)
+				);
+			}
+			return fetchAcrossEnvironments(
+				environmentStore.available.filter((env) => env.id === LOCAL_DOCKER_ENVIRONMENT_ID),
+				request,
+				(_id, options, config) => systemBackupService.listManagerHistory(options, config)
+			);
+		}
 	});
 }
 

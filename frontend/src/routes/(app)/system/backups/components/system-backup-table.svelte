@@ -100,7 +100,7 @@
 
 {#snippet RowActions({ item }: { item: BackupRow })}
 	<RowActionsMenu name={item.resourceName}>
-		{#if item.status === 'succeeded'}
+		{#if item.status === 'succeeded' && item.destination !== 'git'}
 			<DropdownMenu.Item onclick={() => onBrowse(item)}
 				><FileTextIcon class="size-4" />{m.browse_backup_files()}</DropdownMenu.Item
 			>
@@ -112,14 +112,16 @@
 						><RestartIcon class="size-4" />{m.volumes_backups_restore()}</DropdownMenu.Item
 					>
 				{/if}
-				<DropdownMenu.Item onclick={() => onRestoreFiles(item)} disabled={item.status !== 'succeeded'}
-					><FileTextIcon class="size-4" />{m.volume_restore_files()}</DropdownMenu.Item
-				>
+				{#if item.destination !== 'git'}
+					<DropdownMenu.Item onclick={() => onRestoreFiles(item)} disabled={item.status !== 'succeeded'}
+						><FileTextIcon class="size-4" />{m.volume_restore_files()}</DropdownMenu.Item
+					>
+				{/if}
 			{/if}
 			{#if canUploadBackups && item.localSnapshotId && !item.remoteSnapshotId}
 				<DropdownMenu.Item onclick={() => onUpload(item)}><UploadIcon class="size-4" />{m.backups_upload_s3()}</DropdownMenu.Item>
 			{/if}
-			{#if canDeleteBackups}
+			{#if canDeleteBackups && (item.destination !== 'git' || item.status === 'failed')}
 				<RemoveMenuItem onclick={() => onDelete(item)} label={m.common_delete()} />
 			{/if}
 		{:else}

@@ -124,6 +124,16 @@ func Bootstrap(ctx context.Context) error {
 	appCtx, cancelApp := context.WithCancelCause(ctx)
 	appCtx = activitylib.WithAppLifecycleContext(appCtx)
 
+	if _, pathErr := database.SystemDatabasePath(cfg.DatabaseURL); pathErr == nil {
+		applied, restoreErr := database.ApplySystemRestore(appCtx, cfg.DatabaseURL)
+		if restoreErr != nil {
+			cancelApp(nil)
+			return fmt.Errorf("apply staged system restore: %w", restoreErr)
+		}
+		if applied {
+			slog.InfoContext(appCtx, "Applied staged HiveMind system restore")
+		}
+	}
 	db, err := database.Initialize(appCtx, cfg.DatabaseURL, database.MigrationOptions{AllowDowngrade: cfg.AllowDowngrade, AgentMode: cfg.AgentEnabled})
 	if err != nil {
 		cancelApp(nil)

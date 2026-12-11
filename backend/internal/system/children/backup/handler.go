@@ -79,7 +79,12 @@ type (
 		Body types.CreateSystemBackupRequest
 	}
 
-	SystemBackupOutput       struct{ Body types.SystemBackupRun }
+	SystemBackupOutput struct{ Body types.SystemBackupRun }
+
+	RestoreManagerSystemBackupInput struct {
+		ID   string `path:"backupId"`
+		Body types.SystemBackupRecoveryKey
+	}
 	RestoreSystemBackupInput struct {
 		EnvironmentID string `path:"id" doc:"Environment ID"`
 		ID            string `path:"backupId"`
@@ -278,20 +283,24 @@ func (h *Handler) RestoreAction(ctx context.Context, input *RestoreSystemBackupI
 	if input.Action == "restorefiles" {
 		return h.restoreFiles(ctx, input)
 	}
-	return h.restore(ctx, input)
+	return h.restore(ctx, input.ID, input.Body.RecoveryKey)
 }
 
-func (h *Handler) restore(ctx context.Context, input *RestoreSystemBackupInput) (*handlerutil.Out[types.MessageResponse], error) {
+func (h *Handler) RestoreManager(ctx context.Context, input *RestoreManagerSystemBackupInput) (*handlerutil.Out[types.MessageResponse], error) {
+	return h.restore(ctx, input.ID, input.Body.RecoveryKey)
+}
+
+func (h *Handler) restore(ctx context.Context, id, recoveryKey string) (*handlerutil.Out[types.MessageResponse], error) {
 	user, err := handlerutil.RequireUser(ctx)
 	if err != nil {
 		return nil, err
 	}
 	activityID, err := activitylib.RunHandlerActivity(activitylib.ActivityRuntimeContext(ctx, h.appCtx), h.activity, activitylib.HandlerOptions{
-		EnvironmentID: "0", Type: types.ActivityTypeResourceAction, ResourceType: "system_backup", ResourceID: input.ID, ResourceName: "HiveMind", User: user,
+		EnvironmentID: "0", Type: types.ActivityTypeResourceAction, ResourceType: "system_backup", ResourceID: id, ResourceName: "HiveMind", User: user,
 		Step: "Preparing system restore", Message: "Preparing HiveMind system restore", SuccessMessage: "HiveMind system restore started",
-		Metadata: database.JSON{"action": "restore_system_backup", "backupId": input.ID},
+		Metadata: database.JSON{"action": "restore_system_backup", "backupId": id},
 	}, func(activityCtx context.Context) error {
-		return h.service.RestoreBackup(activityCtx, input.ID, input.Body.RecoveryKey)
+		return h.service.RestoreBackup(activityCtx, id, recoveryKey)
 	})
 	if err != nil {
 		return nil, huma.NewError(common.ToAPIError(err).HTTPStatus(), err.Error())

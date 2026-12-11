@@ -62,6 +62,9 @@ type (
 	SystemBackupDestination string
 
 	SystemBackupRun struct {
+		GitRepositoryID   string                  `json:"gitRepositoryId,omitempty"`
+		GitBranch         string                  `json:"gitBranch,omitempty"`
+		GitCommit         string                  `json:"gitCommit,omitempty"`
 		CreatedAt         time.Time               `json:"createdAt"`
 		RemoteAvailable   *bool                   `json:"remoteAvailable,omitempty"`
 		ActivityID        string                  `json:"activityId,omitempty"`
@@ -102,9 +105,10 @@ type (
 	}
 
 	SystemBackupPolicyCollection struct {
-		Policies           []SystemBackupPolicy `json:"policies"`
-		RecoveryKeyStored  bool                 `json:"recoveryKeyStored"`
-		ExecutionSupported bool                 `json:"executionSupported"`
+		Policies              []SystemBackupPolicy `json:"policies"`
+		GitExecutionSupported bool                 `json:"gitExecutionSupported"`
+		RecoveryKeyStored     bool                 `json:"recoveryKeyStored"`
+		ExecutionSupported    bool                 `json:"executionSupported"`
 	}
 
 	UpdateSystemBackupPolicies struct {
@@ -120,6 +124,8 @@ type (
 	}
 
 	CreateSystemBackupRequest struct {
+		GitRepositoryID string                  `json:"gitRepositoryId,omitempty"`
+		GitBranch       string                  `json:"gitBranch,omitempty"`
 		ID              string                  `json:"id,omitempty"`
 		Destination     SystemBackupDestination `json:"destination,omitempty"`
 		S3DestinationID string                  `json:"s3DestinationId,omitempty"`
@@ -258,6 +264,7 @@ type (
 )
 
 const (
+	SystemBackupDestinationGit     SystemBackupDestination = "git"
 	SystemBackupDestinationLocal   SystemBackupDestination = "local"
 	SystemBackupDestinationS3      SystemBackupDestination = "s3"
 	SystemBackupDestinationLocalS3 SystemBackupDestination = "local_s3"

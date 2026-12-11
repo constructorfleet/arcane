@@ -82,6 +82,10 @@ class SystemBackupService extends BaseAPIService {
 		return this.handleResponse(this.api.post('/backups', input));
 	}
 
+	async restoreManager(id: string, recoveryKey: string): Promise<void> {
+		await this.handleResponse(this.api.post(`/backups/${id}/restore`, { recoveryKey }));
+	}
+
 	async restore(environmentId: string, id: string, recoveryKey: string): Promise<void> {
 		await this.handleResponse(
 			this.api.post(`/agents/${environmentId}/backups/${id}`, { recoveryKey }, { params: { action: 'restore' } })

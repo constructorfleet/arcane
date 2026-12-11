@@ -1,3 +1,9 @@
+# 3.0.1-cf.140
+
+- Create compressed, encrypted SQLite System backups from a control plane without a Docker socket. Select a registered Git backup repository and branch in System → Backups.
+- Restore a Git System backup on the next manager restart. The prior database is preserved locally. Saved resource files and Docker volume contents use their respective backup workflows.
+- Recover from a Git checkout with `arcane stage-system-restore <archive.sqlite.gz.age>` against the manager’s data volume and database configuration. The recovery key opens the archive. Start the manager with its original application encryption key to read encrypted configuration restored from the database.
+
 # 3.0.1-cf.139
 
 - Open saved Projects in a dedicated editor using the shared Compose workspace. Back returns to the originating view, and the Deploy tab shows a read-only Compose preview.

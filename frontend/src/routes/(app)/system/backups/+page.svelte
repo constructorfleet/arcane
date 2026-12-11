@@ -66,13 +66,16 @@
 			pageState.scope,
 			readableEnvironments('volumes:read'),
 			pageState.requestOptions,
-			data.source === 'volume' ? 'volume' : 'system'
+			data.source === 'volume' ? 'volume' : 'system',
+			data.managerOnly
 		),
 		enabled: data.source !== 'resources'
 	}));
 	const backups = $derived(backupsQuery.data ?? data.backups);
 	let policyCollection = $derived(data.policyCollection);
 	const systemExecutionUnsupported = $derived(policyCollection.executionSupported === false);
+	const canBackUpSystemToGit = $derived(policyCollection.gitExecutionSupported === true && data.gitBackupRepositories.length > 0);
+	const systemCreateUnsupported = $derived(systemExecutionUnsupported && !canBackUpSystemToGit);
 	let systemVolumePolicyCollection = $derived(data.systemVolumePolicyCollection);
 	let systemVolumeOptions = $state<SystemVolumeBackupOption[]>([]);
 	let scheduleOpen = $state(false);
@@ -90,6 +93,8 @@
 	let backupConfiguration = $state('custom');
 	let destination = $state<SystemBackupDestination>('local');
 	let s3DestinationId = $state('');
+	let gitRepositoryId = $state('');
+	let gitBranch = $state('main');
 	let stopContainers = $state(false);
 	let selectionMode = $state<SystemVolumeSelectionMode>('all');
 	let volumeNames = $state<string[]>([]);
@@ -106,7 +111,15 @@
 	const canUpdateBackupPolicies = $derived(hasPermission('system-backups:update', GLOBAL_SCOPE));
 	const canManageRecoveryKey = $derived(isGlobalAdmin());
 	const canDiscoverBackups = $derived(isGlobalAdmin());
-	const destinationOptions = $derived(backupDestinationOptions(data.destinations.length > 0));
+	const destinationOptions = $derived([
+		...(backupType === 'system' && systemExecutionUnsupported ? [] : backupDestinationOptions(data.destinations.length > 0)),
+		...(backupType === 'system' && canBackUpSystemToGit ? [{ label: m.git_repository(), value: 'git' }] : [])
+	]);
+	const gitRepositoryOptions = $derived(
+		data.gitBackupRepositories.map((repository) => ({ label: repository.name, value: repository.id }))
+	);
+	const creatingGitBackup = $derived(action === 'create' && backupType === 'system' && destination === 'git');
+	const restoringGitBackup = $derived(action === 'restore' && selected?.destination === 'git');
 	const s3Options = $derived(s3DestinationOptions(data.destinations));
 	const configurationOptions = $derived([
 		{
@@ -114,7 +127,12 @@
 			value: 'custom',
 			description: m.system_backups_custom_configuration_description()
 		},
-		...(backupType === 'system' ? policyCollection.policies : systemVolumePolicyCollection.policies).map((item) => ({
+		...(backupType === 'system'
+			? systemExecutionUnsupported
+				? []
+				: policyCollection.policies
+			: systemVolumePolicyCollection.policies
+		).map((item) => ({
 			label: item.schedule,
 			value: item.id,
 			description: backupPolicyDestinationDisplay(item)
@@ -137,14 +155,19 @@
 	});
 	const destinationError = $derived(
 		backupConfiguration === 'custom' &&
-			((action === 'create' && destination !== 'local') || action === 'upload' || action === 'discover') &&
+			((action === 'create' && destination !== 'local' && destination !== 'git') ||
+				action === 'upload' ||
+				action === 'discover') &&
 			!s3DestinationId
 			? m.volume_backup_s3_destination_required()
 			: ''
 	);
 	const invalid = $derived(
 		Boolean(
-			actionKeyInvalid || destinationError || (action === 'create' && backupType === 'system' && systemExecutionUnsupported)
+			actionKeyInvalid ||
+			destinationError ||
+			(creatingGitBackup && !gitRepositoryId) ||
+			(action === 'create' && backupType === 'system' && systemCreateUnsupported)
 		)
 	);
 
@@ -236,7 +259,9 @@
 		backupType = data.source === 'volume' ? 'volume' : 'system';
 		if (next === 'create' && backupType === 'volume') void loadSystemVolumeOptions();
 		backupConfiguration = 'custom';
-		destination = 'local';
+		destination = backupType === 'system' && systemExecutionUnsupported && canBackUpSystemToGit ? 'git' : 'local';
+		gitRepositoryId = gitRepositoryOptions[0]?.value ?? '';
+		gitBranch = 'main';
 		stopContainers = false;
 		selectionMode = 'all';
 		volumeNames = [];
@@ -270,7 +295,8 @@
 		return m.backup_create_now();
 	}
 	function dialogDescription() {
-		if (action === 'restore') return m.system_backups_restore_description();
+		if (action === 'restore')
+			return restoringGitBackup ? m.system_backups_git_restore_description() : m.system_backups_restore_description();
 		if (action === 'delete') return m.system_backups_delete_description();
 		if (action === 'discover') return m.system_backups_discover_description();
 		return backupType === 'volume' ? m.system_volume_backups_description() : m.system_backups_dialog_description();
@@ -385,11 +411,16 @@
 			const operationResult = await tryCatch(
 				(async () => {
 					if (action === 'create') {
-						const customS3DestinationId = destination === 'local' ? '' : s3DestinationId;
+						const customS3DestinationId = destination === 's3' || destination === 'local_s3' ? s3DestinationId : '';
 						if (backupType === 'system') {
 							const result = await systemBackupService.create(
 								backupConfiguration === 'custom'
-									? { destination, s3DestinationId: customS3DestinationId, recoveryKey }
+									? {
+											destination,
+											s3DestinationId: customS3DestinationId,
+											recoveryKey,
+											...(creatingGitBackup ? { gitRepositoryId, gitBranch } : {})
+										}
 									: { policyId: backupConfiguration, recoveryKey }
 							);
 							backupActivity.accepted(extractActivityId(result));
@@ -423,8 +454,12 @@
 							});
 						});
 					} else if (action === 'restore' && selected) {
-						await systemBackupService.restore(selected.environmentId, selected.id, recoveryKey);
-						toast.success(m.system_backups_restore_started());
+						if (restoringGitBackup) {
+							await systemBackupService.restoreManager(selected.id, recoveryKey);
+						} else {
+							await systemBackupService.restore(selected.environmentId, selected.id, recoveryKey);
+						}
+						toast.success(restoringGitBackup ? m.system_backups_git_restore_staged() : m.system_backups_restore_started());
 					} else if (action === 'upload' && selected) {
 						await systemBackupService.upload(selected.environmentId, selected.id, s3DestinationId, recoveryKey);
 						toast.success(m.backups_upload_s3_success());
@@ -453,8 +488,10 @@
 	}
 
 	function backupActions(resource?: ResourceBackupActions): ActionButton[] {
-		const canCreate = resource ? resource.canCreate : canCreateBackups;
-		const canSchedule = resource ? resource.canCreate : canUpdateBackupPolicies;
+		const canCreate = resource ? resource.canCreate : canCreateBackups && (data.source !== 'system' || !systemCreateUnsupported);
+		const canSchedule = resource
+			? resource.canCreate
+			: canUpdateBackupPolicies && (data.source !== 'system' || !systemExecutionUnsupported);
 		const storageTargets = [
 			...(hasAnyPermission(['s3-destinations:list', 's3-destinations:read'], GLOBAL_SCOPE)
 				? [{ id: 's3', label: m.s3_destinations_title(), href: resolve('/(app)/system/backups/s3') }]
@@ -471,7 +508,7 @@
 							action: 'create',
 							placement: 'primary',
 							label: m.common_create(),
-							disabled: isReadOnly || (data.source === 'system' && systemExecutionUnsupported),
+							disabled: isReadOnly,
 							menuItems: [
 								...(canCreate
 									? [
@@ -566,7 +603,7 @@
 		icon={BackupIcon}
 		title={m.system_backups_empty_title()}
 		description={m.system_backups_empty_description()}
-		actionLabel={isReadOnly || !canCreateBackups || (data.source === 'system' && systemExecutionUnsupported)
+		actionLabel={isReadOnly || !canCreateBackups || (data.source === 'system' && systemCreateUnsupported)
 			? undefined
 			: m.common_create()}
 		onAction={() => openAction('create')}
@@ -687,7 +724,23 @@
 					{/if}
 				{/if}
 			{/if}
-			{#if action === 'upload' || action === 'discover' || (action === 'create' && backupConfiguration === 'custom' && destination !== 'local')}
+			{#if creatingGitBackup}
+				<SelectWithLabel
+					id="manual-system-backup-git"
+					label={m.git_backup_destination()}
+					value={gitRepositoryId}
+					onValueChange={(value) => (gitRepositoryId = value)}
+					options={gitRepositoryOptions}
+				/>
+				<TextInputWithLabel
+					id="manual-system-backup-git-branch"
+					label={m.system_backups_git_branch()}
+					value={gitBranch}
+					onChange={(value) => (gitBranch = value)}
+				/>
+				<p class="text-sm text-muted-foreground">{m.system_backups_git_scope()}</p>
+			{/if}
+			{#if action === 'upload' || action === 'discover' || (action === 'create' && backupConfiguration === 'custom' && (destination === 's3' || destination === 'local_s3'))}
 				<SelectWithLabel
 					id="manual-system-backup-s3"
 					value={s3DestinationId}
@@ -714,6 +767,7 @@
 			{/if}
 			{#if actionNeedsTypedKey}
 				<TextInputWithLabel
+					id="system-backup-action-recovery-key"
 					value={recoveryKey}
 					onChange={(value) => (recoveryKey = value)}
 					label={m.system_backups_recovery_key()}
@@ -788,7 +842,13 @@
 	{#if data.source === 'system' && systemExecutionUnsupported}
 		<Alert.Root>
 			<InfoIcon class="size-4" />
-			<Alert.Description>{m.system_backups_execution_unsupported()}</Alert.Description>
+			<Alert.Description>
+				{#if policyCollection.gitExecutionSupported}
+					{canBackUpSystemToGit ? m.system_backups_git_control_plane() : m.system_backups_git_requires_repo()}
+				{:else}
+					{m.system_backups_execution_unsupported()}
+				{/if}
+			</Alert.Description>
 		</Alert.Root>
 	{/if}
 
@@ -802,7 +862,7 @@
 						}
 					: undefined,
 			edit:
-				!isReadOnly && canUpdateBackupPolicies
+				!isReadOnly && canUpdateBackupPolicies && (data.source === 'volume' || !systemExecutionUnsupported)
 					? (id) => openSchedule(data.source === 'volume' ? 'volume' : 'system', id)
 					: undefined
 		})}

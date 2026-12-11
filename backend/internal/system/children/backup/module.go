@@ -146,6 +146,18 @@ func RegisterRoutes(api huma.API, h *Handler) {
 		authz.PermSystemBackupsUpdate,
 		h.Discover,
 	)
+	middleware.RegisterWithPermission(
+		api,
+		middleware.RequireGlobalAdmin(api, huma.Operation{
+			OperationID: "restore-manager-system-backup",
+			Method:      http.MethodPost,
+			Path:        "/backups/{backupId}/restore",
+			Summary:     "Restore a HiveMind manager backup",
+			Tags:        []string{"System Backups"},
+		}),
+		authz.PermSystemBackupsRestore,
+		h.RestoreManager,
+	)
 	middleware.RegisterWithActionPermissions(
 		api,
 		middleware.RequireGlobalAdmin(api, huma.Operation{

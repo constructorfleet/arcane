@@ -37,6 +37,7 @@ import (
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	"getarcane.dev/arcane/v3/internal/environment"
 	"getarcane.dev/arcane/v3/internal/event"
+	"getarcane.dev/arcane/v3/internal/gitrepo"
 	"getarcane.dev/arcane/v3/internal/imageupdate"
 	"getarcane.dev/arcane/v3/internal/network"
 	"getarcane.dev/arcane/v3/internal/project"
@@ -90,6 +91,7 @@ type (
 		RegistryService    *registry.ContainerRegistryService
 		BackupEngine       *backup.Engine
 		S3Destinations     *s3.S3DestinationService
+		GitRepositories    *gitrepo.GitRepositoryService
 		RecoveryKeys       *backup.RecoveryKeyStore
 		Actors             *francis.Runtime
 		Config             *config.Config
@@ -160,6 +162,7 @@ func NewSystemService(p SystemServiceParams) *SystemService {
 	}
 	s.backup = systembackup.NewService(systembackup.Dependencies{
 		Store:                 s.backupStore(p.S3Destinations),
+		GitRepositories:       p.GitRepositories,
 		DB:                    p.DB,
 		SQLDB:                 p.DB.DB.DB,
 		ActorStore:            p.Actors.Store,
@@ -537,6 +540,9 @@ func (s *SystemService) backupStore(s3Destinations *s3.S3DestinationService) sys
 			Trigger:           SystemBackupTrigger(dto.Trigger),
 			Destination:       dto.Destination,
 			LocalSnapshotID:   dto.LocalSnapshotID,
+			GitRepositoryID:   dto.GitRepositoryID,
+			GitBranch:         dto.GitBranch,
+			GitCommit:         dto.GitCommit,
 			RemoteSnapshotID:  dto.RemoteSnapshotID,
 			S3DestinationID:   dto.S3DestinationID,
 			S3DestinationName: dto.S3DestinationName,
@@ -560,6 +566,9 @@ func (s *SystemService) backupStore(s3Destinations *s3.S3DestinationService) sys
 				Trigger:           dto.Trigger,
 				Destination:       dto.Destination,
 				LocalSnapshotID:   dto.LocalSnapshotID,
+				GitRepositoryID:   dto.GitRepositoryID,
+				GitBranch:         dto.GitBranch,
+				GitCommit:         dto.GitCommit,
 				RemoteSnapshotID:  dto.RemoteSnapshotID,
 				S3DestinationID:   dto.S3DestinationID,
 				S3DestinationName: dto.S3DestinationName,
@@ -649,7 +658,7 @@ func (s *SystemService) backupStore(s3Destinations *s3.S3DestinationService) sys
 		},
 		CountRuns: func(ctx context.Context) (int64, error) {
 			var count int64
-			err := s.db.WithContext(ctx).Model(&SystemBackupRun{}).Count(&count).Error
+			err := s.db.WithContext(ctx).Model(&SystemBackupRun{}).Where("destination <> ?", types.SystemBackupDestinationGit).Count(&count).Error
 			return count, err
 		},
 		CountLocalRuns: func(ctx context.Context) (int64, error) {

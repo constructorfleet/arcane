@@ -176,7 +176,11 @@ func TestBackupWorkflowDefinitions(t *testing.T) {
 			prepared, err := service.prepareBackup(t.Context(), types.SystemBackupTriggerSafety, types.CreateSystemBackupRequest{})
 			require.ErrorIs(t, err, common.ErrConflict)
 			require.Nil(t, prepared)
-			require.ErrorIs(t, service.RestoreBackup(t.Context(), "not-read", "not-used"), common.ErrConflict)
+			if tc.controlPlane {
+				require.NoError(t, service.backupDestinationError(types.SystemBackupDestinationGit))
+			} else {
+				require.ErrorIs(t, service.RestoreBackup(t.Context(), "not-read", "not-used"), common.ErrConflict)
+			}
 		})
 	}
 	denied := errors.New("authorization denied")

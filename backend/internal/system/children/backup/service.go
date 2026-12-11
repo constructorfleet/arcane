@@ -46,6 +46,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/database"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	"getarcane.dev/arcane/v3/internal/environment"
+	"getarcane.dev/arcane/v3/internal/gitrepo"
 	"getarcane.dev/arcane/v3/internal/s3"
 	"getarcane.dev/arcane/v3/internal/scheduler/entityjobs"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow"
@@ -108,6 +109,7 @@ type (
 
 	Dependencies struct {
 		Store                 Store
+		GitRepositories       *gitrepo.GitRepositoryService
 		DB                    *database.DB
 		SQLDB                 func() (*sql.DB, error)
 		ActorStore            func() (*gorm.DB, error)
@@ -128,6 +130,8 @@ type (
 
 	Service struct {
 		store                 Store
+		gitRepositories       *gitrepo.GitRepositoryService
+		sqlDB                 func() (*sql.DB, error)
 		dockerService         *dockerInternal.DockerClientService
 		volumeService         *volume.VolumeService
 		engine                *backup.Engine
@@ -190,6 +194,8 @@ func NewService(deps Dependencies) *Service {
 	var service *Service
 	service = &Service{
 		store:                 deps.Store,
+		gitRepositories:       deps.GitRepositories,
+		sqlDB:                 deps.SQLDB,
 		dockerService:         deps.Docker,
 		volumeService:         deps.Volumes,
 		engine:                deps.Engine,
@@ -423,7 +429,7 @@ func (s *Service) systemRecoveryError() error {
 }
 
 func (s *Service) CreateBackup(ctx context.Context, user types.Actor, trigger string, request types.CreateSystemBackupRequest) (*types.SystemBackupRun, error) {
-	if err := s.systemRecoveryError(); err != nil {
+	if err := s.backupDestinationError(request.Destination); err != nil {
 		return nil, err
 	}
 	lease, err := s.acquireRun(ctx)
@@ -439,7 +445,7 @@ func (s *Service) CreateBackup(ctx context.Context, user types.Actor, trigger st
 }
 
 func (s *Service) prepareBackup(ctx context.Context, trigger string, request types.CreateSystemBackupRequest) (*preparedSystemBackup, error) {
-	if err := s.systemRecoveryError(); err != nil {
+	if err := s.backupDestinationError(request.Destination); err != nil {
 		return nil, err
 	}
 	recoveryKey, err := s.recoveryKey(ctx, request.RecoveryKey)
@@ -447,7 +453,7 @@ func (s *Service) prepareBackup(ctx context.Context, trigger string, request typ
 		return nil, err
 	}
 	selected, err := func() (*types.SystemBackupPolicy, error) {
-		if request.PolicyID != "" {
+		if request.PolicyID != "" && request.Destination != types.SystemBackupDestinationGit {
 			policy, policyErr := s.store.Policy(ctx, request.PolicyID)
 			if policyErr == nil && policy == nil {
 				return nil, common.Classify(common.ErrNotFound, errors.New("system backup policy not found"))
@@ -455,6 +461,8 @@ func (s *Service) prepareBackup(ctx context.Context, trigger string, request typ
 			return policy, policyErr
 		}
 		switch request.Destination {
+		case types.SystemBackupDestinationGit:
+			return &types.SystemBackupPolicy{}, nil
 		case types.SystemBackupDestinationLocal, "":
 			return &types.SystemBackupPolicy{
 				LocalEnabled:    true,
@@ -478,7 +486,7 @@ func (s *Service) prepareBackup(ctx context.Context, trigger string, request typ
 	if err != nil {
 		return nil, err
 	}
-	if !selected.LocalEnabled && !selected.S3Enabled {
+	if request.Destination != types.SystemBackupDestinationGit && !selected.LocalEnabled && !selected.S3Enabled {
 		return nil, common.Classify(common.ErrValidation, errors.New("select at least one system backup destination"))
 	}
 	if selected.S3Enabled && selected.S3DestinationID == "" {
@@ -491,6 +499,8 @@ func (s *Service) prepareBackup(ctx context.Context, trigger string, request typ
 		Trigger:   trigger,
 		Destination: func() types.SystemBackupDestination {
 			switch {
+			case request.Destination == types.SystemBackupDestinationGit:
+				return types.SystemBackupDestinationGit
 			case selected.LocalEnabled && selected.S3Enabled:
 				return types.SystemBackupDestinationLocalS3
 			case selected.LocalEnabled:
@@ -501,6 +511,11 @@ func (s *Service) prepareBackup(ctx context.Context, trigger string, request typ
 		}(),
 		S3DestinationID: selected.S3DestinationID,
 		PolicyID:        request.PolicyID,
+	}
+	if run.Destination == types.SystemBackupDestinationGit {
+		if prepareErr := s.prepareGitBackup(ctx, run, request); prepareErr != nil {
+			return nil, prepareErr
+		}
 	}
 	if createErr := s.store.CreateRun(ctx, run); createErr != nil {
 		return nil, createErr
@@ -547,6 +562,9 @@ func (s *Service) executeBackup(ctx context.Context, prepared *preparedSystemBac
 			Status:            kit.Ternary(err != nil, types.SystemBackupStatusFailed, types.SystemBackupStatusSucceeded),
 			Trigger:           run.Trigger,
 			Destination:       run.Destination,
+			GitRepositoryID:   run.GitRepositoryID,
+			GitBranch:         run.GitBranch,
+			GitCommit:         run.GitCommit,
 			LocalSnapshotID:   run.LocalSnapshotID,
 			RemoteSnapshotID:  run.RemoteSnapshotID,
 			S3DestinationID:   run.S3DestinationID,
@@ -566,6 +584,9 @@ func (s *Service) executeBackup(ctx context.Context, prepared *preparedSystemBac
 		}
 	}()
 	defer concurrency.RecoverToError(&err, "system backup")
+	if run.Destination == types.SystemBackupDestinationGit {
+		return run, s.pushGitBackup(ctx, run, key)
+	}
 	progress := func(stage string, status types.RunStatus, message string) error {
 		return jobcontext.Progress(ctx, types.TargetOutcome{
 			ResourceType: "backup_destination",
@@ -608,6 +629,9 @@ func (s *Service) executeBackup(ctx context.Context, prepared *preparedSystemBac
 			Status:            run.Status,
 			Trigger:           run.Trigger,
 			Destination:       run.Destination,
+			GitRepositoryID:   run.GitRepositoryID,
+			GitBranch:         run.GitBranch,
+			GitCommit:         run.GitCommit,
 			LocalSnapshotID:   run.LocalSnapshotID,
 			RemoteSnapshotID:  staged.ID,
 			S3DestinationID:   run.S3DestinationID,
@@ -626,6 +650,9 @@ func (s *Service) executeBackup(ctx context.Context, prepared *preparedSystemBac
 		Status:            run.Status,
 		Trigger:           run.Trigger,
 		Destination:       run.Destination,
+		GitRepositoryID:   run.GitRepositoryID,
+		GitBranch:         run.GitBranch,
+		GitCommit:         run.GitCommit,
 		LocalSnapshotID:   staged.ID,
 		RemoteSnapshotID:  run.RemoteSnapshotID,
 		S3DestinationID:   run.S3DestinationID,
@@ -662,6 +689,9 @@ func (s *Service) executeBackup(ctx context.Context, prepared *preparedSystemBac
 		Status:            run.Status,
 		Trigger:           run.Trigger,
 		Destination:       run.Destination,
+		GitRepositoryID:   run.GitRepositoryID,
+		GitBranch:         run.GitBranch,
+		GitCommit:         run.GitCommit,
 		LocalSnapshotID:   run.LocalSnapshotID,
 		RemoteSnapshotID:  snapshot.ID,
 		S3DestinationID:   run.S3DestinationID,
@@ -676,7 +706,7 @@ func (s *Service) executeBackup(ctx context.Context, prepared *preparedSystemBac
 }
 
 func (s *Service) backUpRemoteEnvironments(ctx context.Context, run *types.SystemBackupRun, suppliedKey string) {
-	if s.config.AgentEnabled {
+	if s.config.AgentEnabled || run.Destination == types.SystemBackupDestinationGit {
 		return
 	}
 	recoveryKey, err := s.recoveryKey(ctx, suppliedKey)
@@ -741,6 +771,9 @@ func (s *Service) ListBackups(ctx context.Context, params pagination.QueryParams
 			Status:            run.Status,
 			Trigger:           run.Trigger,
 			Destination:       run.Destination,
+			GitRepositoryID:   run.GitRepositoryID,
+			GitBranch:         run.GitBranch,
+			GitCommit:         run.GitCommit,
 			LocalSnapshotID:   run.LocalSnapshotID,
 			RemoteSnapshotID:  run.RemoteSnapshotID,
 			S3DestinationID:   run.S3DestinationID,
@@ -764,6 +797,9 @@ func (s *Service) PreviewFile(ctx context.Context, id, recoveryKey, requestedPat
 	if run.Status != types.SystemBackupStatusSucceeded {
 		return "", common.Classify(common.ErrBadRequest, errors.New("only successful system backups can be opened"))
 	}
+	if run.Destination == types.SystemBackupDestinationGit {
+		return "", common.Classify(common.ErrConflict, errors.New("a Git system backup contains an encrypted database archive"))
+	}
 	key, err := s.recoveryKey(ctx, recoveryKey)
 	if err != nil {
 		return "", err
@@ -786,6 +822,9 @@ func (s *Service) BrowseBackupFiles(ctx context.Context, id, recoveryKey, reques
 	}
 	if run.Status != types.SystemBackupStatusSucceeded {
 		return nil, pagination.Response{}, errors.New("only successful system backups can be opened")
+	}
+	if run.Destination == types.SystemBackupDestinationGit {
+		return nil, pagination.Response{}, common.Classify(common.ErrConflict, errors.New("a Git system backup contains an encrypted database archive"))
 	}
 	key, err := s.recoveryKey(ctx, recoveryKey)
 	if err != nil {
@@ -812,6 +851,9 @@ func (s *Service) RestoreBackupFiles(ctx context.Context, id string, request typ
 		return err
 	}
 	if run.Status != types.SystemBackupStatusSucceeded {
+		return common.ErrSystemBackupNotRestorable
+	}
+	if run.Destination == types.SystemBackupDestinationGit {
 		return common.ErrSystemBackupNotRestorable
 	}
 	key, err := s.recoveryKey(ctx, request.RecoveryKey)
@@ -845,6 +887,12 @@ func (s *Service) DeleteBackup(ctx context.Context, id, recoveryKey string) (opE
 	run, err := s.store.Run(ctx, id)
 	if err != nil {
 		return err
+	}
+	if run.Destination == types.SystemBackupDestinationGit {
+		if run.Status == types.SystemBackupStatusFailed && run.GitCommit == "" {
+			return s.store.DeleteRun(ctx, id)
+		}
+		return common.Classify(common.ErrConflict, errors.New("manage system backup retention in the destination Git repository"))
 	}
 	return s.deleteRuns(ctx, []*types.SystemBackupRun{run}, recoveryKey, true)
 }
@@ -894,6 +942,9 @@ func (s *Service) deleteRuns(ctx context.Context, backupRuns []*types.SystemBack
 					Status:            run.Status,
 					Trigger:           run.Trigger,
 					Destination:       run.Destination,
+					GitRepositoryID:   run.GitRepositoryID,
+					GitBranch:         run.GitBranch,
+					GitCommit:         run.GitCommit,
 					LocalSnapshotID:   "",
 					RemoteSnapshotID:  run.RemoteSnapshotID,
 					S3DestinationID:   run.S3DestinationID,
@@ -941,6 +992,9 @@ func (s *Service) deleteRuns(ctx context.Context, backupRuns []*types.SystemBack
 				Status:            run.Status,
 				Trigger:           run.Trigger,
 				Destination:       run.Destination,
+				GitRepositoryID:   run.GitRepositoryID,
+				GitBranch:         run.GitBranch,
+				GitCommit:         run.GitCommit,
 				LocalSnapshotID:   run.LocalSnapshotID,
 				RemoteSnapshotID:  "",
 				S3DestinationID:   "",
@@ -975,6 +1029,9 @@ func (s *Service) deleteRuns(ctx context.Context, backupRuns []*types.SystemBack
 					return types.SystemBackupDestinationS3
 				}
 			}(),
+			GitRepositoryID:   run.GitRepositoryID,
+			GitBranch:         run.GitBranch,
+			GitCommit:         run.GitCommit,
 			LocalSnapshotID:   run.LocalSnapshotID,
 			RemoteSnapshotID:  run.RemoteSnapshotID,
 			S3DestinationID:   run.S3DestinationID,
@@ -1109,6 +1166,9 @@ func (s *Service) UploadBackup(ctx context.Context, id string, request types.Upl
 		Status:            run.Status,
 		Trigger:           run.Trigger,
 		Destination:       types.SystemBackupDestinationLocalS3,
+		GitRepositoryID:   run.GitRepositoryID,
+		GitBranch:         run.GitBranch,
+		GitCommit:         run.GitCommit,
 		LocalSnapshotID:   run.LocalSnapshotID,
 		RemoteSnapshotID:  snapshot.ID,
 		S3DestinationID:   request.S3DestinationID,
@@ -1123,7 +1183,7 @@ func (s *Service) UploadBackup(ctx context.Context, id string, request types.Upl
 }
 
 func (s *Service) RestoreBackup(ctx context.Context, id, recoveryKey string) (opErr error) {
-	if err := s.systemRecoveryError(); err != nil {
+	if err := s.systemRecoveryError(); err != nil && s.backupDestinationError(types.SystemBackupDestinationGit) != nil {
 		return err
 	}
 	ctx, finish := s.startOperation(ctx, "restore", attribute.String("arcane.backup.id", id))
@@ -1140,9 +1200,15 @@ func (s *Service) RestoreBackup(ctx context.Context, id, recoveryKey string) (op
 	if run.Status != types.SystemBackupStatusSucceeded {
 		return common.ErrSystemBackupNotRestorable
 	}
+	if destinationErr := s.backupDestinationError(run.Destination); destinationErr != nil {
+		return destinationErr
+	}
 	key, err := s.recoveryKey(ctx, recoveryKey)
 	if err != nil {
 		return err
+	}
+	if run.Destination == types.SystemBackupDestinationGit {
+		return s.stageGitRestore(ctx, run, key)
 	}
 	dockerClient, err := s.dockerService.GetClient(ctx)
 	if err != nil {
@@ -1451,6 +1517,9 @@ func (s *Service) GetPolicies(ctx context.Context) (*types.SystemBackupPolicyCol
 					Status:            lastRun.Status,
 					Trigger:           lastRun.Trigger,
 					Destination:       lastRun.Destination,
+					GitRepositoryID:   lastRun.GitRepositoryID,
+					GitBranch:         lastRun.GitBranch,
+					GitCommit:         lastRun.GitCommit,
 					LocalSnapshotID:   lastRun.LocalSnapshotID,
 					RemoteSnapshotID:  lastRun.RemoteSnapshotID,
 					S3DestinationID:   lastRun.S3DestinationID,
@@ -1462,9 +1531,10 @@ func (s *Service) GetPolicies(ctx context.Context) (*types.SystemBackupPolicyCol
 		})
 	}
 	return &types.SystemBackupPolicyCollection{
-		Policies:           decorated,
-		RecoveryKeyStored:  configured,
-		ExecutionSupported: s.systemRecoveryError() == nil,
+		Policies:              decorated,
+		RecoveryKeyStored:     configured,
+		ExecutionSupported:    s.systemRecoveryError() == nil,
+		GitExecutionSupported: s.backupDestinationError(types.SystemBackupDestinationGit) == nil,
 	}, nil
 }
 
@@ -1726,7 +1796,7 @@ func (s *Service) StartBackup(ctx context.Context, user types.Actor, request typ
 	if err := s.engine.Authorize(ctx, requester); err != nil {
 		return nil, err
 	}
-	if err := s.systemRecoveryError(); err != nil {
+	if err := s.backupDestinationError(request.Destination); err != nil {
 		return nil, err
 	}
 	if s.config.AgentEnabled && request.ID != "" {
@@ -1813,6 +1883,9 @@ func (s *Service) StartBackup(ctx context.Context, user types.Actor, request typ
 		Status:            run.Status,
 		Trigger:           run.Trigger,
 		Destination:       run.Destination,
+		GitRepositoryID:   run.GitRepositoryID,
+		GitBranch:         run.GitBranch,
+		GitCommit:         run.GitCommit,
 		LocalSnapshotID:   run.LocalSnapshotID,
 		RemoteSnapshotID:  run.RemoteSnapshotID,
 		S3DestinationID:   run.S3DestinationID,
@@ -1946,6 +2019,9 @@ func (s *Service) reconcileBackup(ctx context.Context, previous types.SchedulerR
 		Status:            types.SystemBackupStatusSucceeded,
 		Trigger:           run.Trigger,
 		Destination:       run.Destination,
+		GitRepositoryID:   run.GitRepositoryID,
+		GitBranch:         run.GitBranch,
+		GitCommit:         run.GitCommit,
 		LocalSnapshotID:   kit.Ternary(checkpoint.LocalEnabled, staged.ID, run.LocalSnapshotID),
 		RemoteSnapshotID:  remoteSnapshotID,
 		S3DestinationID:   run.S3DestinationID,
@@ -2013,6 +2089,9 @@ func (s *Service) observeBackupSnapshots(
 				Status:            run.Status,
 				Trigger:           run.Trigger,
 				Destination:       run.Destination,
+				GitRepositoryID:   run.GitRepositoryID,
+				GitBranch:         run.GitBranch,
+				GitCommit:         run.GitCommit,
 				LocalSnapshotID:   run.LocalSnapshotID,
 				RemoteSnapshotID:  snapshot.ID,
 				S3DestinationID:   run.S3DestinationID,
@@ -2082,7 +2161,7 @@ func (s *Service) runManualBackup(ctx context.Context, t flow.Task) (_ any, err 
 		s.backUpRemoteEnvironments(ctx, run, key)
 		return succeeded, nil
 	}
-	if resuming {
+	if resuming && run.Destination != types.SystemBackupDestinationGit {
 		outcome, reconcileErr := s.reconcileBackup(ctx, previous, runID, key)
 		if reconcileErr != nil {
 			return nil, reconcileErr
