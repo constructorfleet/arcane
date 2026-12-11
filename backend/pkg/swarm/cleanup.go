@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -19,6 +20,8 @@ import (
 )
 
 type (
+	resourceRetention map[string][]string
+
 	staleManagedResource struct {
 		ID   string
 		Name string
@@ -34,8 +37,14 @@ const (
 var staleSwarmResourceRemoveBackoff = concurrency.Backoff{Base: 500 * time.Millisecond}
 
 // PruneStackFileVersions removes unreferenced generated configs and secrets.
-func PruneStackFileVersions(ctx context.Context, dockerClient *dockerclient.Client, stackName string) error {
+func PruneStackFileVersions(ctx context.Context, dockerClient *dockerclient.Client, stackName string) (types.SwarmStackPruneReport, error) {
 	return cleanupOwnedResources(ctx, dockerClient, types.SwarmStackNamespaceLabel, stackName, nil, nil)
+}
+
+func (retention resourceRetention) add(key, reason string) {
+	if key != "" && !slices.Contains(retention[key], reason) {
+		retention[key] = append(retention[key], reason)
+	}
 }
 
 func cleanupOwnedResources(
@@ -44,43 +53,28 @@ func cleanupOwnedResources(
 	label, stackName string,
 	configMetaByKey map[string]resourceMeta,
 	secretMetaByKey map[string]resourceMeta,
-) error {
+) (types.SwarmStackPruneReport, error) {
+	report := types.SwarmStackPruneReport{
+		Removed: []types.SwarmStackFileVersion{}, Retained: []types.SwarmStackFileVersion{},
+	}
 	retainedConfigs, retainedSecrets, inventoryErr := referencedStackResources(ctx, dockerClient)
 	if inventoryErr != nil {
-		return inventoryErr
+		return report, inventoryErr
 	}
 	for _, meta := range configMetaByKey {
-		retainedConfigs[meta.Name] = struct{}{}
+		retainedConfigs.add(meta.Name, "desired")
 	}
 	for _, meta := range secretMetaByKey {
-		retainedSecrets[meta.Name] = struct{}{}
+		retainedSecrets.add(meta.Name, "desired")
 	}
-	if err := cleanupStaleOwnedResources(
-		ctx,
-		label, stackName,
-		retainedConfigs,
-		configFileResourceAdapter(dockerClient),
-		true,
-		true,
-	); err != nil {
-		return err
+	if err := cleanupStaleOwnedResources(ctx, label, stackName, retainedConfigs, configFileResourceAdapter(dockerClient), true, true, &report); err != nil {
+		return report, err
 	}
-
-	if err := cleanupStaleOwnedResources(
-		ctx,
-		label, stackName,
-		retainedSecrets,
-		secretFileResourceAdapter(dockerClient),
-		true,
-		true,
-	); err != nil {
-		return err
-	}
-
-	return nil
+	err := cleanupStaleOwnedResources(ctx, label, stackName, retainedSecrets, secretFileResourceAdapter(dockerClient), true, true, &report)
+	return report, err
 }
 
-func referencedStackResources(ctx context.Context, dockerClient *dockerclient.Client) (map[string]struct{}, map[string]struct{}, error) {
+func referencedStackResources(ctx context.Context, dockerClient *dockerclient.Client) (resourceRetention, resourceRetention, error) {
 	services, err := dockerClient.ServiceList(ctx, dockerclient.ServiceListOptions{})
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to list service resource references: %w", err)
@@ -89,38 +83,32 @@ func referencedStackResources(ctx context.Context, dockerClient *dockerclient.Cl
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to list task resource references: %w", err)
 	}
-	configs := make(map[string]struct{})
-	secrets := make(map[string]struct{})
+	configs := make(resourceRetention)
+	secrets := make(resourceRetention)
 	for _, service := range services.Items {
-		retainTaskResourceReferences(service.Spec.TaskTemplate, configs, secrets)
-		retainTaskResourceReferences(kit.FromPtr(service.PreviousSpec).TaskTemplate, configs, secrets)
+		retainTaskResourceReferences(service.Spec.TaskTemplate, configs, secrets, "service")
+		retainTaskResourceReferences(kit.FromPtr(service.PreviousSpec).TaskTemplate, configs, secrets, "rollback")
 	}
 	for _, task := range tasks.Items {
-		retainTaskResourceReferences(task.Spec, configs, secrets)
+		retainTaskResourceReferences(task.Spec, configs, secrets, "task")
 	}
 	return configs, secrets, nil
 }
 
-func retainTaskResourceReferences(spec swarm.TaskSpec, configs, secrets map[string]struct{}) {
+func retainTaskResourceReferences(spec swarm.TaskSpec, configs, secrets resourceRetention, reason string) {
 	container := kit.FromPtr(spec.ContainerSpec)
 	credentialSpec := kit.FromPtr(kit.FromPtr(container.Privileges).CredentialSpec)
-	if credentialSpec.Config != "" {
-		configs[credentialSpec.Config] = struct{}{}
-	}
+	configs.add(credentialSpec.Config, reason)
 	for _, reference := range container.Configs {
-		if reference.ConfigID != "" {
-			configs[reference.ConfigID] = struct{}{}
-		}
-		if reference.ConfigName != "" {
-			configs[reference.ConfigName] = struct{}{}
+		if reference != nil {
+			configs.add(reference.ConfigID, reason)
+			configs.add(reference.ConfigName, reason)
 		}
 	}
 	for _, reference := range container.Secrets {
-		if reference.SecretID != "" {
-			secrets[reference.SecretID] = struct{}{}
-		}
-		if reference.SecretName != "" {
-			secrets[reference.SecretName] = struct{}{}
+		if reference != nil {
+			secrets.add(reference.SecretID, reason)
+			secrets.add(reference.SecretName, reason)
 		}
 	}
 }
@@ -134,16 +122,21 @@ func collectStaleManagedResources[T any](items []T, convert func(T) staleManaged
 }
 
 func cleanupStaleManagedResources(ctx context.Context, stackName string, retainedResources map[string]struct{}, adapter fileResourceAdapter, managedOnly, tolerateInUse bool) error {
-	return cleanupStaleOwnedResources(ctx, types.SwarmStackNamespaceLabel, stackName, retainedResources, adapter, managedOnly, tolerateInUse)
+	retention := make(resourceRetention, len(retainedResources))
+	for key := range retainedResources {
+		retention.add(key, "desired")
+	}
+	return cleanupStaleOwnedResources(ctx, types.SwarmStackNamespaceLabel, stackName, retention, adapter, managedOnly, tolerateInUse, nil)
 }
 
 func cleanupStaleOwnedResources(
 	ctx context.Context,
 	label, stackName string,
-	retainedResources map[string]struct{},
+	retainedResources resourceRetention,
 	adapter fileResourceAdapter,
 	managedOnly bool,
 	tolerateInUse bool,
+	report *types.SwarmStackPruneReport,
 ) error {
 	resourceTypeLabels := []string{""}
 	if managedOnly {
@@ -172,17 +165,37 @@ func cleanupStaleOwnedResources(
 		}
 	}
 
+	sort.Slice(resources, func(i, j int) bool { return resources[i].Name < resources[j].Name })
 	for _, resource := range resources {
-		if _, ok := retainedResources[resource.Name]; ok {
+		version := types.SwarmStackFileVersion{Kind: adapter.ResourceType, Name: resource.Name}
+		for _, key := range []string{resource.ID, resource.Name} {
+			for _, reason := range retainedResources[key] {
+				if !slices.Contains(version.Reasons, reason) {
+					version.Reasons = append(version.Reasons, reason)
+				}
+			}
+		}
+		if len(version.Reasons) > 0 {
+			if report != nil {
+				report.Retained = append(report.Retained, version)
+			}
 			continue
 		}
-		if _, ok := retainedResources[resource.ID]; ok {
-			continue
-		}
+		var removalErr error
 		if err := removeStaleSwarmResource(ctx, tolerateInUse, func(ctx context.Context) error {
-			return adapter.Remove(ctx, resource.ID)
+			removalErr = adapter.Remove(ctx, resource.ID)
+			return removalErr
 		}); err != nil {
 			return fmt.Errorf("failed to remove stale stack %s %s: %w", adapter.ResourceType, resource.Name, err)
+		}
+		if report != nil {
+			switch {
+			case removalErr == nil:
+				report.Removed = append(report.Removed, version)
+			case !cerrdefs.IsNotFound(removalErr):
+				version.Reasons = []string{"in_use"}
+				report.Retained = append(report.Retained, version)
+			}
 		}
 	}
 
@@ -222,11 +235,10 @@ func RemoveOwnedResources(ctx context.Context, dockerClient *dockerclient.Client
 		return invalidStackError(errors.New("stack name is required"))
 	}
 
-	emptyDesiredSet := map[string]struct{}{}
-	if err := cleanupStaleOwnedResources(ctx, label, stackName, emptyDesiredSet, configFileResourceAdapter(dockerClient), false, false); err != nil {
+	if err := cleanupStaleOwnedResources(ctx, label, stackName, nil, configFileResourceAdapter(dockerClient), false, false, nil); err != nil {
 		return err
 	}
-	if err := cleanupStaleOwnedResources(ctx, label, stackName, emptyDesiredSet, secretFileResourceAdapter(dockerClient), false, false); err != nil {
+	if err := cleanupStaleOwnedResources(ctx, label, stackName, nil, secretFileResourceAdapter(dockerClient), false, false, nil); err != nil {
 		return err
 	}
 

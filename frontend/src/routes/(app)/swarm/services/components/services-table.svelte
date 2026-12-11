@@ -407,6 +407,7 @@
 				environmentId={item.environmentId}
 				onDeployed={refreshServices}
 				onImageUpdated={refreshServices}
+				onRollback={refreshServices}
 				onOpen={(href) => goto(resourceTableHref(href, requestOptions.pagination?.page))}
 			/>
 			{#if hasPermission('swarm-services:update', item.environmentId) && isSwarmServiceModeScalable(item.mode)}

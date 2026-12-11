@@ -10,10 +10,10 @@
 	import CodePanel from '#lib/components/code-panel.svelte';
 	import ComposeFileEditorPanel from '#lib/components/compose-file-editor-panel.svelte';
 	import ComposeSourceHeader from '#lib/components/compose-source-header.svelte';
+	import ComposeWorkspaceSplit from '#lib/components/compose-workspace-split.svelte';
 	import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 	import SaveAsTemplate from '#lib/components/dialogs/save-as-template.svelte';
 	import EditorTabStrip from '#lib/components/editor-tab-strip.svelte';
-	import ResizableSplit from '#lib/components/resizable-split.svelte';
 	import ResourceHeaderIdentity from '#lib/components/resource-detail/resource-header-identity.svelte';
 	import StackImportReview from '#lib/components/swarm/stack-import-review.svelte';
 	import StackSecretEditor from '#lib/components/swarm/stack-secret-editor.svelte';
@@ -711,7 +711,9 @@
 						title={m.common_use_template()}
 						tone="ghost"
 						customLabel={m.common_use_template()}
-						href={resourceDetailHref(resolve('/(app)/projects/templates?tab=stack'))}
+						href={resourceDetailHref(
+							resolve(`/(app)/projects/templates?${new URLSearchParams({ tab: 'stack', pick: '1', env: destinationId })}`)
+						)}
 					/>
 				{/if}
 				{#if !data.usesObservedCompose && !data.serviceSource && !data.composeService && !data.editorTitleKind && !data.composeResource && !data.onboardConfigs && (activeStackTab === 'compose' || activeStackTab === 'override')}<SaveAsTemplate
@@ -838,22 +840,7 @@
 							{m.shared_stack_variables_hint({ reference: '${KEY}' })}
 						</p>
 						<div class="flex min-h-0 flex-1 flex-col">
-							<ResizableSplit
-								class="min-h-0 flex-1"
-								variant="gap"
-								handleSize={12}
-								firstClass="flex min-h-0 flex-col"
-								secondClass="flex min-h-0 flex-col"
-								bind:size={stackTreeWidth}
-								minSize={200}
-								maxSize={480}
-								minSecondSize={360}
-								defaultRatio={0.2}
-								fitFirst
-								stackBelow={1024}
-								ariaLabel={m.compose_editor_resize_files_panel()}
-								persistKey="arcane.swarm.split:new"
-							>
+							<ComposeWorkspaceSplit bind:size={stackTreeWidth} persistKey="arcane.swarm.split:new">
 								{#snippet first()}
 									<WorkspaceFileTreePanel
 										leadingRows={stackWorkspaceLeadingRows}
@@ -953,7 +940,7 @@
 										{/key}
 									</EditorTabStrip>
 								{/snippet}
-							</ResizableSplit>
+							</ComposeWorkspaceSplit>
 						</div>
 					{/if}
 				</form>

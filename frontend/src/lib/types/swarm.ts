@@ -238,6 +238,7 @@ export interface SwarmResourceReference {
 }
 
 export interface SwarmServiceSummary {
+	hasPreviousSpec?: boolean;
 	id: string;
 	environmentId?: string;
 	environmentName?: string;
@@ -280,6 +281,7 @@ export interface SwarmServiceModeSpec {
 }
 
 export interface SwarmServiceInspect {
+	hasPreviousSpec?: boolean;
 	id: string;
 	version: { index?: number; Index?: number };
 	createdAt: string;
@@ -519,4 +521,15 @@ export interface StackSharedInput {
 		overridden: boolean;
 		pending?: boolean;
 	}[];
+}
+
+export interface SwarmStackFileVersion {
+	kind: 'config' | 'secret';
+	name: string;
+	reasons?: ('service' | 'rollback' | 'task' | 'in_use')[];
+}
+
+export interface SwarmStackPruneReport {
+	removed: SwarmStackFileVersion[];
+	retained: SwarmStackFileVersion[];
 }

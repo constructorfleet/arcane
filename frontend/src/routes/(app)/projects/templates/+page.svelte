@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
 	import { createQuery } from '@tanstack/svelte-query';
 	import { untrack } from 'svelte';
 
@@ -26,7 +27,9 @@
 		validTabs: () => tabItems.map((tab) => tab.value),
 		defaultTab: () => 'stack'
 	});
-	const kind = $derived(templateKindFromQuery(urlTab.value, 'stack'));
+	const picker = $derived(page.url.searchParams.get('pick') === '1');
+	const environmentId = $derived(page.url.searchParams.get('env') ?? '');
+	const kind = $derived(templateKindFromQuery(picker ? page.url.searchParams.get('tab') : urlTab.value, 'stack'));
 	const pageState = new ResourceListPageState(
 		untrack(() => data.templateRequestOptions),
 		() => kind,
@@ -46,6 +49,7 @@
 
 	const actionButtons: ActionButton[] = $derived.by(() => {
 		const buttons: ActionButton[] = [];
+		if (picker) return buttons;
 		if (hasShownPermission('templates:create')) {
 			buttons.push({
 				id: 'create',
@@ -76,10 +80,10 @@
 
 <ResourcePageLayout title={m.templates_title()} subtitle={m.templates_subtitle()} {actionButtons}>
 	{#snippet mainContent()}
-		<Tabs.Root value={urlTab.value}>
-			<TabBar items={tabItems} onValueChange={urlTab.select} />
-			<Tabs.Content value={urlTab.value} class="mt-6">
-				<TemplateGallery {templates} {createHref} bind:requestOptions={pageState.requestOptions} />
+		<Tabs.Root value={kind}>
+			{#if !picker}<TabBar items={tabItems} onValueChange={urlTab.select} />{/if}
+			<Tabs.Content value={kind} class="mt-6">
+				<TemplateGallery {templates} {createHref} {picker} {environmentId} bind:requestOptions={pageState.requestOptions} />
 			</Tabs.Content>
 		</Tabs.Root>
 	{/snippet}

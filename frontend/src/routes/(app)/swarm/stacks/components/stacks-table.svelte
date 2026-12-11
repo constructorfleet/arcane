@@ -46,7 +46,7 @@
 	import { confirmUpdateSwarmImages } from '#lib/utils/swarm-image-actions.js';
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
-	import { bringDownStack, bringUpStack } from '../stack-actions.js';
+	import { bringDownStack, bringUpStack, canPruneStackFiles, confirmPruneStackFiles } from '../stack-actions.js';
 
 	let {
 		stacks,
@@ -293,7 +293,7 @@
 						)}><EditIcon />{m.edit_stack()}</DropdownMenu.Item
 				>
 			{/if}
-			{#if item.services > 0}
+			{#if item.hasSource && item.services > 0}
 				<DropdownMenu.Item onclick={() => bringDownStack(stackActionOptions(item))} disabled={isLoading}>
 					<StopIcon class="size-4" />
 					{m.common_down()}
@@ -313,10 +313,15 @@
 						confirmUpdateSwarmImages({ target: { kind: 'stack', name: item.name }, environmentId, setLoading, onSuccess });
 					}}
 				>
-					<UpdateIcon class="size-4" />{m.swarm_stack_update_images()}
+					<UpdateIcon class="size-4" />{m.compose_pull_redeploy()}
 				</DropdownMenu.Item>
 			{/if}
 		</IfPermitted>
+		{#if item.hasSource && canPruneStackFiles(item.environmentId)}
+			<DropdownMenu.Item onclick={() => confirmPruneStackFiles(stackActionOptions(item))} disabled={isLoading}>
+				<TrashIcon class="size-4" />{m.swarm_stack_prune_file_versions()}
+			</DropdownMenu.Item>
+		{/if}
 		<IfPermitted perm="swarm-stacks:delete" envId={item.environmentId}>
 			<DropdownMenu.Separator />
 			<DropdownMenu.Item variant="destructive" onclick={() => handleDelete(item)} disabled={isLoading}>

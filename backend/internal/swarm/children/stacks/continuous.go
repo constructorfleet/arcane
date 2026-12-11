@@ -236,18 +236,18 @@ func (s *Service) runContinuousDeployment(ctx context.Context, name string) (out
 }
 
 // Pruning is optional and shares the deployment lock with manual and timed runs.
-func (s *Service) pruneFileVersions(ctx context.Context, environmentID, name string) error {
+func (s *Service) pruneFileVersions(ctx context.Context, environmentID, name string) (types.SwarmStackPruneReport, error) {
 	ctx, unlock := s.lockSource(ctx)
 	defer unlock()
 	if err := s.ensureManager(ctx); err != nil {
-		return err
+		return types.SwarmStackPruneReport{}, err
 	}
 	if _, sourceErr := s.GetStackSource(ctx, environmentID, name); sourceErr != nil {
-		return sourceErr
+		return types.SwarmStackPruneReport{}, sourceErr
 	}
 	docker, err := s.docker.GetClient(ctx)
 	if err != nil {
-		return err
+		return types.SwarmStackPruneReport{}, err
 	}
 	return libswarm.PruneStackFileVersions(ctx, docker, name)
 }

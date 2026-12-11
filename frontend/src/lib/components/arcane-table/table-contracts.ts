@@ -202,6 +202,11 @@ export const tableContracts = {
 		kind: 'resource',
 		identity: { column: 'name', resource: 'service', icon: 'ServicesIcon', navigation: 'available-target' }
 	},
+	'stack-prune-report': {
+		owner: 'routes/(app)/swarm/stacks/[name]/prune-report/+page.svelte',
+		kind: 'metadata',
+		identity: null
+	},
 	'stack-deployment-rules': {
 		owner: 'routes/(app)/swarm/continuous-deployment/+page.svelte',
 		kind: 'record',

@@ -25,6 +25,7 @@ import type {
 	SwarmStackDeployRequest,
 	SwarmStackDeployResponse,
 	SwarmStackInspect,
+	SwarmStackPruneReport,
 	SwarmStackRenderConfigRequest,
 	SwarmStackRenderConfigResponse,
 	SwarmStackSource,
@@ -250,8 +251,8 @@ class SwarmService extends BaseAPIService {
 		return this.handleResponse(this.api.get(`/agents/${environmentId}/swarm/service-sources`));
 	}
 
-	async pruneStackFileVersions(name: string, environmentId: string): Promise<void> {
-		await this.handleResponse(
+	async pruneStackFileVersions(name: string, environmentId: string): Promise<SwarmStackPruneReport> {
+		return this.handleResponse(
 			this.api.post(`/agents/${environmentId}/swarm/stacks/${encodeURIComponent(name)}/prune-file-versions`)
 		);
 	}

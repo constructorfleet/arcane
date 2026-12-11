@@ -23,8 +23,9 @@ export function templateCreatePermission(kind: TemplateKind = 'compose'): 'proje
 	return kind === 'compose' ? 'projects:create' : 'swarm-stacks:create';
 }
 
-export function templateAuthoringHref(template: Pick<Template, 'id' | 'kind'>): string {
+export function templateAuthoringHref(template: Pick<Template, 'id' | 'kind'>, environmentId?: string): string {
 	const search = new URLSearchParams({ templateId: template.id });
+	if (environmentId) search.set('env', environmentId);
 	return template.kind === 'stack' ? resolve(`/(app)/swarm/stacks/new?${search}`) : resolve(`/(app)/projects/new?${search}`);
 }
 

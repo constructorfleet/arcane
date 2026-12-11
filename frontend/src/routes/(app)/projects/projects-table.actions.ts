@@ -1,11 +1,15 @@
 import { toast } from 'svelte-sonner';
 
+import type { ActionButton } from '#lib/components/action-button-group/types.js';
 import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
+import { ContainersIcon, PlayIcon, RedeployIcon, StopIcon, TrashIcon, type IconType } from '#lib/icons/index.js';
 import { m } from '#lib/paraglide/messages.js';
 import { projectService } from '#lib/services/project-service.js';
 import { deployOptionsStore } from '#lib/stores/deploy-options.store.svelte.js';
+import type { Project } from '#lib/types/project.js';
 import { activityToastOptions, extractActivityId } from '#lib/utils/activity-toast.js';
 import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
+import { hasPermission } from '#lib/utils/auth.js';
 import { rowKey } from '#lib/utils/environments.js';
 import type { TableActionConfig } from '#lib/utils/table-action-types.js';
 import { tryCatch } from '#lib/utils/try-catch.js';
@@ -15,9 +19,10 @@ import type { ActionStatus } from './projects-table.helpers';
 type ActionDeps = {
 	refreshProjects: () => Promise<void>;
 	actionStatus: Record<string, ActionStatus>;
+	onDeleted?: () => Promise<unknown>;
 };
 
-type ProjectActionKind = 'start' | 'stop' | 'restart' | 'redeploy' | 'archive' | 'unarchive';
+type ProjectActionKind = 'start' | 'stop' | 'restart' | 'redeploy' | 'unarchive';
 
 type ProjectActionConfig = TableActionConfig<ActionStatus>;
 
@@ -60,12 +65,6 @@ const projectActionConfigs: Record<ProjectActionKind, ProjectActionConfig> = {
 			projectService.deployProject(id, 'redeploy', deployOptionsStore.takeRequestOptions(), environmentId),
 		success: () => m.compose_pull_success(),
 		failure: () => m.compose_pull_failed()
-	},
-	archive: {
-		status: 'archiving',
-		run: (id, environmentId) => projectService.archiveProject(id, environmentId),
-		success: () => m.compose_archive_success(),
-		failure: () => m.compose_archive_failed()
 	},
 	unarchive: {
 		status: 'unarchiving',
@@ -114,7 +113,7 @@ export async function runProjectAction({
 	}
 }
 
-export function createProjectActions({ refreshProjects, actionStatus }: ActionDeps): ProjectActions {
+export function createProjectActions({ refreshProjects, actionStatus, onDeleted }: ActionDeps): ProjectActions {
 	async function performProjectAction(action: ProjectActionKind, id: string, environmentId: string): Promise<void> {
 		const key = rowKey({ id, environmentId, environmentTagged: true });
 		await runProjectAction({
@@ -141,7 +140,7 @@ export function createProjectActions({ refreshProjects, actionStatus }: ActionDe
 				}
 			],
 			confirm: {
-				label: m.compose_destroy(),
+				label: m.common_delete(),
 				destructive: true,
 				action: async (result: DestroyConfirmResult) => {
 					const removeVolumes = !!(result?.checkboxes?.volumes ?? result?.volumes);
@@ -155,7 +154,8 @@ export function createProjectActions({ refreshProjects, actionStatus }: ActionDe
 						},
 						onSuccess: async (data) => {
 							toast.success(m.compose_destroy_success(), activityToastOptions(extractActivityId(data)));
-							await refreshProjects();
+							if (onDeleted) await onDeleted();
+							else await refreshProjects();
 						}
 					});
 				}
@@ -164,4 +164,93 @@ export function createProjectActions({ refreshProjects, actionStatus }: ActionDe
 	}
 
 	return { performProjectAction, handleDestroyProject };
+}
+
+type ProjectMenuAction = ActionButton & { icon: IconType; onclick: () => void };
+
+export function projectLifecycleActions(
+	project: Project,
+	environmentId: string,
+	status: ActionStatus,
+	execute: ProjectActions,
+	disabledReason?: string
+): ProjectMenuAction[] {
+	if (project.isDiscovered) return [];
+	const active = project.status === 'running' || project.status === 'partially running';
+	const blocked = !!status || !!disabledReason;
+	const redeployReason = project.redeployDisabled ? m.common_redeploy_disabled_arcane_self() : disabledReason;
+	const run = (action: ProjectActionKind) => () => void execute.performProjectAction(action, project.id, environmentId);
+	const actions: ProjectMenuAction[] = [];
+	if (project.isArchived) {
+		if (hasPermission('projects:archive', environmentId)) {
+			actions.push({
+				id: 'unarchive',
+				action: 'archive',
+				placement: 'overflow',
+				label: m.projects_unarchive(),
+				icon: ContainersIcon,
+				onclick: run('unarchive'),
+				disabled: !!status,
+				loading: status === 'unarchiving'
+			});
+		}
+	} else {
+		if (active && hasPermission('projects:down', environmentId)) {
+			actions.push({
+				id: 'down',
+				action: 'stop',
+				placement: 'overflow',
+				group: 'lifecycle',
+				label: m.common_down(),
+				icon: StopIcon,
+				onclick: run('stop'),
+				disabled: blocked,
+				disabledReason,
+				loading: status === 'stopping'
+			});
+		}
+		if (hasPermission('projects:deploy', environmentId)) {
+			actions.push({
+				id: 'deploy',
+				action: 'deploy',
+				placement: 'overflow',
+				group: 'deploy',
+				label: m.deploy_saved_source(),
+				icon: PlayIcon,
+				onclick: run('start'),
+				disabled: blocked || (active && !!redeployReason),
+				disabledReason: active ? redeployReason : disabledReason,
+				loading: status === 'starting'
+			});
+			if (active) {
+				actions.push({
+					id: 'redeploy',
+					action: 'redeploy',
+					placement: 'overflow',
+					group: 'deploy',
+					label: m.compose_pull_redeploy(),
+					icon: RedeployIcon,
+					onclick: run('redeploy'),
+					disabled: blocked || !!redeployReason,
+					disabledReason: redeployReason,
+					loading: status === 'redeploying'
+				});
+			}
+		}
+	}
+	if (hasPermission('projects:delete', environmentId)) {
+		actions.push({
+			id: 'delete',
+			action: 'remove',
+			placement: 'overflow',
+			group: 'danger',
+			label: m.common_delete(),
+			icon: TrashIcon,
+			disabled: !!status,
+			loading: status === 'destroying',
+			destructive: true,
+			onclick: () => void execute.handleDestroyProject(project.id, environmentId)
+		});
+	}
+	return actions;
 }

@@ -666,7 +666,7 @@
 {/snippet}
 
 {#snippet GridStateActions(item: ContainerRow, status: ActionStatus)}
-	{#if hasPermission('containers:start', item.environmentId) || hasPermission('containers:stop', item.environmentId)}
+	{#if item.state !== 'paused' && (hasPermission('containers:start', item.environmentId) || hasPermission('containers:stop', item.environmentId))}
 		<span class="flex size-7 shrink-0 items-center justify-center">
 			{#if !status && item.state !== 'running' && hasPermission('containers:start', item.environmentId)}
 				<ArcaneButton

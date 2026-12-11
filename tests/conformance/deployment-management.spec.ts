@@ -263,9 +263,16 @@ test('Projects keeps deployment actions on each saved resource and omits bulk co
 	await expect(page.getByRole('checkbox', { name: /Select (all|row)/i })).toHaveCount(0);
 	await savedActions.click();
 	const menu = page.getByRole('menu');
-	for (const action of ['Deploy Saved Source', 'Down', 'Restart', 'Pull & Redeploy', 'Archive']) {
+	for (const action of [
+		'Edit Project',
+		'Down',
+		'Deploy Saved Source',
+		'Pull & Redeploy',
+		'Delete'
+	]) {
 		await expect(menu.getByRole('menuitem', { name: action, exact: true })).toBeVisible();
 	}
+	await expect(menu.getByRole('menuitem', { name: /^(Restart|Archive)$/ })).toHaveCount(0);
 	await menu.getByRole('menuitem', { name: 'Deploy Saved Source', exact: true }).click();
 	await expect
 		.poll(() => requests)

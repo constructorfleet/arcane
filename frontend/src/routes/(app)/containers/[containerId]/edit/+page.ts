@@ -47,7 +47,7 @@ export const load: PageLoad = async ({ params, parent, url }) => {
 			302,
 			editorHref(
 				environmentHref(
-					resolve('/(app)/projects/[projectId]?tab=compose', {
+					resolve('/(app)/projects/[projectId]/edit', {
 						projectId: container.adoptedSource.projectId
 					}),
 					envId
@@ -64,10 +64,7 @@ export const load: PageLoad = async ({ params, parent, url }) => {
 		const project = projects.data.find((item) => item.name === name && !item.isDiscovered);
 		if (project) {
 			if (!hasPermission('projects:update', envId)) redirect(302, detail);
-			redirect(
-				302,
-				editorHref(environmentHref(resolve('/(app)/projects/[projectId]?tab=compose', { projectId: project.id }), envId))
-			);
+			redirect(302, editorHref(environmentHref(resolve('/(app)/projects/[projectId]/edit', { projectId: project.id }), envId)));
 		}
 		if (
 			envId === '0' &&

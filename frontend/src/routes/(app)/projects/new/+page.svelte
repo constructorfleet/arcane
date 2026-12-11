@@ -73,7 +73,10 @@
 	let pickedEnvironmentId = $state('');
 	let pickedDirectory = $state('');
 	// Converted containers default the destination to their environment.
-	const environmentId = $derived(data.sourceEnvironmentId || destinationEnvironmentId(pickedEnvironmentId, 'projects:create'));
+	const environmentId = $derived(
+		data.sourceEnvironmentId ||
+			destinationEnvironmentId(pickedEnvironmentId || page.url.searchParams.get('env') || '', 'projects:create')
+	);
 	const currentEnvId = $derived(environmentId);
 	const backHref = $derived(previousResourcePath((page.shallow?.url ?? page.url).href, '/projects'));
 	const canCreateProject = $derived(hasPermission('projects:create', currentEnvId));
@@ -256,7 +259,9 @@
 					activityToastOptions(extractActivityId(project))
 				);
 				const href = resolve(
-					`/(app)/projects/[projectId]?env=${encodeURIComponent(destination)}${sourceContainerIds.length ? '&tab=compose' : ''}`,
+					sourceContainerIds.length
+						? `/(app)/projects/[projectId]/edit?env=${encodeURIComponent(destination)}`
+						: `/(app)/projects/[projectId]?env=${encodeURIComponent(destination)}`,
 					{ projectId: project.id }
 				);
 				if (!sourceContainerIds.length) {
@@ -434,7 +439,9 @@
 					title={m.common_use_template()}
 					tone="ghost"
 					customLabel={m.common_use_template()}
-					href={resourceDetailHref(resolve('/(app)/projects/templates?tab=compose'))}
+					href={resourceDetailHref(
+						resolve(`/(app)/projects/templates?${new URLSearchParams({ tab: 'compose', pick: '1', env: currentEnvId })}`)
+					)}
 				/>
 			{/if}
 			{#if !sourceContainerIds.length && (layoutMode !== 'tree' || !activeProjectTab.startsWith('file:'))}<SaveAsTemplate

@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { resolve } from '$app/paths';
 	import { mode } from 'mode-watcher';
 	import type { Snippet } from 'svelte';
 
@@ -11,10 +10,9 @@
 	import type { Template } from '#lib/types/template.js';
 	import { getThemedIconUrl } from '#lib/utils/docker.js';
 	import { withOccurrenceKeys } from '#lib/utils/formatting.js';
-	import { resourceDetailHref } from '#lib/utils/resource-navigation.js';
 	import { templateKindLabel } from '#lib/utils/typed-template.js';
 
-	let { template, actions }: { template: Template; actions: Snippet } = $props();
+	let { template, actions, href }: { template: Template; actions: Snippet; href: string } = $props();
 
 	const MAX_TAGS = 4;
 
@@ -38,11 +36,7 @@
 			imageAlt={template.name}
 		>
 			<div class="min-w-0 flex-1">
-				<ResourceNameLink
-					hitArea="line"
-					href={resourceDetailHref(resolve('/(app)/projects/templates/[id]', { id: template.id }))}
-					class="static block truncate after:absolute after:inset-0"
-				>
+				<ResourceNameLink hitArea="line" {href} class="static block truncate after:absolute after:inset-0">
 					{template.name}
 				</ResourceNameLink>
 				<p class="truncate text-xs text-muted-foreground">{templateKindLabel(template.kind)}</p>

@@ -1,3 +1,11 @@
+# 3.0.1-cf.139
+
+- Open saved Projects in a dedicated editor using the shared Compose workspace. Back returns to the originating view, and the Deploy tab shows a read-only Compose preview.
+- Use the same Stack and Project template picker to open an editable draft. Align their lifecycle menus and use Pull & Redeploy for image refresh.
+- Offer Service Rollback consistently when Docker has a previous configuration, and show Unpause and Kill consistently for paused Containers.
+- Report the generated config and secret versions removed by Stack prune, including reasons for versions retained by Docker.
+- Isolated QA verified saving a running Project without replacing its container, rolling back to a config retained by prune, and resuming a paused container.
+
 # 3.0.1-cf.138
 
 - Let discovered Stack review retain existing secrets and use network names in observed Compose. Improve validation feedback for missing bundle files and undefined networks.

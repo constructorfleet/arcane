@@ -131,7 +131,7 @@
 				id: 'deploy',
 				action: 'deploy',
 				placement: 'primary',
-				label: m.deploy_from_template(),
+				label: m.common_use_template(),
 				onclick: () => goto(resourceDetailHref(templateAuthoringHref(template)))
 			});
 		}

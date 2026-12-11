@@ -2,7 +2,7 @@
 	import { createQuery } from '@tanstack/svelte-query';
 
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
-	import { EditIcon, PlayIcon, UpdateIcon } from '#lib/icons/index.js';
+	import { EditIcon, PlayIcon, RedeployIcon, UpdateIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { swarmService } from '#lib/services/swarm-service.js';
 	import { hasPermission } from '#lib/utils/auth.js';
@@ -11,6 +11,7 @@
 	import { swarmSourceAction, swarmSourceQuery } from '#lib/utils/workload-source.js';
 
 	import { bringUpStack, confirmOwningStackDeploy } from '../../stacks/stack-actions.js';
+	import { canRollbackStackService, confirmServiceRollback } from '../service-actions.js';
 
 	let {
 		service,
@@ -18,17 +19,20 @@
 		fromTask = false,
 		onDeployed,
 		onImageUpdated,
+		onRollback,
 		onOpen
 	}: {
-		service: { id: string; name: string; stackName?: string | null; labels?: Record<string, string> };
+		service: { id: string; name: string; stackName?: string | null; hasPreviousSpec?: boolean; labels?: Record<string, string> };
 		environmentId: string;
 		fromTask?: boolean;
 		onDeployed?: () => Promise<unknown>;
 		onImageUpdated?: () => Promise<unknown>;
+		onRollback?: () => Promise<unknown>;
 		onOpen: (href: string) => void;
 	} = $props();
 
 	let updatingImage = $state(false);
+	let rollingBack = $state(false);
 
 	const taskService = createQuery(() => ({
 		queryKey: ['swarm', environmentId, 'source-owner-service', service.id],
@@ -105,5 +109,21 @@
 			})}
 	>
 		<UpdateIcon class="size-4" />{m.swarm_service_update_image()}
+	</DropdownMenu.Item>
+{/if}
+
+{#if onRollback && canRollbackStackService(environmentId, service.stackName, ownsSavedSource, service.hasPreviousSpec)}
+	<DropdownMenu.Item
+		disabled={rollingBack}
+		onclick={() =>
+			confirmServiceRollback({
+				id: service.id,
+				name: service.name,
+				environmentId,
+				setLoading: (loading) => (rollingBack = loading),
+				onSuccess: onRollback!
+			})}
+	>
+		<RedeployIcon class="size-4" />{m.swarm_service_rollback()}
 	</DropdownMenu.Item>
 {/if}

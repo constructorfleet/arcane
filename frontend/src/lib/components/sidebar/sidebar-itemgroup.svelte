@@ -40,9 +40,7 @@
 		const url = page.shallow?.url ?? page.url;
 		const route = page.route.id;
 		const editing =
-			route === '/(app)/swarm/stacks/new' ||
-			route === '/(app)/projects/new' ||
-			(route === '/(app)/projects/[projectId]' && url.searchParams.get('tab') === 'compose');
+			route === '/(app)/swarm/stacks/new' || route === '/(app)/projects/new' || route === '/(app)/projects/[projectId]/edit';
 		return editing ? new URL(previousResourcePath(url.href, url.pathname), url.href).pathname : url.pathname;
 	});
 

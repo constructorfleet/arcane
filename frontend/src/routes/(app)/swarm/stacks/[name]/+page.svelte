@@ -51,7 +51,7 @@
 	import SwarmServicesTable from '../../services/components/services-table.svelte';
 	import SwarmTasksTable from '../../tasks/components/tasks-table.svelte';
 	import StackRelatedResources from '../components/stack-related-resources.svelte';
-	import { bringDownStack, bringUpStack } from '../stack-actions.js';
+	import { bringDownStack, bringUpStack, canPruneStackFiles, confirmPruneStackFiles } from '../stack-actions.js';
 
 	let { data } = $props();
 
@@ -65,8 +65,8 @@
 	const stack = $derived(stackQuery.data ?? data.stack);
 
 	type StackTab = 'overview' | 'compose' | 'services' | 'tasks' | 'networks' | 'volumes' | 'secrets' | 'configs' | 'inputs';
-	const isLoading = $state({ refresh: false, remove: false, down: false, up: false, updateImages: false });
-	const isMutating = $derived(isLoading.remove || isLoading.down || isLoading.up || isLoading.updateImages);
+	const isLoading = $state({ refresh: false, remove: false, down: false, up: false, updateImages: false, prune: false });
+	const isMutating = $derived(isLoading.remove || isLoading.down || isLoading.up || isLoading.updateImages || isLoading.prune);
 
 	const stackName = $derived(stack?.name ?? data.stackName);
 	const hasLiveStack = $derived((stack?.services ?? 0) > 0);
@@ -200,27 +200,6 @@
 		});
 	}
 
-	function pruneFileVersions() {
-		openConfirmDialog({
-			title: m.swarm_stack_prune_file_versions(),
-			message: m.swarm_stack_prune_file_versions_message(),
-			confirm: {
-				label: m.swarm_stack_prune_file_versions(),
-				destructive: true,
-				action: async () => {
-					await handleApiResultWithCallbacks({
-						result: await tryCatch(swarmService.pruneStackFileVersions(stackName, envId)),
-						message: m.swarm_stack_prune_file_versions_failed(),
-						onSuccess: async () => {
-							toast.success(m.swarm_stack_prune_file_versions_done());
-							await refresh();
-						}
-					});
-				}
-			}
-		});
-	}
-
 	const actionButtons: ActionButton[] = $derived([
 		...((sourceState === 'available' && hasPermission('swarm-stacks:update', envId)) ||
 		(sourceState === 'missing' && hasPermission('swarm-stacks:create', envId))
@@ -271,6 +250,7 @@
 			? [
 					{
 						id: 'up',
+						placement: 'overflow' as const,
 						action: 'start' as const,
 						label: m.deploy_saved_source(),
 						icon: PlayIcon,
@@ -286,17 +266,23 @@
 					}
 				]
 			: []),
-		...(sourceState === 'available' &&
-		hasPermission('swarm-stacks:update', envId) &&
-		hasPermission('swarm-configs:delete', envId) &&
-		hasPermission('swarm-secrets:delete', envId)
+		...(sourceState === 'available' && canPruneStackFiles(envId)
 			? [
 					{
 						id: 'prune-file-versions',
+						placement: 'overflow' as const,
 						action: 'base' as const,
 						label: m.swarm_stack_prune_file_versions(),
+						loading: isLoading.prune,
+						disabled: isMutating,
 						icon: TrashIcon,
-						onclick: pruneFileVersions
+						onclick: () =>
+							confirmPruneStackFiles({
+								name: stackName,
+								environmentId: envId,
+								setLoading: (loading) => (isLoading.prune = loading),
+								onSuccess: refresh
+							})
 					}
 				]
 			: []),
@@ -307,7 +293,7 @@
 						action: 'base' as const,
 						placement: 'menu' as const,
 						group: 'deploy' as const,
-						label: m.swarm_stack_update_images(),
+						label: m.compose_pull_redeploy(),
 						icon: UpdateIcon,
 						loading: isLoading.updateImages,
 						disabled: isMutating,
@@ -321,10 +307,11 @@
 					}
 				]
 			: []),
-		...(hasLiveStack && hasPermission('swarm-stacks:update', envId)
+		...(hasLiveStack && sourceState === 'available' && hasPermission('swarm-stacks:update', envId)
 			? [
 					{
 						id: 'down',
+						placement: 'overflow' as const,
 						action: 'stop' as const,
 						label: m.common_down(),
 						icon: StopIcon,
@@ -344,6 +331,7 @@
 			? [
 					{
 						id: 'remove',
+						placement: 'overflow' as const,
 						action: 'remove' as const,
 						group: 'danger' as const,
 						destructive: true,

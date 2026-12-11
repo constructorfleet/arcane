@@ -14,10 +14,12 @@
 	let {
 		kind,
 		resources,
+		canEdit = false,
 		onOpenFile
 	}: {
 		kind: 'configs' | 'secrets';
 		resources: ProjectFileResource[];
+		canEdit?: boolean;
 		onOpenFile: (path: string) => void;
 	} = $props();
 
@@ -73,7 +75,7 @@
 {#snippet RowActions({ item }: { item: Row })}
 	<RowActionsMenu name={item.name}>
 		<DropdownMenu.Item disabled={!item.path || item.status !== 'available'} onclick={() => item.path && onOpenFile(item.path)}>
-			{m.project_open_file()}
+			{canEdit ? m.common_edit() : m.project_open_file()}
 		</DropdownMenu.Item>
 	</RowActionsMenu>
 {/snippet}

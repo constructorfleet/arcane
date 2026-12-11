@@ -1,76 +1,16 @@
+import { resolve } from '$app/paths';
 import { redirect } from '@sveltejs/kit';
-import type { QueryClient } from '@tanstack/svelte-query';
-
-import { projectWorkspaceFolderQuery } from '#lib/query/projects.js';
-import { queryKeys } from '#lib/query/query-keys.js';
-import { projectService } from '#lib/services/project-service.js';
-import { variableService } from '#lib/services/variable-service.js';
-import { extractApiErrorMessage, throwPageLoadError } from '#lib/utils/api.js';
-import { userHasPermission } from '#lib/utils/auth.js';
-import { resolveDetailEnvironmentId } from '#lib/utils/environments.js';
-import { tryCatch } from '#lib/utils/try-catch.js';
 
 import type { PageLoad } from './$types';
+import { loadProjectPage } from './project-page-load.js';
 
-async function loadGlobalVariables(queryClient: QueryClient) {
-	const result = await tryCatch(
-		queryClient.query({
-			queryKey: queryKeys.variables.list(),
-			queryFn: () => variableService.list()
-		})
-	);
-	if (result.error !== null) return { globalVariables: [], globalVariablesError: extractApiErrorMessage(result.error) };
-	return { globalVariables: result.data, globalVariablesError: null };
-}
-
-export const load: PageLoad = async ({ params, parent, url }) => {
+export const load: PageLoad = (event) => {
+	const { params, url } = event;
 	if (url.searchParams.get('from') === 'gitops') redirect(307, '/system/backups?source=resources');
-	const { queryClient, user } = await parent();
-	const envId = await resolveDetailEnvironmentId(url);
-
-	type ProjectData = Awaited<ReturnType<typeof projectService.getProjectForEnvironment>>;
-
-	let project: ProjectData;
-	const operationResult = await tryCatch(
-		(async () =>
-			queryClient.query({
-				queryKey: queryKeys.projects.detail(envId, params.projectId),
-				queryFn: () => projectService.getProjectForEnvironment(envId, params.projectId)
-			}))()
-	);
-	if (operationResult.error !== null) {
-		const err = operationResult.error;
-
-		throwPageLoadError(err, 'Failed to load project');
-	} else {
-		project = operationResult.data;
+	if (url.searchParams.get('tab') === 'compose' || url.searchParams.get('viewOnly') === '1') {
+		const search = new URLSearchParams(url.search);
+		search.delete('tab');
+		redirect(307, resolve(`/(app)/projects/[projectId]/edit?${search}`, { projectId: params.projectId }));
 	}
-
-	if (!project.isDiscovered) void queryClient.prefetchQuery(projectWorkspaceFolderQuery(envId, params.projectId, ''));
-
-	const { globalVariables, globalVariablesError } =
-		!project.isDiscovered && userHasPermission(user, 'variables:list')
-			? await loadGlobalVariables(queryClient)
-			: { globalVariables: [], globalVariablesError: null };
-
-	const editorState = {
-		name: project.name || '',
-		composeContent: project.composeContent || '',
-		envContent: project.envContent || '',
-		overrideContent: project.overrideContent || '',
-		originalName: project.name || '',
-		originalComposeContent: project.composeContent || '',
-		originalEnvContent: project.envContent || '',
-		originalOverrideContent: project.overrideContent || ''
-	};
-
-	return {
-		envId,
-		projectId: params.projectId,
-		project,
-		editorState,
-		globalVariables,
-		globalVariablesError,
-		error: null as string | null
-	};
+	return loadProjectPage(event);
 };

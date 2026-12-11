@@ -56,7 +56,7 @@ export function useContainerSource(
 			return swarmSourceAction({ owner, environmentId: manager, source: swarm.data, error: swarm.error, fromTask: true });
 		if (projectId) {
 			if (!hasPermission('projects:read', env) || !hasPermission('projects:update', env)) return;
-			const href = resolve('/(app)/projects/[projectId]?tab=compose', { projectId });
+			const href = resolve('/(app)/projects/[projectId]/edit', { projectId });
 			return { label: m.edit_project(), href: environmentHref(href, env) };
 		}
 		if (

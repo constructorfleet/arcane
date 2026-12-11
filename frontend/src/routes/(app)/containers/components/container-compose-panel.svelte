@@ -23,7 +23,7 @@
 	const fileTitle = $derived(includeFile?.relativePath ?? rootFilename);
 	const source = $derived(includeFile ? (includeFile.content ?? '') : (project.composeContent ?? ''));
 	const projectHref = $derived(
-		resolve(`/(app)/projects/[projectId]?tab=compose&env=${encodeURIComponent(environmentId)}`, { projectId: project.id })
+		resolve(`/(app)/projects/[projectId]?env=${encodeURIComponent(environmentId)}`, { projectId: project.id })
 	);
 </script>
 

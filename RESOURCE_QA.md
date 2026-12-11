@@ -1526,3 +1526,46 @@ The baseline browser checks showed an unnamed Container action failure,
 a generic resource error, and raw repository diagnostics without inline
 retry. The new checks passed in both themes on desktop and mobile and
 verified that a successful retry clears the banner.
+
+## Project and Stack action follow-up
+
+- [x] **Pruning now explains removed and retained versions.** The report
+      lists generated configs and secrets and distinguishes current service
+      references, rollback specs, Swarm task history, and an in-use refusal
+      from Docker. In the isolated QA Swarm, pruning removed an unreferenced
+      config and preserved both the active config and the previous spec's
+      config. A Docker rollback then used the retained version.
+- [x] **Use Template should open a new editable draft.** The Stack and Project
+      editors open the same scoped template picker and preserve the destination.
+      Selecting a template opens it in the corresponding new-resource editor.
+      Desktop and mobile acceptance checked both types. A real QA Stack
+      template opened in the YAML workspace and accepted a draft edit without
+      a write or deploy.
+- [x] **Stack and Project lifecycle menus disagree across list and details.**
+      Project list and details share lifecycle action definitions. Discoveries
+      offer onboarding and omit deployment actions. Saved stopped workloads
+      offer Deploy Saved Source. Running saved workloads also offer Down and
+      Pull & Redeploy. The Stack list now exposes the same managed-file prune
+      action as details. Verified with desktop and mobile browser fixtures.
+- [x] **Service Rollback is consistent across list, Stack Services,
+      and details.** All three use the same managed-source, permission, and
+      Docker previous-spec checks and the same confirmation action. The API
+      checks the previous spec again when applying rollback.
+- [x] **Paused Container actions match across list and details.** Both
+      expose Unpause and Kill according to permissions and hide Start, Stop,
+      and Restart while paused. QA also used Unpause on a disposable
+      container and confirmed it resumed.
+
+The targeted desktop and mobile suite passed all 20 checks. Swarm Go tests
+and the frontend check passed. Disposable QA resources were removed.
+
+## Project editor routing
+
+- [x] **Edit Project only added a Compose tab until reload.** Project edit
+      links now open a dedicated route using the shared Stack editor header,
+      workspace split, and code editor. Back returns to the starting view.
+      Old Compose-tab URLs redirect to the editor and Deploy still shows the
+      read-only saved source. The desktop and mobile QA suites passed 73 checks
+      with 3 skips. In the isolated Swarm a disposable running Project opened
+      directly, saved a source edit without replacing its container, and returned
+      to Deploy. The disposable Project was removed.

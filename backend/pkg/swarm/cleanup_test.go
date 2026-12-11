@@ -20,10 +20,11 @@ import (
 )
 
 type cleanupDockerAPI struct {
-	failure string
-	calls   []string
-	removed []string
-	mu      sync.Mutex
+	failure          string
+	blockingResource string
+	calls            []string
+	removed          []string
+	mu               sync.Mutex
 }
 
 func (api *cleanupDockerAPI) ServeHTTP(w http.ResponseWriter, req *http.Request) {
@@ -46,7 +47,7 @@ func (api *cleanupDockerAPI) ServeHTTP(w http.ResponseWriter, req *http.Request)
 		}
 	}
 	if req.Method == http.MethodDelete {
-		if path == "/configs/current-config" || path == "/secrets/current-secret" {
+		if path == api.blockingResource || path == "/configs/current-config" || path == "/secrets/current-secret" {
 			w.WriteHeader(http.StatusConflict)
 			_, _ = io.WriteString(w, `{"message":"resource is in use by current service"}`)
 			return
@@ -161,7 +162,7 @@ func TestCleanupStaleManagedResourcesMatchesCurrentAndLegacyLabels(t *testing.T)
 			)
 			require.NoError(t, clientErr)
 			t.Cleanup(func() { _ = dockerClient.Close() })
-			cleanupErr := cleanupOwnedResources(t.Context(), dockerClient, types.SwarmStackNamespaceLabel, "stack",
+			_, cleanupErr := cleanupOwnedResources(t.Context(), dockerClient, types.SwarmStackNamespaceLabel, "stack",
 				map[string]resourceMeta{"config": {Name: "desired-config"}},
 				map[string]resourceMeta{"secret": {Name: "desired-secret"}},
 			)
@@ -212,4 +213,26 @@ func TestCleanupStaleManagedResourcesFailsWhenResourceStaysInUse(t *testing.T) {
 	err = cleanupStaleManagedResources(t.Context(), "stack", map[string]struct{}{}, adapter, false, true)
 	require.NoError(t, err)
 	require.Equal(t, 1, removeCalls)
+}
+
+func TestPruneStackFileVersionsReportsRemovedAndRetainedVersions(t *testing.T) {
+	api := &cleanupDockerAPI{blockingResource: "/secrets/desired-secret-id"}
+	server := httptest.NewServer(api)
+	t.Cleanup(server.Close)
+	client, err := dockerclient.New(dockerclient.WithHost(server.URL), dockerclient.WithAPIVersion("1.56"), dockerclient.WithHTTPClient(server.Client()))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = client.Close() })
+
+	report, err := PruneStackFileVersions(t.Context(), client, "stack")
+	require.NoError(t, err)
+	require.Contains(t, report.Removed, types.SwarmStackFileVersion{Kind: "config", Name: "stale-config-name"})
+	require.Contains(t, report.Removed, types.SwarmStackFileVersion{Kind: "secret", Name: "stale-secret-name"})
+	for _, retained := range []types.SwarmStackFileVersion{
+		{Kind: "config", Name: "current-config-name", Reasons: []string{"service"}},
+		{Kind: "secret", Name: "previous-secret", Reasons: []string{"rollback"}},
+		{Kind: "config", Name: "task-config-name", Reasons: []string{"task"}},
+		{Kind: "secret", Name: "desired-secret", Reasons: []string{"in_use"}},
+	} {
+		require.Contains(t, report.Retained, retained)
+	}
 }

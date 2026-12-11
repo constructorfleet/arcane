@@ -1,10 +1,14 @@
+import { goto } from '$app/navigation';
+import { resolve } from '$app/paths';
 import { toast } from 'svelte-sonner';
 
 import { openConfirmDialog } from '#lib/components/confirm-dialog/index.js';
 import { m } from '#lib/paraglide/messages.js';
 import { swarmService } from '#lib/services/swarm-service.js';
 import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
+import { hasPermission } from '#lib/utils/auth.js';
 import { confirmAndRun } from '#lib/utils/bulk-actions.js';
+import { resourceDetailHref } from '#lib/utils/resource-navigation.js';
 import { tryCatch } from '#lib/utils/try-catch.js';
 
 type StackActionOptions = {
@@ -56,5 +60,31 @@ export function confirmOwningStackDeploy(name: string, run: () => Promise<void>,
 		title: label,
 		message: saveChanges ? m.swarm_save_deploy_owning_stack_confirm({ name }) : m.swarm_deploy_owning_stack_confirm({ name }),
 		confirm: { label, action: run }
+	});
+}
+
+export function canPruneStackFiles(environmentId: string): boolean {
+	return (
+		hasPermission('swarm-stacks:update', environmentId) &&
+		hasPermission('swarm-configs:delete', environmentId) &&
+		hasPermission('swarm-secrets:delete', environmentId)
+	);
+}
+
+export function confirmPruneStackFiles({ name, environmentId, setLoading, onSuccess }: StackActionOptions): void {
+	const search = new URLSearchParams({ env: environmentId });
+	const reportHref = resourceDetailHref(resolve(`/(app)/swarm/stacks/[name]/prune-report?${search}`, { name }));
+	confirmAndRun({
+		title: m.swarm_stack_prune_file_versions(),
+		message: m.swarm_stack_prune_file_versions_message(),
+		confirmLabel: m.swarm_stack_prune_file_versions(),
+		destructive: true,
+		setLoading,
+		run: () => swarmService.pruneStackFileVersions(name, environmentId),
+		failureMessage: m.swarm_stack_prune_file_versions_failed(),
+		onSuccess: async (stackPruneReport) => {
+			await onSuccess();
+			await goto(reportHref, { state: { stackPruneReport } });
+		}
 	});
 }

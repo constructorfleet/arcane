@@ -442,8 +442,8 @@ test('Project configs and secrets expose metadata and open the backing file in C
 	await page.getByRole('tab', { name: 'Secrets', exact: true }).click();
 	await expect(page.getByText('/run/secrets/token', { exact: true })).toBeVisible();
 	await page.getByRole('button', { name: 'Actions for access-token', exact: true }).click();
-	await page.getByRole('menuitem', { name: 'Open Backing File', exact: true }).click();
-	await expect(page).toHaveURL(/tab=compose.*workspaceFile=secrets%2Ftoken.txt/);
+	await page.getByRole('menuitem', { name: 'Edit', exact: true }).click();
+	await expect(page).toHaveURL(/project-contract\/edit\?.*workspaceFile=secrets%2Ftoken.txt/);
 	await expect(page.getByRole('button', { name: 'Reveal value', exact: true })).toBeVisible();
 	await expect(page.getByRole('region', { name: 'Files', exact: true })).toHaveCount(0);
 	await page.reload();
@@ -680,7 +680,7 @@ test('a saved Project has one clear deploy action in its editor', async ({ page 
 			return route.fulfill({ contentType: 'application/x-ndjson', body: '{"done":true}\n' });
 		}
 	);
-	await page.goto('/projects/project-contract?env=manager-a&tab=compose');
+	await page.goto('/projects/project-contract/edit?env=manager-a');
 	const deploy = page.getByRole('button', { name: 'Deploy Saved Source', exact: true });
 	await expect(deploy).toBeEnabled();
 	for (const name of ['Up', 'Redeploy', 'More actions']) {
@@ -813,4 +813,69 @@ test('verified resource inventories omit Refresh and Updates keeps its explicit 
 	} else {
 		await expect(page.getByRole('button', { name: 'Check Updates', exact: true })).toBeVisible();
 	}
+});
+
+for (const status of ['running', 'stopped'] as const) {
+	test(`saved ${status} Project has matching lifecycle actions on list and details`, async ({
+		page
+	}) => {
+		const project = { ...contractProject, status };
+		const api = await installResourcePageAPI(page, {
+			responses: {
+				...responses(),
+				'/projects': resourcePage([project]),
+				'/projects/project-contract': { success: true, data: project },
+				'/projects/project-contract/compose': { success: true, data: project },
+				'/projects/project-contract/runtime': { success: true, data: project }
+			}
+		});
+		await page.goto('/projects?env=manager-a');
+		await page.getByRole('button', { name: 'Actions for contract-project', exact: true }).click();
+		const menu = page.getByRole('menu');
+		await expect(menu.getByRole('menuitem', { name: 'Edit Project', exact: true })).toBeVisible();
+
+		async function expectLifecycle() {
+			await expect(
+				menu.getByRole('menuitem', { name: 'Deploy Saved Source', exact: true })
+			).toBeVisible();
+			await expect(menu.getByRole('menuitem', { name: 'Delete', exact: true })).toBeVisible();
+			for (const name of ['Down', 'Pull & Redeploy']) {
+				await expect(menu.getByRole('menuitem', { name, exact: true })).toHaveCount(
+					status === 'running' ? 1 : 0
+				);
+			}
+			await expect(
+				menu.getByRole('menuitem', { name: /^(Restart|Archive|Build|Destroy)$/ })
+			).toHaveCount(0);
+		}
+
+		await expectLifecycle();
+		await page.goto('/projects/project-contract?env=manager-a&tab=overview');
+		await expect(page.getByRole('link', { name: 'Edit Project', exact: true })).toBeVisible();
+		await page.getByRole('button', { name: 'More actions', exact: true }).click();
+		await expectLifecycle();
+		expect(api.mutations).toEqual([]);
+	});
+}
+
+test('Edit Project opens the saved workspace immediately and Back returns to the previous detail tab', async ({
+	page
+}) => {
+	const api = await installResourcePageAPI(page, { responses: responses() });
+	await page.goto('/projects/project-contract?env=manager-a&tab=deploy');
+	await expect(page.getByRole('tab', { name: 'Compose', exact: true })).toHaveCount(0);
+	await page.getByRole('link', { name: 'Edit Project', exact: true }).click();
+	await expect(page).toHaveURL(/\/projects\/project-contract\/edit\?/);
+	await expect(page.getByRole('tab', { name: 'Overview', exact: true })).toHaveCount(0);
+	await expect(page.locator('.cm-content[contenteditable="true"]:visible').first()).toContainText(
+		'image: nginx:alpine'
+	);
+	await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+	await page.getByRole('link', { name: 'Back to Project', exact: true }).click();
+	await expect(page.getByRole('tab', { name: 'Deploy', exact: true })).toHaveAttribute(
+		'aria-selected',
+		'true'
+	);
+	await expect(page.getByRole('tab', { name: 'Compose', exact: true })).toHaveCount(0);
+	expect(api.mutations).toEqual([]);
 });

@@ -26,6 +26,7 @@
 	import type { Template } from '#lib/types/template.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { handleApiResultWithCallbacks } from '#lib/utils/api.js';
+	import { hasPermission } from '#lib/utils/auth.js';
 	import { getThemedIconUrl } from '#lib/utils/docker.js';
 	import { hasShownPermission } from '#lib/utils/environments.js';
 	import { withOccurrenceKeys } from '#lib/utils/formatting.js';
@@ -38,10 +39,14 @@
 	let {
 		templates,
 		createHref,
+		picker = false,
+		environmentId = '',
 		requestOptions = $bindable()
 	}: {
 		templates: Paginated<Template>;
 		createHref: string;
+		picker?: boolean;
+		environmentId?: string;
 		requestOptions: SearchPaginationSortRequest;
 	} = $props();
 
@@ -53,6 +58,22 @@
 	let viewMode = $state<TableViewMode>('grid');
 	const canCreateTemplate = $derived(hasShownPermission('templates:create'));
 	const canDeleteTemplate = $derived(hasShownPermission('templates:delete'));
+
+	function canChoose(template: Template) {
+		const permission = templateCreatePermission(template.kind);
+		return (
+			hasShownPermission('templates:read') &&
+			(environmentId ? hasPermission(permission, environmentId) : hasShownPermission(permission))
+		);
+	}
+
+	function templateHref(template: Template) {
+		return resourceDetailHref(
+			picker && canChoose(template)
+				? templateAuthoringHref(template, environmentId)
+				: resolve('/(app)/projects/templates/[id]', { id: template.id }) + '?tab=overview'
+		);
+	}
 
 	const columns = $derived([
 		{ accessorKey: 'name', title: m.common_name(), sortable: true, card: 'title', cell: TemplateName },
@@ -126,7 +147,7 @@
 		<ResourceNameLink
 			hitArea="cell"
 			class="flex min-w-0 items-center gap-2 font-medium hover:underline"
-			href={resourceDetailHref(resolve('/(app)/projects/templates/[id]', { id: item.id }) + '?tab=overview')}
+			href={templateHref(item)}
 		>
 			<div class="min-w-0">
 				<span class="block truncate" title={item.name}>{item.name}</span><span class="block text-xs text-muted-foreground"
@@ -162,58 +183,68 @@
 		item.isRemote && item.metadata?.remoteUrl
 			? templates.data.find((template) => !template.isRemote && template.metadata?.remoteUrl === item.metadata?.remoteUrl)
 			: undefined}
-	<RowActionsMenu name={item.name}>
-		{@const detailsHref = resourceDetailHref(resolve('/(app)/projects/templates/[id]', { id: item.id }))}
-		<DetailLinksMenu
-			href={detailsHref}
-			tabs={[{ value: 'overview', label: m.common_overview(), icon: OverviewIcon, href: detailsHref }]}
-		/>
-		{#if !item.isRemote && hasShownPermission('templates:update')}
-			<DropdownMenu.Item
-				onclick={() => goto(resourceDetailHref(resolve('/(app)/projects/templates/[id]/edit', { id: item.id })))}
-			>
-				<EditIcon class="size-4" />
-				{m.common_edit()}
-			</DropdownMenu.Item>
-		{/if}
-
-		{#if localVersion}<DropdownMenu.Item
-				onclick={() => goto(resourceDetailHref(resolve('/(app)/projects/templates/[id]', { id: localVersion.id })))}
-				>{m.templates_view_local_version()}</DropdownMenu.Item
-			>{/if}
-		{#if hasShownPermission('templates:read')}
-			<IfPermitted perm={templateCreatePermission(item.kind)}>
-				<DropdownMenu.Item onclick={() => goto(resourceDetailHref(templateAuthoringHref(item)))}>
-					<MoveToFolderIcon class="size-4" />
-					{m.deploy_from_template()}
+	{#if picker}
+		{#if canChoose(item)}
+			<RowActionsMenu name={item.name}>
+				<DropdownMenu.Item onclick={() => goto(templateHref(item))}>
+					<MoveToFolderIcon class="size-4" />{m.common_use_template()}
 				</DropdownMenu.Item>
-			</IfPermitted>
+			</RowActionsMenu>
 		{/if}
+	{:else}
+		<RowActionsMenu name={item.name}>
+			{@const detailsHref = resourceDetailHref(resolve('/(app)/projects/templates/[id]', { id: item.id }))}
+			<DetailLinksMenu
+				href={detailsHref}
+				tabs={[{ value: 'overview', label: m.common_overview(), icon: OverviewIcon, href: detailsHref }]}
+			/>
+			{#if !item.isRemote && hasShownPermission('templates:update')}
+				<DropdownMenu.Item
+					onclick={() => goto(resourceDetailHref(resolve('/(app)/projects/templates/[id]/edit', { id: item.id })))}
+				>
+					<EditIcon class="size-4" />
+					{m.common_edit()}
+				</DropdownMenu.Item>
+			{/if}
 
-		{#if (item.isRemote && canCreateTemplate) || (!item.isRemote && canDeleteTemplate)}
-			<DropdownMenu.Separator />
-		{/if}
+			{#if localVersion}<DropdownMenu.Item
+					onclick={() => goto(resourceDetailHref(resolve('/(app)/projects/templates/[id]', { id: localVersion.id })))}
+					>{m.templates_view_local_version()}</DropdownMenu.Item
+				>{/if}
+			{#if hasShownPermission('templates:read')}
+				<IfPermitted perm={templateCreatePermission(item.kind)}>
+					<DropdownMenu.Item onclick={() => goto(resourceDetailHref(templateAuthoringHref(item)))}>
+						<MoveToFolderIcon class="size-4" />
+						{m.common_use_template()}
+					</DropdownMenu.Item>
+				</IfPermitted>
+			{/if}
 
-		{#if item.isRemote && canCreateTemplate && !localVersion}
-			<DropdownMenu.Item onclick={() => handleDownloadTemplate(item)} disabled={downloadingId === item.id}>
-				{#if downloadingId === item.id}
-					<Spinner class="size-4" />
-				{:else}
-					<DownloadIcon class="size-4" />
-				{/if}
-				{m.templates_download()}
-			</DropdownMenu.Item>
-		{:else if !item.isRemote && canDeleteTemplate}
-			<DropdownMenu.Item variant="destructive" onclick={() => handleDeleteTemplate(item)} disabled={deletingId === item.id}>
-				{#if deletingId === item.id}
-					<Spinner class="size-4" />
-				{:else}
-					<TrashIcon class="size-4" />
-				{/if}
-				{m.templates_delete_template()}
-			</DropdownMenu.Item>
-		{/if}
-	</RowActionsMenu>
+			{#if (item.isRemote && canCreateTemplate) || (!item.isRemote && canDeleteTemplate)}
+				<DropdownMenu.Separator />
+			{/if}
+
+			{#if item.isRemote && canCreateTemplate && !localVersion}
+				<DropdownMenu.Item onclick={() => handleDownloadTemplate(item)} disabled={downloadingId === item.id}>
+					{#if downloadingId === item.id}
+						<Spinner class="size-4" />
+					{:else}
+						<DownloadIcon class="size-4" />
+					{/if}
+					{m.templates_download()}
+				</DropdownMenu.Item>
+			{:else if !item.isRemote && canDeleteTemplate}
+				<DropdownMenu.Item variant="destructive" onclick={() => handleDeleteTemplate(item)} disabled={deletingId === item.id}>
+					{#if deletingId === item.id}
+						<Spinner class="size-4" />
+					{:else}
+						<TrashIcon class="size-4" />
+					{/if}
+					{m.templates_delete_template()}
+				</DropdownMenu.Item>
+			{/if}
+		</RowActionsMenu>
+	{/if}
 {/snippet}
 
 <ArcaneTable
@@ -228,7 +259,7 @@
 	rowActions={TemplateActions}
 >
 	{#snippet mobileCard({ item })}
-		<TemplateCard template={item}>
+		<TemplateCard template={item} href={templateHref(item)}>
 			{#snippet actions()}{@render TemplateActions({ item })}{/snippet}
 		</TemplateCard>
 	{/snippet}
@@ -237,7 +268,7 @@
 			icon={TemplateIcon}
 			title={m.templates_no_templates()}
 			actionLabel={canCreateTemplate ? m.templates_create_template() : undefined}
-			actionHref={canCreateTemplate ? createHref : undefined}
+			actionHref={!picker && canCreateTemplate ? createHref : undefined}
 		/>
 	{/snippet}
 </ArcaneTable>

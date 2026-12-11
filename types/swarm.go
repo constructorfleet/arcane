@@ -255,6 +255,7 @@ type (
 		RunningReplicas      uint64                   `json:"runningReplicas"`
 		StatusObserved       bool                     `json:"statusObserved"`
 		SavedOnly            bool                     `json:"savedOnly,omitempty"`
+		HasPreviousSpec      bool                     `json:"hasPreviousSpec"`
 	}
 
 	SwarmResourceReference struct {
@@ -264,16 +265,17 @@ type (
 	}
 
 	SwarmServiceInspect struct {
-		Spec           jsontext.Value                       `json:"spec" doc:"Native Docker service specification"`
-		CreatedAt      time.Time                            `json:"createdAt"`
-		UpdatedAt      time.Time                            `json:"updatedAt"`
-		UpdateStatus   *swarm.UpdateStatus                  `json:"updateStatus,omitempty"`
-		NetworkDetails map[string]SwarmServiceNetworkDetail `json:"networkDetails,omitempty"`
-		ID             string                               `json:"id"`
-		Endpoint       swarm.Endpoint                       `json:"endpoint"`
-		Nodes          []string                             `json:"nodes,omitempty"`
-		Mounts         []SwarmServiceMount                  `json:"mounts,omitempty"`
-		Version        swarm.Version                        `json:"version"`
+		Spec            jsontext.Value                       `json:"spec" doc:"Native Docker service specification"`
+		CreatedAt       time.Time                            `json:"createdAt"`
+		UpdatedAt       time.Time                            `json:"updatedAt"`
+		UpdateStatus    *swarm.UpdateStatus                  `json:"updateStatus,omitempty"`
+		NetworkDetails  map[string]SwarmServiceNetworkDetail `json:"networkDetails,omitempty"`
+		ID              string                               `json:"id"`
+		Endpoint        swarm.Endpoint                       `json:"endpoint"`
+		Nodes           []string                             `json:"nodes,omitempty"`
+		Mounts          []SwarmServiceMount                  `json:"mounts,omitempty"`
+		Version         swarm.Version                        `json:"version"`
+		HasPreviousSpec bool                                 `json:"hasPreviousSpec"`
 	}
 
 	SwarmServiceNetworkIPAMConfig struct {
@@ -437,6 +439,15 @@ type (
 		NeedsSOPSKey bool   `json:"needsSopsKey,omitempty" readOnly:"true" doc:"The encrypted secret cannot be read with the current SOPS keys"`
 	}
 
+	SwarmStackPruneReport struct {
+		Removed  []SwarmStackFileVersion `json:"removed"`
+		Retained []SwarmStackFileVersion `json:"retained"`
+	}
+	SwarmStackFileVersion struct {
+		Kind    string   `json:"kind"`
+		Name    string   `json:"name"`
+		Reasons []string `json:"reasons,omitempty"`
+	}
 	SwarmStackDeployResponse struct {
 		Name string `json:"name"`
 	}
@@ -693,6 +704,7 @@ func NewSwarmServiceSummary(service swarm.Service, nodeNames []string, networkNa
 		RunningReplicas:   runningReplicas,
 		CompletedReplicas: completedReplicas,
 		StatusObserved:    service.ServiceStatus != nil,
+		HasPreviousSpec:   service.PreviousSpec != nil,
 		Ports:             ports,
 		CreatedAt:         service.CreatedAt,
 		UpdatedAt:         service.UpdatedAt,
@@ -714,13 +726,14 @@ func NewSwarmServiceInspect(service swarm.Service) (SwarmServiceInspect, error) 
 		return SwarmServiceInspect{}, fmt.Errorf("encode native service specification: %w", err)
 	}
 	return SwarmServiceInspect{
-		ID:           service.ID,
-		Version:      service.Version,
-		CreatedAt:    service.CreatedAt,
-		UpdatedAt:    service.UpdatedAt,
-		Spec:         spec,
-		Endpoint:     service.Endpoint,
-		UpdateStatus: service.UpdateStatus,
+		ID:              service.ID,
+		Version:         service.Version,
+		CreatedAt:       service.CreatedAt,
+		UpdatedAt:       service.UpdatedAt,
+		Spec:            spec,
+		Endpoint:        service.Endpoint,
+		UpdateStatus:    service.UpdateStatus,
+		HasPreviousSpec: service.PreviousSpec != nil,
 	}, nil
 }
 

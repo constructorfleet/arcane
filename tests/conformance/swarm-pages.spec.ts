@@ -1538,12 +1538,12 @@ for (const surface of ['list', 'details'] as const) {
 				exact: true
 			})
 			.click();
-		const entry = page.getByRole('menuitem', { name: 'Update Images', exact: true });
+		const entry = page.getByRole('menuitem', { name: 'Pull & Redeploy', exact: true });
 		await expect(entry).toBeVisible();
 		await entry.click();
-		const dialog = page.getByRole('dialog', { name: 'Update Images' });
+		const dialog = page.getByRole('dialog', { name: 'Pull & Redeploy' });
 		await expect(dialog.getByText(/same tag/)).toBeVisible();
-		await dialog.getByRole('button', { name: 'Update Images', exact: true }).click();
+		await dialog.getByRole('button', { name: 'Pull & Redeploy', exact: true }).click();
 		await expect.poll(() => updates).toBe(1);
 		expect(api.mutations).toEqual([]);
 	});
@@ -1980,4 +1980,154 @@ test('Task list warnings highlight affected nodes and group disconnection reason
 	recovered = true;
 	await warning.getByRole('button', { name: 'Retry', exact: true }).click();
 	await expect(warning).toHaveCount(0);
+});
+
+for (const state of ['discovered', 'stopped'] as const) {
+	test(`Stack ${state} state exposes matching saved-source actions`, async ({ page }) => {
+		const saved = state === 'stopped';
+		const stack = {
+			...stackSummary,
+			hasSource: saved,
+			services: saved ? 0 : stackSummary.services
+		};
+		const api = await installResourcePageAPI(page, {
+			responses: {
+				...responses(),
+				'/swarm/stacks': resourcePage([stack]),
+				'/swarm/stacks/observability': { success: true, data: stack }
+			}
+		});
+		if (!saved) {
+			await page.route('**/api/agents/manager-a/swarm/stacks/observability/source', (route) =>
+				route.fulfill({ status: 404, json: { detail: 'No saved source' } })
+			);
+		}
+
+		async function checkLifecycle() {
+			const menu = page.getByRole('menu');
+			for (const name of ['Down', 'Pull & Redeploy']) {
+				await expect(menu.getByRole('menuitem', { name, exact: true })).toHaveCount(0);
+			}
+			await expect(
+				menu.getByRole('menuitem', { name: 'Deploy Saved Source', exact: true })
+			).toHaveCount(saved ? 1 : 0);
+		}
+
+		await page.goto('/swarm/stacks?env=manager-a');
+		await page.getByRole('button', { name: 'Actions for observability', exact: true }).click();
+		await checkLifecycle();
+		await page.goto('/swarm/stacks/observability?env=manager-a&tab=overview');
+		await page.getByRole('button', { name: 'More actions', exact: true }).click();
+		await checkLifecycle();
+		expect(api.mutations).toEqual([]);
+	});
+}
+
+for (const hasPreviousSpec of [true, false]) {
+	test(`Service list and details agree on rollback availability (${hasPreviousSpec})`, async ({
+		page
+	}) => {
+		const mountedService = { ...serviceSummary, hasPreviousSpec };
+		await installResourcePageAPI(page, {
+			responses: {
+				...responses(),
+				'/swarm/services': resourcePage([mountedService]),
+				'/swarm/stacks/observability/services': resourcePage([mountedService]),
+				'/swarm/services/service-1': { success: true, data: { ...serviceInspect, hasPreviousSpec } }
+			}
+		});
+		let requests = 0;
+		await page.route(
+			'**/api/agents/manager-a/swarm/services/service-1?action=rollback',
+			(route) => {
+				expect(route.request().method()).toBe('POST');
+				requests++;
+				return route.fulfill({ json: { success: true, data: {} } });
+			}
+		);
+		for (const [url, menu] of [
+			['/swarm/services?env=manager-a', `Actions for ${serviceSummary.name}`],
+			[
+				'/swarm/stacks/observability?env=manager-a&tab=services',
+				`Actions for ${serviceSummary.name}`
+			],
+			['/swarm/services/service-1?env=manager-a', 'More actions']
+		]) {
+			await page.goto(url);
+			await page.getByRole('button', { name: menu, exact: true }).click();
+			const rollback = page.getByRole('menuitem', { name: 'Rollback', exact: true });
+			if (hasPreviousSpec) {
+				await rollback.click();
+				await page
+					.getByRole('dialog')
+					.getByRole('button', { name: 'Rollback', exact: true })
+					.click();
+			} else {
+				await expect(rollback).toHaveCount(0);
+			}
+		}
+		await expect.poll(() => requests).toBe(hasPreviousSpec ? 3 : 0);
+	});
+}
+
+test('Stack prune report lists removed and retained versions from list and details', async ({
+	page
+}) => {
+	await installResourcePageAPI(page, { responses: responses() });
+	await page.route(
+		'**/api/agents/manager-a/swarm/stacks/observability/prune-file-versions',
+		(route) =>
+			route.fulfill({
+				json: {
+					success: true,
+					data: {
+						removed: [{ kind: 'config', name: 'old-config' }],
+						retained: [{ kind: 'secret', name: 'previous-secret', reasons: ['rollback', 'task'] }]
+					}
+				}
+			})
+	);
+	for (const [url, menu] of [
+		['/swarm/stacks?env=manager-a', 'Actions for observability'],
+		['/swarm/stacks/observability?env=manager-a', 'More actions']
+	]) {
+		await page.goto(url);
+		await page.getByRole('button', { name: menu, exact: true }).click();
+		await page
+			.getByRole('menuitem', { name: 'Prune unused configs and secrets', exact: true })
+			.click();
+		await page
+			.getByRole('dialog')
+			.getByRole('button', { name: 'Prune unused configs and secrets', exact: true })
+			.click();
+		await expect(page.getByRole('heading', { name: 'Prune report', exact: true })).toBeVisible();
+		await expect(page.getByRole('row').filter({ hasText: 'old-config' })).toContainText('Removed');
+		const kept = page.getByRole('row').filter({ hasText: 'previous-secret' });
+		await expect(kept).toContainText('Previous service spec');
+		await expect(kept).toContainText('Swarm task history');
+	}
+});
+
+test('Stack prune report distinguishes an empty result from a directly opened report page', async ({
+	page
+}) => {
+	await installResourcePageAPI(page, { responses: responses() });
+	await page.goto('/swarm/stacks/observability/prune-report?env=manager-a');
+	await expect(
+		page.getByText('Run Prune unused configs and secrets to open a new report.')
+	).toBeVisible();
+	await page.route(
+		'**/api/agents/manager-a/swarm/stacks/observability/prune-file-versions',
+		(route) => route.fulfill({ json: { success: true, data: { removed: [], retained: [] } } })
+	);
+	await page.getByRole('link', { name: /^Back to (Swarm )?stack$/i }).click();
+	await page.getByRole('button', { name: 'More actions', exact: true }).click();
+	await page
+		.getByRole('menuitem', { name: 'Prune unused configs and secrets', exact: true })
+		.click();
+	await page
+		.getByRole('dialog')
+		.getByRole('button', { name: 'Prune unused configs and secrets', exact: true })
+		.click();
+	await expect(page.getByText('No managed config or secret versions were found.')).toBeVisible();
 });

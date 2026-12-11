@@ -36,7 +36,7 @@ export const load: PageLoad = async ({ url, parent }) => {
 		const projectId = result.data?.adoptedSource?.projectId;
 		if (projectId) {
 			const previous = previousResourcePath(url.href, '');
-			const href = resolve(`/(app)/projects/[projectId]?tab=compose&env=${encodeURIComponent(sourceEnvironmentId)}`, {
+			const href = resolve(`/(app)/projects/[projectId]/edit?env=${encodeURIComponent(sourceEnvironmentId)}`, {
 				projectId
 			});
 			redirect(302, previous ? contextualResourceHref(href, new URL(previous, url).href) : href);

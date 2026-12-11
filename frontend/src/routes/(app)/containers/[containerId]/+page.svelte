@@ -679,7 +679,7 @@
 				environmentId={currentEnvId}
 				name={containerDisplayName}
 				type="container"
-				itemState={container.state?.running ? 'running' : 'stopped'}
+				itemState={isContainerPaused ? 'paused' : isContainerRunning ? 'running' : 'stopped'}
 				disableRedeploy={!!container.redeployDisabled}
 				extraActions={containerExtraActions}
 				onActionComplete={refreshContainerDetails}

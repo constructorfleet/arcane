@@ -69,7 +69,7 @@
 	import ServiceNetwork from '../components/service-network.svelte';
 	import ServiceOverview from '../components/service-overview.svelte';
 	import ServiceStorage from '../components/service-storage.svelte';
-	import { confirmForceUpdateService } from '../service-actions.js';
+	import { canRollbackStackService, confirmForceUpdateService, confirmServiceRollback } from '../service-actions.js';
 
 	let { data } = $props();
 	let service = $derived(data?.service as SwarmServiceInspect);
@@ -296,7 +296,7 @@
 					}
 				]
 			: []),
-		...(canUpdateService && stackName && sourceQuery.data
+		...(canRollbackStackService(envId, stackName, ownsSavedSource, service?.hasPreviousSpec)
 			? [
 					{
 						id: 'rollback',
@@ -305,7 +305,14 @@
 						label: m.swarm_service_rollback(),
 						icon: RedeployIcon,
 						disabled: isLoading.rollback,
-						onclick: handleRollback
+						onclick: () =>
+							confirmServiceRollback({
+								id: service.id,
+								name: serviceName,
+								environmentId: envId,
+								setLoading: (loading) => (isLoading.rollback = loading),
+								onSuccess: refreshData
+							})
 					}
 				]
 			: []),
@@ -385,29 +392,6 @@
 		void replaceState(url, page.state);
 		void openEdit(true);
 	});
-
-	function handleRollback() {
-		openConfirmDialog({
-			title: m.swarm_service_rollback_title(),
-			message: m.swarm_service_rollback_confirm({ name: serviceName }),
-			confirm: {
-				label: m.swarm_service_rollback(),
-				destructive: false,
-				action: async () => {
-					isLoading.rollback = true;
-					await handleApiResultWithCallbacks({
-						result: await tryCatch(swarmService.rollbackService(service.id, envId)),
-						message: m.swarm_service_rollback_failed({ name: serviceName }),
-						setLoadingState: (v) => (isLoading.rollback = v),
-						onSuccess: async () => {
-							toast.success(m.swarm_service_rollback_success({ name: serviceName }));
-							await refreshData();
-						}
-					});
-				}
-			}
-		});
-	}
 
 	function handleDelete() {
 		openConfirmDialog({

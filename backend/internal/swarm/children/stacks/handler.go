@@ -456,16 +456,19 @@ func (h *Handler) SetContinuousDeployment(ctx context.Context, input *Continuous
 	}}, nil
 }
 
-func (h *Handler) PruneFileVersions(ctx context.Context, input *GetSwarmStackInput) (*handlerutil.Out[types.MessageResponse], error) {
+func (h *Handler) PruneFileVersions(ctx context.Context, input *GetSwarmStackInput) (*handlerutil.Out[types.SwarmStackPruneReport], error) {
 	permissions, _ := middleware.PermissionsFromContext(ctx)
 	for _, permission := range []string{authz.PermSwarmConfigsDelete, authz.PermSwarmSecretsDelete} {
 		if !permissions.Allows(permission, input.EnvironmentID) {
 			return nil, huma.Error403Forbidden("permission denied: " + permission)
 		}
 	}
-	if err := h.service.pruneFileVersions(ctx, input.EnvironmentID, input.Name); err != nil {
+	report, err := h.service.pruneFileVersions(ctx, input.EnvironmentID, input.Name)
+	if err != nil {
 		return nil, h.mapError(err, "Failed to prune unused configs and secrets")
 	}
 	h.audit(ctx, input.EnvironmentID, "stack.file-versions.prune", "swarm_stack", input.Name, input.Name, map[string]any{})
-	return handlerutil.MessageOutput("Stack file versions pruned", ""), nil
+	return &handlerutil.Out[types.SwarmStackPruneReport]{Body: types.ApiResponse[types.SwarmStackPruneReport]{
+		Success: true, Data: report,
+	}}, nil
 }

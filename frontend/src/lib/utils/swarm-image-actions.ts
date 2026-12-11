@@ -12,7 +12,7 @@ type UpdateSwarmImagesOptions = {
 };
 
 export function confirmUpdateSwarmImages({ target, environmentId, setLoading, onSuccess }: UpdateSwarmImagesOptions) {
-	const label = target.kind === 'stack' ? m.swarm_stack_update_images() : m.swarm_service_update_image();
+	const label = target.kind === 'stack' ? m.compose_pull_redeploy() : m.swarm_service_update_image();
 	confirmAndRun({
 		title: label,
 		message: m.swarm_update_images_confirm(),

@@ -212,6 +212,7 @@
 	const isLifecycleActionPending = $derived(
 		!!(uiLoading.start || uiLoading.stop || uiLoading.restart || uiLoading.redeploy || uiLoading.remove)
 	);
+	const isPaused = $derived(type === 'container' && itemState === 'paused');
 	const isRunning = $derived(itemState === 'running' || (type === 'project' && itemState === 'partially running'));
 	const projectHasBuildDirective = $derived(type === 'project' && hasBuildDirective);
 
@@ -559,7 +560,7 @@
 			disabled: action.disabled || isLifecycleActionPending
 		}));
 
-		if (!archived && !isRunning && canStart) {
+		if (!archived && !isPaused && !isRunning && canStart) {
 			if (type === 'container') {
 				list.push({
 					id: 'start',
@@ -617,7 +618,7 @@
 			});
 		}
 
-		if (!archived && canRedeploy) {
+		if (!archived && !isPaused && canRedeploy) {
 			list.push({
 				id: 'redeploy',
 				action: 'redeploy',

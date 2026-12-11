@@ -514,6 +514,10 @@ func (s *Service) RollbackService(ctx context.Context, serviceID string) (*types
 		return nil, fmt.Errorf("failed to inspect swarm service: %w", err)
 	}
 
+	if serviceResult.Service.PreviousSpec == nil {
+		return nil, errdefs.ErrConflict.WithMessage("This service has no previous configuration to roll back to")
+	}
+
 	updateResult, err := s.docker.Call(ctx, func(ctx context.Context, dockerClient *client.Client) (client.ServiceUpdateResult, error) {
 		return dockerClient.ServiceUpdate(ctx, serviceID, client.ServiceUpdateOptions{
 			Version:  serviceResult.Service.Version,

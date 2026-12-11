@@ -112,9 +112,7 @@ test('Project import saves to the selected host without requesting a deploy', as
 	expect(submitted).toBeUndefined();
 	await page.getByRole('button', { name: 'Save projects', exact: true }).click();
 	await page.getByRole('link', { name: 'Imported · copy', exact: true }).click();
-	await expect(page).toHaveURL(
-		new RegExp(`/projects/${contractProject.id}.*env=worker-b.*tab=compose`)
-	);
+	await expect(page).toHaveURL(new RegExp(`/projects/${contractProject.id}/edit.*env=worker-b`));
 	expect(submitted).toEqual({
 		repositoryId: 'fixture-repo',
 		branch: 'main',
@@ -306,7 +304,7 @@ for (const kind of ['compose', 'stack'] as const) {
 		await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
 		await page.getByRole('button', { name: 'Cancel', exact: true }).click();
 		await expect(page.locator('.cm-content:visible').first()).toContainText('image: nginx:alpine');
-		await page.getByRole('button', { name: 'Deploy from Template', exact: true }).click();
+		await page.getByRole('button', { name: 'Use Template', exact: true }).click();
 		const route =
 			kind === 'compose'
 				? '/projects/new?templateId=fixture-template'
@@ -314,6 +312,22 @@ for (const kind of ['compose', 'stack'] as const) {
 		await expect(page).toHaveURL(new RegExp(route.replace('?', '\\?')));
 		await expect(page.locator('.cm-content:visible').first()).toContainText('image: nginx:alpine');
 		await expect(page.getByRole('status').filter({ hasText: 'Unsaved changes' })).toBeVisible();
+		expect(api.mutations).toEqual([]);
+
+		const editor = kind === 'stack' ? '/swarm/stacks/new' : '/projects/new';
+		await page.goto(editor + '?env=manager-a');
+		await page.getByRole('link', { name: 'Use Template', exact: true }).click();
+		await page
+			.getByRole('link', { name: /^Reusable sample/ })
+			.first()
+			.click();
+		await expect(page).toHaveURL(new RegExp(editor + '\\?'));
+		expect(new URL(page.url()).searchParams.get('templateId')).toBe(template.id);
+		expect(new URL(page.url()).searchParams.get('env')).toBe('manager-a');
+		const draft = page.locator('.cm-content[contenteditable="true"]:visible').first();
+		await expect(draft).toContainText('image: nginx:alpine');
+		await draft.fill('services:\n  web:\n    image: busybox:1.37\n');
+		await expect(draft).toContainText('busybox:1.37');
 		expect(api.mutations).toEqual([]);
 	});
 }
@@ -431,7 +445,7 @@ test('an adopted container opens its saved Compose editor from list and details'
 		0
 	);
 	await page.getByRole('menuitem', { name: 'Edit Project', exact: true }).click();
-	await expect(page).toHaveURL(/\/projects\/project-contract\?.*tab=compose/);
+	await expect(page).toHaveURL(/\/projects\/project-contract\/edit\?/);
 	await expect(page.getByText('All changes saved', { exact: true })).toBeVisible();
 
 	await page.goto('/containers/container-1?env=manager-a');
@@ -439,7 +453,7 @@ test('an adopted container opens its saved Compose editor from list and details'
 	await expect(page.getByRole('link', { name: contractProject.name, exact: true })).toBeVisible();
 	await page.getByRole('button', { name: 'More actions' }).click();
 	await page.getByRole('menuitem', { name: 'Edit Project', exact: true }).click();
-	await expect(page).toHaveURL(/\/projects\/project-contract\?.*tab=compose/);
+	await expect(page).toHaveURL(/\/projects\/project-contract\/edit\?/);
 	expect(api.mutations).toEqual([]);
 });
 
@@ -550,4 +564,35 @@ test('the build context uses the shared folder browser and keeps the selected di
 		'/builds/apps/web'
 	);
 	expect(api.mutations).toEqual([]);
+});
+
+test('paused Containers offer Unpause and Kill on list and details, with Start, Stop, and Restart hidden', async ({
+	page
+}) => {
+	const paused = { ...containerSummary, names: ['paused-container'], state: 'paused' };
+	await installResourcePageAPI(page, {
+		responses: {
+			'/containers': resourcePage([paused]),
+			'/containers/container-1': {
+				success: true,
+				data: {
+					...containerInspect,
+					state: { ...containerInspect.state, status: 'paused', running: true, paused: true }
+				}
+			}
+		}
+	});
+	for (const [url, menu] of [
+		['/containers?env=manager-a', 'Actions for paused-container'],
+		['/containers/container-1?env=manager-a', 'More actions']
+	]) {
+		await page.goto(url);
+		await page.getByRole('button', { name: menu, exact: true }).click();
+		await expect(page.getByRole('menuitem', { name: 'Unpause', exact: true })).toBeVisible();
+		await expect(page.getByRole('menuitem', { name: 'Kill', exact: true })).toBeVisible();
+		await expect(page.getByRole('menuitem', { name: /^(Start|Stop|Restart|Pause)$/ })).toHaveCount(
+			0
+		);
+		await expect(page.getByRole('button', { name: /^(Start|Stop|Restart|Pause)$/ })).toHaveCount(0);
+	}
 });
