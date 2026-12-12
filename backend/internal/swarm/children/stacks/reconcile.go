@@ -69,6 +69,10 @@ func (s *Service) ReconcileStackImport(ctx context.Context, environmentID, name 
 	if err := libswarm.ValidateStackName(name); err != nil {
 		return nil, common.Classify(common.ErrBadRequest, err)
 	}
+	ctx, scopeErr := s.sourceScope(ctx, environmentID)
+	if scopeErr != nil {
+		return nil, scopeErr
+	}
 	ctx, unlock := s.lockSource(IndependentServiceSource(ctx, request.Candidate.ServiceSource))
 	defer unlock()
 	ctx, err := s.clusterSOPS(ctx)
@@ -86,40 +90,13 @@ func (s *Service) ReconcileStackImport(ctx context.Context, environmentID, name 
 	if err != nil && !errdefs.IsNotFound(err) {
 		return nil, err
 	}
-	options := observedComposeOptions{StackName: name}
 	permissions, _ := middleware.PermissionsFromContext(ctx)
-	options.RecoverConfigs = permissions.Allows(authz.PermSwarmConfigsRead, environmentID)
-	if request.Candidate.ServiceSource {
-		if managerErr := s.ensureManager(ctx); managerErr != nil {
-			return nil, managerErr
-		}
-		services, listErr := s.docker.Call(ctx, func(ctx context.Context, dockerClient *client.Client) (client.ServiceListResult, error) {
-			return dockerClient.ServiceList(ctx, client.ServiceListOptions{Filters: make(client.Filters).Add("name", name)})
-		})
-		if listErr != nil {
-			return nil, listErr
-		}
-		for _, service := range services.Items {
-			if service.Spec.Name == name && service.Spec.Labels[types.SwarmStackNamespaceLabel] == "" {
-				options.ServiceID = service.ID
-				break
-			}
-		}
+	candidate, observed, err := s.importObserved(ctx, environmentID, name, request.Candidate,
+		permissions.Allows(authz.PermSwarmConfigsRead, environmentID))
+	if err != nil {
+		return nil, err
 	}
-	var observed *types.SwarmObservedCompose
-	if !request.Candidate.ServiceSource || options.ServiceID != "" {
-		observed, err = s.ObservedCompose(ctx, options)
-		if err != nil && !errdefs.IsNotFound(err) {
-			return nil, err
-		}
-	}
-	candidate := request.Candidate
-	if candidate.ServiceSource && options.ServiceID != "" {
-		candidate.ComposeContent, err = bindImportedService(candidate.ComposeContent, options.ServiceID)
-		if err != nil {
-			return nil, common.Classify(common.ErrBadRequest, err)
-		}
-	}
+
 	identity, err := stackImportIdentity(permissions, environmentID, request)
 	if err != nil {
 		return nil, err
@@ -165,6 +142,52 @@ func (s *Service) ReconcileStackImport(ctx context.Context, environmentID, name 
 		Submitted: map[string]bool{"composeContent": true, "overrideContent": true, "envContent": true, "files": true},
 	})
 	return result, err
+}
+
+func (s *Service) importObserved(
+	ctx context.Context, environmentID, name string, candidate types.SwarmStackSource, recoverConfigs bool,
+) (types.SwarmStackSource, *types.SwarmObservedCompose, error) {
+	options := observedComposeOptions{StackName: name}
+	options.RecoverConfigs = recoverConfigs
+	if _, remote := ctx.Value(clusterSourceScopeKey{}).(string); remote && candidate.ServiceSource {
+		var document map[string]any
+		if err := yaml.Unmarshal([]byte(candidate.ComposeContent), &document); err != nil {
+			return candidate, nil, common.Classify(common.ErrBadRequest, err)
+		}
+		metadata, _ := document["x-hivemind"].(map[string]any)
+		options.ServiceID, _ = metadata["adopted-service"].(string)
+	} else if candidate.ServiceSource {
+		if managerErr := s.ensureManager(ctx); managerErr != nil {
+			return candidate, nil, managerErr
+		}
+		services, listErr := s.docker.Call(ctx, func(ctx context.Context, dockerClient *client.Client) (client.ServiceListResult, error) {
+			return dockerClient.ServiceList(ctx, client.ServiceListOptions{Filters: make(client.Filters).Add("name", name)})
+		})
+		if listErr != nil {
+			return candidate, nil, listErr
+		}
+		for _, service := range services.Items {
+			if service.Spec.Name == name && service.Spec.Labels[types.SwarmStackNamespaceLabel] == "" {
+				options.ServiceID = service.ID
+				break
+			}
+		}
+	}
+	var err error
+	var observed *types.SwarmObservedCompose
+	if !candidate.ServiceSource || options.ServiceID != "" {
+		observed, err = s.readObservedCompose(ctx, environmentID, options)
+		if err != nil && !errdefs.IsNotFound(err) {
+			return candidate, nil, err
+		}
+	}
+	if candidate.ServiceSource && options.ServiceID != "" {
+		candidate.ComposeContent, err = bindImportedService(candidate.ComposeContent, options.ServiceID)
+		if err != nil {
+			return candidate, nil, common.Classify(common.ErrBadRequest, err)
+		}
+	}
+	return candidate, observed, nil
 }
 
 func stackImportIdentity(permissions *authz.PermissionSet, environmentID string, request types.StackImportReconciliation) (*libswarm.SourceAgeIdentity, error) {

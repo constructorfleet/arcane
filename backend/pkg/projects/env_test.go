@@ -312,36 +312,18 @@ func TestFormatEnvMapInternal_RoundTripsValues(t *testing.T) {
 	}
 }
 
-func TestReadProjectEnvState(t *testing.T) {
-	t.Run("direct mode uses .env as editable source", func(t *testing.T) {
-		projectDir := t.TempDir()
-		require.NoError(t, os.WriteFile(filepath.Join(projectDir, EffectiveEnvFileName), []byte("FOO=bar\n"), fs.FilePerm))
+func TestReadProjectEnvStateUsesDotEnv(t *testing.T) {
+	projectDir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(projectDir, EffectiveEnvFileName), []byte("FOO=effective\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(projectDir, GitSourceEnvFileName), []byte("FOO=git\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(projectDir, "project.env"), []byte("FOO=service-only\n"), 0o600))
 
-		state, err := ReadProjectEnvState(t.Context(), projectDir)
-		require.NoError(t, err)
-		assert.Equal(t, ProjectEnvModeDirect, state.Mode)
-		assert.Equal(t, EffectiveEnvFileName, state.EditableFileName)
-		assert.Equal(t, "FOO=bar\n", state.EditableContent)
-		assert.False(t, state.HasGitSource)
-		assert.False(t, state.HasOverride)
-	})
-
-	t.Run("override mode exposes project.env and git source separately", func(t *testing.T) {
-		projectDir := t.TempDir()
-		require.NoError(t, os.WriteFile(filepath.Join(projectDir, EffectiveEnvFileName), []byte("A=1\nB=2\n"), fs.FilePerm))
-		require.NoError(t, os.WriteFile(filepath.Join(projectDir, GitSourceEnvFileName), []byte("A=1\n"), fs.FilePerm))
-		require.NoError(t, os.WriteFile(filepath.Join(projectDir, OverrideEnvFileName), []byte("B=2\n"), fs.FilePerm))
-
-		state, err := ReadProjectEnvState(t.Context(), projectDir)
-		require.NoError(t, err)
-		assert.Equal(t, ProjectEnvModeOverride, state.Mode)
-		assert.Equal(t, OverrideEnvFileName, state.EditableFileName)
-		assert.Equal(t, "B=2\n", state.EditableContent)
-		assert.True(t, state.HasGitSource)
-		assert.Equal(t, "A=1\n", state.GitContent)
-		assert.True(t, state.HasOverride)
-		assert.Equal(t, "A=1\nB=2\n", state.EffectiveContent)
-	})
+	state, err := ReadProjectEnvState(t.Context(), projectDir)
+	require.NoError(t, err)
+	require.True(t, state.HasEffective)
+	require.Equal(t, "FOO=effective\n", state.DirectContent)
+	require.True(t, state.HasGitSource)
+	require.Equal(t, "FOO=git\n", state.GitContent)
 }
 
 func TestParseComposeEnvOptions(t *testing.T) {

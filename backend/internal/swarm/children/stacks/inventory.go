@@ -35,6 +35,10 @@ func (h *Handler) ManagedStorage(ctx context.Context, input *struct {
 }
 
 func (s *Service) storageInventory(ctx context.Context, env string) (types.ManagedSwarmStorage, error) {
+	ctx, scopeErr := s.sourceScope(ctx, env)
+	if scopeErr != nil {
+		return types.ManagedSwarmStorage{}, scopeErr
+	}
 	ctx, unlock := s.lockSource(ctx)
 	defer unlock()
 	root, directories := s.stackSourceDirectories(ctx, env)
@@ -46,6 +50,9 @@ func (s *Service) storageInventory(ctx context.Context, env string) (types.Manag
 		return result, err
 	}
 	if store != nil {
+		if refreshErr := store.refresh(ctx); refreshErr != nil {
+			return result, refreshErr
+		}
 		result.Backend = "git"
 		result.Branch = store.branch.Short()
 		if store.upstream.IsBranch() {

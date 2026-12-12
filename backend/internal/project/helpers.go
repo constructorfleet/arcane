@@ -14,7 +14,6 @@ import (
 	buildtypes "kit.getarcane.app/builds/types"
 
 	"getarcane.dev/arcane/v3/internal/imageupdate"
-	projectsync "getarcane.dev/arcane/v3/internal/project/children/sync"
 	"getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/pkg/projects"
 	"getarcane.dev/types/v3"
@@ -216,6 +215,5 @@ func projectEnvDetails(ctx context.Context, projectPath string) (string, bool, e
 	if err != nil {
 		return "", false, fmt.Errorf("failed to read project env state: %w", err)
 	}
-	content, err := projectsync.ResolveStoredEffectiveEnvContent(envState)
-	return content, envState.HasEffective || envState.HasGitSource || envState.HasOverride, err
+	return envState.DirectContent, envState.HasEffective, nil
 }

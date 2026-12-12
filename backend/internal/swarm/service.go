@@ -149,7 +149,24 @@ func NewSwarmService(p SwarmServiceParams) *SwarmService {
 		EnvironmentService: p.EnvironmentService,
 		Tunnels:            p.Tunnels,
 	})
+	var clusterResolver, executorResolver func(context.Context, string) (string, error)
+	if p.Config != nil && p.Config.ControlPlane {
+		clusterResolver = s.clusterSOPSTarget
+		executorResolver = func(ctx context.Context, clusterID string) (string, error) {
+			env, err := s.FindClusterManagerEnvironment(ctx, clusterID)
+			if err != nil {
+				return "", err
+			}
+			if !env.IsPresent() {
+				return "", ErrClusterManagerUnreachable
+			}
+			return env.MustGet(), nil
+		}
+	}
 	s.stacks = stacks.NewService(stacks.ServiceParams{
+		AgentMode:        p.Config != nil && p.Config.AgentEnabled,
+		ResolveCluster:   clusterResolver,
+		FindExecutor:     executorResolver,
 		DB:               p.DB,
 		Environments:     p.EnvironmentService,
 		GitRepositories:  p.GitRepositories,
@@ -164,9 +181,6 @@ func NewSwarmService(p SwarmServiceParams) *SwarmService {
 	})
 	s.configs = configs.NewService(p.DockerService, s.ensureSwarmManager)
 	s.secrets = secrets.NewService(p.DockerService, s.ensureSwarmManager)
-	if p.EnvironmentService != nil && p.Config != nil && !p.Config.AgentEnabled {
-		p.EnvironmentService.SetSwarmSOPSSync(s.syncClusterSOPSKeys)
-	}
 	return s
 }
 
@@ -179,52 +193,18 @@ func (s *SwarmService) DeployStack(ctx context.Context, environmentID string, re
 }
 
 func (s *SwarmService) GetStackSource(ctx context.Context, environmentID, name string, serviceSource bool) (*types.SwarmStackSource, error) {
-	if environmentID == "" || environmentID == environment.LocalEnvironmentID {
-		return s.stacks.GetStackSource(stacks.IndependentServiceSource(ctx, serviceSource), environmentID, name)
-	}
-	target, err := s.environmentService.GetEnvironmentByID(ctx, environmentID)
-	if err != nil {
-		return nil, err
-	}
-	endpoint := "/api/agents/0/swarm/stacks/" + url.PathEscape(name) + "/source"
-	if serviceSource {
-		endpoint += "?serviceSource=true"
-	}
-	var response types.ApiResponse[types.SwarmStackSource]
-	if proxyErr := s.environmentService.ProxyJSONRequestForEnvironment(ctx, *target, http.MethodGet, endpoint, nil, &response); proxyErr != nil {
-		return nil, proxyErr
-	}
-	return &response.Data, nil
+	return s.stacks.GetStackSource(stacks.IndependentServiceSource(ctx, serviceSource), environmentID, name)
 }
 
 func (s *SwarmService) CreateStackSource(ctx context.Context, environmentID, name string, source types.SwarmStackSource) (*types.SwarmStackSource, error) {
-	if environmentID == "" || environmentID == environment.LocalEnvironmentID {
-		return s.stacks.CreateStackSource(stacks.IndependentServiceSource(ctx, source.ServiceSource), environmentID, name, source)
-	}
-	target, err := s.environmentService.GetEnvironmentByID(ctx, environmentID)
-	if err != nil {
-		return nil, err
-	}
-	body, err := json.Marshal(source)
-	if err != nil {
-		return nil, err
-	}
-	endpoint := "/api/agents/0/swarm/stacks/" + url.PathEscape(name) + "/source"
-	if source.ServiceSource {
-		endpoint += "?serviceSource=true"
-	}
-	var response types.ApiResponse[types.SwarmStackSource]
-	if proxyErr := s.environmentService.ProxyJSONRequestForEnvironment(ctx, *target, http.MethodPost, endpoint, body, &response); proxyErr != nil {
-		return nil, proxyErr
-	}
-	return &response.Data, nil
+	return s.stacks.CreateStackSource(stacks.IndependentServiceSource(ctx, source.ServiceSource), environmentID, name, source)
 }
 
 func (s *SwarmService) ReconcileStackImport(ctx context.Context, environmentID, name string, request types.StackImportReconciliation) (*types.StackImportResult, error) {
 	if err := stacks.CheckStackImportPermission(ctx, environmentID, request); err != nil {
 		return nil, err
 	}
-	result, err := s.reconcileStackImport(ctx, environmentID, name, request)
+	result, err := s.stacks.ReconcileStackImport(ctx, environmentID, name, request)
 	if err != nil || len(result.Review.NeedsDeploymentKey) == 0 ||
 		(request.ReviewRevision != "" && result.Source != nil) {
 		return result, err
@@ -233,31 +213,11 @@ func (s *SwarmService) ReconcileStackImport(ctx context.Context, environmentID, 
 	if keyErr := s.ensureImportDeploymentKey(ctx, environmentID); keyErr != nil {
 		return nil, keyErr
 	}
-	result, err = s.reconcileStackImport(ctx, environmentID, name, request)
+	result, err = s.stacks.ReconcileStackImport(ctx, environmentID, name, request)
 	if err == nil && request.ReviewRevision != "" && result.Source == nil {
 		return nil, common.Classify(common.ErrBadRequest, errors.New("the cluster deployment keys could not protect the secret replacements"))
 	}
 	return result, err
-}
-
-func (s *SwarmService) reconcileStackImport(ctx context.Context, environmentID, name string, request types.StackImportReconciliation) (*types.StackImportResult, error) {
-	if environmentID == "" || environmentID == environment.LocalEnvironmentID {
-		return s.stacks.ReconcileStackImport(ctx, environmentID, name, request)
-	}
-	target, err := s.environmentService.GetEnvironmentByID(ctx, environmentID)
-	if err != nil {
-		return nil, err
-	}
-	body, err := json.Marshal(request)
-	if err != nil {
-		return nil, err
-	}
-	endpoint := "/api/agents/0/swarm/stacks/" + url.PathEscape(name) + "/source/reconcile"
-	var response types.ApiResponse[types.StackImportResult]
-	if proxyErr := s.environmentService.ProxyJSONRequestForEnvironment(ctx, *target, http.MethodPost, endpoint, body, &response); proxyErr != nil {
-		return nil, proxyErr
-	}
-	return &response.Data, nil
 }
 
 func (s *SwarmService) RemoveStack(ctx context.Context, environmentID, stackName string) error {

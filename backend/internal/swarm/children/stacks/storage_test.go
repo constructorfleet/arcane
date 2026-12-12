@@ -179,3 +179,38 @@ func TestManagedStoragePublishesStackAndServiceBundles(t *testing.T) {
 		}
 	}
 }
+
+func TestManagedStorageListsBundlesAddedToItsGitBranch(t *testing.T) {
+	ctx := t.Context()
+	checkout, remoteURL, _ := newManagedGitCheckout(t)
+	t.Setenv("ARCANE_SWARM_STACK_SOURCES_DIRECTORY", checkout)
+	db := setupSwarmServiceTestDB(t)
+	require.NoError(t, db.AutoMigrate(&gitrepo.GitRepository{}))
+	cfg, err := newSettingsServiceForSwarmTest(t, ctx, db)
+	require.NoError(t, err)
+	svc := NewService(ServiceParams{SettingsService: cfg, GitRepositories: gitrepo.NewGitRepositoryService(db, t.TempDir(), nil, cfg)})
+	record := gitrepo.GitRepository{Name: "Fixture", URL: remoteURL, AuthType: "none", Enabled: true, Uses: []string{"storage"}}
+	require.NoError(t, db.Create(&record).Error)
+
+	writer := t.TempDir()
+	repository, err := git.PlainClone(writer, false, &git.CloneOptions{URL: remoteURL})
+	require.NoError(t, err)
+	const source = "stacks/existing/compose/compose.yml"
+	require.NoError(t, os.MkdirAll(filepath.Dir(filepath.Join(writer, source)), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(writer, source), []byte("services:\n  app:\n    image: busybox:1.37\n"), 0o600))
+	tree, err := repository.Worktree()
+	require.NoError(t, err)
+	_, err = tree.Add(source)
+	require.NoError(t, err)
+	_, err = tree.Commit("Save existing bundle", &git.CommitOptions{
+		Author: &object.Signature{Name: "Fixture", Email: "fixture@example.invalid", When: time.Now()},
+	})
+	require.NoError(t, err)
+	require.NoError(t, repository.PushContext(ctx, &git.PushOptions{}))
+	require.NoFileExists(t, filepath.Join(checkout, source))
+
+	inventory, err := svc.storageInventory(ctx, "0")
+	require.NoError(t, err)
+	require.Equal(t, []string{"existing"}, inventory.Stacks)
+	require.FileExists(t, filepath.Join(checkout, source))
+}

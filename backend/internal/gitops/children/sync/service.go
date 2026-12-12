@@ -688,7 +688,7 @@ func (s *Service) syncProjectDirectory(
 		}
 	}()
 
-	// Reserved root env files are HiveMind's bookkeeping and only come from the env merge, which takes a committed .env as its git source.
+	// Reserved root env files are HiveMind-managed files. A committed .env supplies the environment for the pull.
 	for _, file := range syncFiles {
 		switch {
 		case !slices.Contains(projects.ReservedRootEnvFiles, file.RelativePath):
@@ -697,7 +697,7 @@ func (s *Service) syncProjectDirectory(
 		case file.RelativePath == projects.EffectiveEnvFileName:
 			stage.gitEnvContent = new(string(file.Content))
 		default:
-			slog.WarnContext(ctx, "dropping reserved HiveMind env file from git payload; will be re-derived from override merge", "path", file.RelativePath)
+			slog.WarnContext(ctx, "ignoring managed environment metadata in repository payload", "path", file.RelativePath)
 		}
 	}
 	if sync.EnvContent != nil {
@@ -754,11 +754,11 @@ func prepareStageFromProject(ctx context.Context, projectsDir string, stage *sta
 		staleFiles = stale
 	}
 	stage.backupScope.Paths = slices.Concat(stage.syncedFiles, stage.oldSyncedFiles, staleFiles,
-		[]string{projects.EffectiveEnvFileName, projects.GitSourceEnvFileName, projects.OverrideEnvFileName})
+		[]string{projects.EffectiveEnvFileName, projects.GitSourceEnvFileName})
 	if linkErr := linkProjectIntoStage(ctx, stage.project.Path, stage.stagePath, stage.backupScope.Paths); linkErr != nil {
 		return fmt.Errorf("failed to stage current project files: %w", linkErr)
 	}
-	if _, seedErr := seedStageEnvFromDir(ctx, stage.project.Path, projectsDir, stage.stagePath); seedErr != nil {
+	if seedErr := seedStageEnvFromDir(ctx, stage.project.Path, projectsDir, stage.stagePath); seedErr != nil {
 		return seedErr
 	}
 	if stage.partial {
@@ -784,19 +784,7 @@ func (s *Service) seedStageEnvFromCandidateDir(ctx context.Context, sync *projec
 	if !entry.IsDirectory {
 		return nil
 	}
-	state, err := seedStageEnvFromDir(ctx, candidatePath, projectsDir, stagePath)
-	if err != nil || state.HasEffective || (!state.HasGitSource && !state.HasOverride) {
-		return err
-	}
-	// Only .env.git and/or project.env exist, so derive .env from them.
-	merged, err := projects.BuildEffectiveEnvContent(state.GitContent, state.OverrideContent)
-	if err != nil {
-		return fmt.Errorf("build effective env from pre-existing project: %w", err)
-	}
-	if writeErr := projects.WriteProjectFile(ctx, projectsDir, stagePath, projects.EffectiveEnvFileName, merged); writeErr != nil {
-		return fmt.Errorf("seed stage .env: %w", writeErr)
-	}
-	return nil
+	return seedStageEnvFromDir(ctx, candidatePath, projectsDir, stagePath)
 }
 
 func (s *Service) DirectoryProject(ctx context.Context, sync *projectpkg.GitOpsSync) (*projectpkg.Project, error) {
@@ -1201,27 +1189,22 @@ func plannedAncestor(expected map[string]string, file string) bool {
 	return false
 }
 
-func seedStageEnvFromDir(ctx context.Context, sourceDir, projectsDir, stagePath string) (projects.ProjectEnvState, error) {
+func seedStageEnvFromDir(ctx context.Context, sourceDir, projectsDir, stagePath string) error {
 	state, err := projects.ReadProjectEnvState(ctx, sourceDir)
 	if err != nil {
-		return state, fmt.Errorf("read env files from %s: %w", sourceDir, err)
+		return fmt.Errorf("read env files from %s: %w", sourceDir, err)
 	}
 	if state.HasGitSource {
 		if writeProjectFileErr := projects.WriteProjectFile(ctx, projectsDir, stagePath, projects.GitSourceEnvFileName, state.GitContent); writeProjectFileErr != nil {
-			return state, fmt.Errorf("seed stage .env.git: %w", writeProjectFileErr)
-		}
-	}
-	if state.HasOverride {
-		if writeOverrideEnvErr := projects.WriteProjectFile(ctx, projectsDir, stagePath, projects.OverrideEnvFileName, state.OverrideContent); writeOverrideEnvErr != nil {
-			return state, fmt.Errorf("seed stage project.env: %w", writeOverrideEnvErr)
+			return fmt.Errorf("seed stage .env.git: %w", writeProjectFileErr)
 		}
 	}
 	if state.HasEffective {
 		if writeEffectiveEnvErr := projects.WriteProjectFile(ctx, projectsDir, stagePath, projects.EffectiveEnvFileName, state.DirectContent); writeEffectiveEnvErr != nil {
-			return state, fmt.Errorf("seed stage .env: %w", writeEffectiveEnvErr)
+			return fmt.Errorf("seed stage .env: %w", writeEffectiveEnvErr)
 		}
 	}
-	return state, nil
+	return nil
 }
 
 func linkProjectIntoStage(ctx context.Context, livePath, stagePath string, scopePaths []string) error {

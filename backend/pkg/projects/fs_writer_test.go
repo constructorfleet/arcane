@@ -194,7 +194,7 @@ func TestWriteProjectFile_StillRejectsNonEnvSymlink(t *testing.T) {
 
 			targetPath := filepath.Join(t.TempDir(), "compose.yaml")
 			require.NoError(t, os.WriteFile(targetPath, []byte("services: {}\n"), 0o600))
-			fileName := kit.Ternary(writer == "project", OverrideEnvFileName, DefaultComposeFileName)
+			fileName := kit.Ternary(writer == "project", "project.env", DefaultComposeFileName)
 			linkPath := filepath.Join(projectDir, fileName)
 			if err := os.Symlink(targetPath, linkPath); err != nil {
 				t.Skipf("symlink creation is unavailable: %v", err)

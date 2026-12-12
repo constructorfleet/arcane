@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log/slog"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"kit.getarcane.app"
@@ -34,121 +33,31 @@ type (
 		gitEnvContent *string
 		// EffectiveContent is the merged .env content, or nil when none is kept.
 		EffectiveContent *string
-		overrideContent  string
 		State            projects.ProjectEnvState
 	}
 )
 
 func PersistEffectiveEnvContent(ctx context.Context, projectPath, projectsDirectory, envContent string) error {
+	entry, err := (acfs.Host{}).Stat(ctx, filepath.Join(projectPath, projects.EffectiveEnvFileName), acfstypes.StatOptions{FollowFinal: true})
+	if err == nil && entry.IsDirectory {
+		return errors.New("cannot save environment: .env is a directory")
+	}
 	state, err := projects.ReadProjectEnvState(ctx, projectPath)
 	if err != nil {
 		return fmt.Errorf("read project env state: %w", err)
 	}
-
-	// WriteManagedEnvFile skips unreadable paths for git sync; an explicit env save would be dropped silently.
-	for _, name := range kit.Ternary(
-		state.HasGitSource,
-		[]string{projects.EffectiveEnvFileName, projects.OverrideEnvFileName},
-		[]string{projects.EffectiveEnvFileName},
-	) {
-		if entry, statErr := (acfs.Host{}).Stat(ctx, filepath.Join(projectPath, name), acfstypes.StatOptions{FollowFinal: true}); statErr == nil && entry.IsDirectory {
-			return fmt.Errorf("cannot save environment: %s is a directory", name)
-		}
-	}
-
-	if state.HasGitSource && state.HasEffective && envContent == state.EffectiveContent {
-		storedEffectiveContent, buildErr := projects.BuildEffectiveEnvContent(state.GitContent, state.OverrideContent)
-		if buildErr == nil && envContent == storedEffectiveContent {
-			return nil
-		}
-	}
-
-	if !state.HasGitSource {
-		if state.HasOverride {
-			if removeProjectFileErr := projects.RemoveProjectFile(ctx, projectsDirectory, projectPath, projects.OverrideEnvFileName); removeProjectFileErr != nil {
-				return removeProjectFileErr
-			}
-		}
-		return projects.WriteManagedEnvFile(ctx, projectsDirectory, projectPath, projects.EffectiveEnvFileName, state.EffectiveUnreadable, envContent)
-	}
-
-	overrideContent, err := projects.BuildOverrideEnvContent(state.GitContent, envContent)
-	if err != nil {
-		return fmt.Errorf("build override env content: %w", err)
-	}
-
-	effectiveContent, err := projects.BuildEffectiveEnvContent(state.GitContent, overrideContent)
-	if err != nil {
-		return fmt.Errorf("build effective env content: %w", err)
-	}
-
-	if writeManagedEnvFileErr := projects.WriteManagedEnvFile(
-		ctx,
-		projectsDirectory,
-		projectPath,
-		projects.EffectiveEnvFileName,
-		state.EffectiveUnreadable,
-		effectiveContent,
-	); writeManagedEnvFileErr != nil {
-		return writeManagedEnvFileErr
-	}
-
-	return projects.WriteManagedEnvFile(ctx, projectsDirectory, projectPath, projects.OverrideEnvFileName, state.OverrideUnreadable, overrideContent)
-}
-
-func ResolveStoredEffectiveEnvContent(state projects.ProjectEnvState) (string, error) {
-	if state.HasEffective {
-		return state.EffectiveContent, nil
-	}
-	if state.HasGitSource || state.HasOverride {
-		effectiveContent, err := projects.BuildEffectiveEnvContent(state.GitContent, state.OverrideContent)
-		if err != nil {
-			return "", fmt.Errorf("build effective env content: %w", err)
-		}
-		return effectiveContent, nil
-	}
-	return state.DirectContent, nil
+	return projects.WriteManagedEnvFile(ctx, projectsDirectory, projectPath, projects.EffectiveEnvFileName, state.EffectiveUnreadable, envContent)
 }
 
 func effectiveEnvContentForUpdate(ctx context.Context, projectPath string, envContent *string) (*string, error) {
 	if envContent != nil {
 		return envContent, nil
 	}
-
-	// A sync without git env content resolves exactly the stored effective content.
-	update, err := PrepareGitSyncEnvUpdate(ctx, projectPath, nil)
-	if err != nil {
+	state, err := projects.ReadProjectEnvState(ctx, projectPath)
+	if err != nil || !state.HasEffective {
 		return nil, err
 	}
-	return update.EffectiveContent, nil
-}
-
-func ensureEffectiveEnvFile(ctx context.Context, projectPath, projectsDirectory string) error {
-	state, err := projects.ReadProjectEnvState(ctx, projectPath)
-	if err != nil {
-		return fmt.Errorf("read project env state: %w", err)
-	}
-
-	if !state.HasGitSource {
-		if state.HasOverride {
-			if removeProjectFileErr := projects.RemoveProjectFile(ctx, projectsDirectory, projectPath, projects.OverrideEnvFileName); removeProjectFileErr != nil {
-				return removeProjectFileErr
-			}
-			effectiveContent, resolveStoredEffectiveEnvContentErr := ResolveStoredEffectiveEnvContent(state)
-			if resolveStoredEffectiveEnvContentErr != nil {
-				return resolveStoredEffectiveEnvContentErr
-			}
-			return projects.WriteManagedEnvFile(ctx, projectsDirectory, projectPath, projects.EffectiveEnvFileName, state.EffectiveUnreadable, effectiveContent)
-		}
-		return nil
-	}
-
-	effectiveContent, err := projects.BuildEffectiveEnvContent(state.GitContent, state.OverrideContent)
-	if err != nil {
-		return fmt.Errorf("build effective env content: %w", err)
-	}
-
-	return projects.WriteManagedEnvFile(ctx, projectsDirectory, projectPath, projects.EffectiveEnvFileName, state.EffectiveUnreadable, effectiveContent)
+	return &state.DirectContent, nil
 }
 
 func PersistUpdatedProjectFiles(ctx context.Context, req ProjectFilesUpdate) error {
@@ -191,10 +100,6 @@ func PersistUpdatedProjectFiles(ctx context.Context, req ProjectFilesUpdate) err
 		if persistErr := PersistEffectiveEnvContent(ctx, req.ProjectPath, req.ProjectRoot, *req.EnvContent); persistErr != nil {
 			return fmt.Errorf("failed to save project files: %w", persistErr)
 		}
-	} else if req.ComposeContent != nil {
-		if ensureErr := ensureEffectiveEnvFile(ctx, req.ProjectPath, req.ProjectRoot); ensureErr != nil {
-			return fmt.Errorf("failed to save project files: %w", ensureErr)
-		}
 	}
 	if req.ComposeContent != nil {
 		if writeErr := projects.WriteComposeFile(ctx, projects.ComposeFileWrite{
@@ -220,46 +125,32 @@ func PrepareGitSyncEnvUpdate(ctx context.Context, projectPath string, gitEnvCont
 	}
 
 	if gitEnvContent == nil {
-		effectiveContent, resolveStoredEffectiveEnvContentErr := ResolveStoredEffectiveEnvContent(state)
-		if resolveStoredEffectiveEnvContentErr != nil {
-			return GitSyncEnvUpdate{}, resolveStoredEffectiveEnvContentErr
-		}
 		return GitSyncEnvUpdate{
 			State:            state,
-			EffectiveContent: kit.Ternary(effectiveContent == "" && !state.HasEffective && !state.HasGitSource && !state.HasOverride, nil, &effectiveContent),
+			EffectiveContent: kit.Ternary(state.HasEffective, &state.DirectContent, nil),
 		}, nil
 	}
 
-	overrideContent, err := func() (string, error) {
-		switch {
-		case state.HasGitSource:
-			content, buildErr := projects.BuildOverrideEnvContent(state.GitContent, state.OverrideContent)
-			return content, kit.Ternary(buildErr == nil, nil, fmt.Errorf("build override env content: %w", buildErr))
-		case state.HasOverride:
-			storedContent, resolveErr := ResolveStoredEffectiveEnvContent(state)
-			if resolveErr != nil {
-				return "", resolveErr
-			}
-			content, buildErr := projects.BuildOverrideEnvContent(*gitEnvContent, storedContent)
-			return content, kit.Ternary(buildErr == nil, nil, fmt.Errorf("build override env content: %w", buildErr))
-		case strings.TrimSpace(state.DirectContent) != "":
-			content, buildErr := projects.BuildAdditiveOverrideEnvContent(*gitEnvContent, state.DirectContent)
-			return content, kit.Ternary(buildErr == nil, nil, fmt.Errorf("build override env content: %w", buildErr))
+	// A repository pull can keep local edits by comparing the current .env
+	// with the previous Git revision. Compose only consumes the resulting .env.
+	var changes string
+	if state.HasEffective {
+		if state.HasGitSource {
+			changes, err = projects.BuildOverrideEnvContent(state.GitContent, state.DirectContent)
+		} else {
+			changes, err = projects.BuildAdditiveOverrideEnvContent(*gitEnvContent, state.DirectContent)
 		}
-		return "", nil
-	}()
-	if err != nil {
-		return GitSyncEnvUpdate{}, err
 	}
-
-	effectiveContent, err := projects.BuildEffectiveEnvContent(*gitEnvContent, overrideContent)
+	if err != nil {
+		return GitSyncEnvUpdate{}, fmt.Errorf("compare project environment with Git: %w", err)
+	}
+	effectiveContent, err := projects.BuildEffectiveEnvContent(*gitEnvContent, changes)
 	if err != nil {
 		return GitSyncEnvUpdate{}, fmt.Errorf("build effective env content: %w", err)
 	}
 	return GitSyncEnvUpdate{
 		State:            state,
 		gitEnvContent:    gitEnvContent,
-		overrideContent:  overrideContent,
 		EffectiveContent: &effectiveContent,
 	}, nil
 }
@@ -271,12 +162,7 @@ func PersistGitSyncEnvFiles(ctx context.Context, projectPath, projectsDirectory 
 				return err
 			}
 		}
-		if update.State.HasOverride {
-			if err := projects.RemoveProjectFile(ctx, projectsDirectory, projectPath, projects.OverrideEnvFileName); err != nil {
-				return err
-			}
-		}
-		if update.EffectiveContent != nil || update.State.HasEffective || update.State.HasGitSource || update.State.HasOverride {
+		if update.EffectiveContent != nil {
 			return projects.WriteManagedEnvFile(ctx, projectsDirectory, projectPath, projects.EffectiveEnvFileName, update.State.EffectiveUnreadable, kit.FromPtr(update.EffectiveContent))
 		}
 		if update.State.EffectiveUnreadable {
@@ -293,10 +179,7 @@ func PersistGitSyncEnvFiles(ctx context.Context, projectPath, projectsDirectory 
 	if err := projects.WriteManagedEnvFile(ctx, projectsDirectory, projectPath, projects.EffectiveEnvFileName, update.State.EffectiveUnreadable, *update.EffectiveContent); err != nil {
 		return err
 	}
-	if err := projects.WriteManagedEnvFile(ctx, projectsDirectory, projectPath, projects.GitSourceEnvFileName, update.State.GitSourceUnreadable, *update.gitEnvContent); err != nil {
-		return err
-	}
-	return projects.WriteManagedEnvFile(ctx, projectsDirectory, projectPath, projects.OverrideEnvFileName, update.State.OverrideUnreadable, update.overrideContent)
+	return projects.WriteManagedEnvFile(ctx, projectsDirectory, projectPath, projects.GitSourceEnvFileName, update.State.GitSourceUnreadable, *update.gitEnvContent)
 }
 
 func ApplyGitSyncEnv(ctx context.Context, projectPath, projectsDirectory string, gitEnvContent *string) (before, after string, err error) {

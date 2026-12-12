@@ -98,9 +98,12 @@ func (s *Service) clusterSOPS(ctx context.Context) (context.Context, error) {
 	if !hasKeys {
 		return context.WithValue(ctx, clusterSOPSContextKey{}, scope), nil
 	}
-	clusterID, err := s.LocalManagerClusterID(ctx)
-	if err != nil {
-		return ctx, err
+	clusterID, _ := ctx.Value(clusterSourceScopeKey{}).(string)
+	if clusterID == "" {
+		clusterID, err = s.LocalManagerClusterID(ctx)
+		if err != nil {
+			return ctx, err
+		}
 	}
 	keys, recipients, err := s.ClusterSOPSIdentities(ctx, clusterID)
 	if err != nil {

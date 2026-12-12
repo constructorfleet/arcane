@@ -699,3 +699,7 @@ func TestControlPlaneRoutesProjectImportToManager(t *testing.T) {
 	assert.True(t, called)
 	assert.Equal(t, http.StatusNoContent, response.Code)
 }
+
+func TestManagedStorageInventoryRunsOnTheControlPlane(t *testing.T) {
+	assert.True(t, IsManagerLocalPath(http.MethodGet, "/swarm/managed-storage"))
+}

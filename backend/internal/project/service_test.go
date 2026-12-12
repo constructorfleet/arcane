@@ -3664,7 +3664,7 @@ func TestProjectService_UpdateProject_DoesNotResolveHostEnvThroughGlobalEnvDurin
 	assert.Contains(t, err.Error(), "invalid compose file")
 }
 
-func TestProjectService_UpdateProject_DerivesProjectOverrideEnvWhenGitSourceExists(t *testing.T) {
+func TestProjectService_UpdateProject_DoesNotCreateOverrideEnv(t *testing.T) {
 	db := setupProjectTestDB(t)
 	ctx := t.Context()
 
@@ -3714,9 +3714,7 @@ func TestProjectService_UpdateProject_DerivesProjectOverrideEnvWhenGitSourceExis
 	require.NoError(t, err)
 	require.NotNil(t, updated)
 
-	overrideBytes, readErr := os.ReadFile(filepath.Join(projectPath, "project.env"))
-	require.NoError(t, readErr)
-	assert.Equal(t, "LOCAL_ONLY=example\n", string(overrideBytes))
+	require.NoFileExists(t, filepath.Join(projectPath, "project.env"))
 
 	effectiveBytes, readErr := os.ReadFile(filepath.Join(projectPath, ".env"))
 	require.NoError(t, readErr)
@@ -3791,7 +3789,7 @@ func TestProjectService_UpdateProject_UnchangedGitEnvLeavesFilesUntouched(t *tes
 	assert.Equal(t, overrideContent, string(overrideBytes))
 }
 
-func TestProjectService_PersistEffectiveEnvContent_RemovesStaleOverrideWithoutGitSource(t *testing.T) {
+func TestProjectService_PersistEffectiveEnvContent_PreservesBackingFile(t *testing.T) {
 	projectsDir := t.TempDir()
 	projectPath := filepath.Join(projectsDir, "direct-env")
 	require.NoError(t, os.MkdirAll(projectPath, 0o755))
@@ -3806,11 +3804,12 @@ func TestProjectService_PersistEffectiveEnvContent_RemovesStaleOverrideWithoutGi
 	require.NoError(t, readErr)
 	assert.Equal(t, effectiveContent, string(effectiveBytes))
 
-	_, statErr := os.Stat(filepath.Join(projectPath, "project.env"))
-	assert.ErrorIs(t, statErr, os.ErrNotExist)
+	backing, readErr := os.ReadFile(filepath.Join(projectPath, "project.env"))
+	require.NoError(t, readErr)
+	assert.Equal(t, "TOKEN=stale\n", string(backing))
 }
 
-func TestProjectService_PersistEffectiveEnvContent_RemovesStaleGitOverride(t *testing.T) {
+func TestProjectService_PersistEffectiveEnvContent_PreservesBackingFileWithGitMetadata(t *testing.T) {
 	projectsDir := t.TempDir()
 	projectPath := filepath.Join(projectsDir, "git-env")
 	require.NoError(t, os.MkdirAll(projectPath, 0o755))
@@ -3830,11 +3829,12 @@ func TestProjectService_PersistEffectiveEnvContent_RemovesStaleGitOverride(t *te
 	require.NoError(t, readErr)
 	assert.Equal(t, effectiveContent, string(gitBytes))
 
-	_, statErr := os.Stat(filepath.Join(projectPath, "project.env"))
-	assert.ErrorIs(t, statErr, os.ErrNotExist)
+	backing, readErr := os.ReadFile(filepath.Join(projectPath, "project.env"))
+	require.NoError(t, readErr)
+	assert.Equal(t, "TOKEN=stale\n", string(backing))
 }
 
-func TestProjectService_UpdateProject_DeletingGitBackedKeyFallsBackToGit(t *testing.T) {
+func TestProjectService_UpdateProject_DeletingEnvKeyLeavesItAbsent(t *testing.T) {
 	db := setupProjectTestDB(t)
 	ctx := t.Context()
 
@@ -3887,17 +3887,16 @@ func TestProjectService_UpdateProject_DeletingGitBackedKeyFallsBackToGit(t *test
 
 	overrideBytes, readErr := os.ReadFile(filepath.Join(projectPath, "project.env"))
 	require.NoError(t, readErr)
-	assert.Equal(t, "LOCAL_ONLY=1\n", string(overrideBytes))
+	assert.Equal(t, "TOKEN=local\nLOCAL_ONLY=1\n", string(overrideBytes))
 
 	effectiveBytes, readErr := os.ReadFile(filepath.Join(projectPath, ".env"))
 	require.NoError(t, readErr)
 	assert.Contains(t, string(effectiveBytes), "BASE=git\n")
-	assert.Contains(t, string(effectiveBytes), "TOKEN=git\n")
+	assert.NotContains(t, string(effectiveBytes), "TOKEN=")
 	assert.Contains(t, string(effectiveBytes), "LOCAL_ONLY=1\n")
-	assert.NotContains(t, string(overrideBytes), "TOKEN=")
 }
 
-func TestProjectService_ApplyGitSyncProjectFiles_MigratesDirectEnvIntoProjectOverride(t *testing.T) {
+func TestProjectService_ApplyGitSyncProjectFiles_KeepsLocalOnlyValuesInDotEnv(t *testing.T) {
 	db := setupProjectTestDB(t)
 	ctx := t.Context()
 
@@ -3950,9 +3949,7 @@ func TestProjectService_ApplyGitSyncProjectFiles_MigratesDirectEnvIntoProjectOve
 	require.NoError(t, readErr)
 	assert.Equal(t, gitEnv, string(gitSourceBytes))
 
-	overrideBytes, readErr := os.ReadFile(filepath.Join(projectPath, "project.env"))
-	require.NoError(t, readErr)
-	assert.Equal(t, "LOCAL_ONLY=1\n", string(overrideBytes))
+	require.NoFileExists(t, filepath.Join(projectPath, "project.env"))
 
 	effectiveBytes, readErr := os.ReadFile(filepath.Join(projectPath, ".env"))
 	require.NoError(t, readErr)
@@ -4036,7 +4033,7 @@ func TestProjectService_ApplyGitSyncProjectFiles_PreservesGitEnvSyntax(t *testin
 	assert.Equal(t, "$pbkdf2-sha512$310000$XXX", effectiveEnv["QUOTED_SECRET"])
 }
 
-func TestProjectService_ApplyGitSyncProjectFiles_NormalizesStaleCopiedGitOverrides(t *testing.T) {
+func TestProjectService_ApplyGitSyncProjectFiles_ComparesDotEnvWithPreviousGitRevision(t *testing.T) {
 	db := setupProjectTestDB(t)
 	ctx := t.Context()
 
@@ -4088,7 +4085,7 @@ func TestProjectService_ApplyGitSyncProjectFiles_NormalizesStaleCopiedGitOverrid
 
 	overrideBytes, readErr := os.ReadFile(filepath.Join(projectPath, "project.env"))
 	require.NoError(t, readErr)
-	assert.Equal(t, "TOKEN=local\n", string(overrideBytes))
+	assert.Equal(t, "BASE=git\nSHARED=1\nTOKEN=local\n", string(overrideBytes))
 
 	effectiveBytes, readErr := os.ReadFile(filepath.Join(projectPath, ".env"))
 	require.NoError(t, readErr)
@@ -4097,7 +4094,7 @@ func TestProjectService_ApplyGitSyncProjectFiles_NormalizesStaleCopiedGitOverrid
 	assert.Contains(t, string(effectiveBytes), "TOKEN=local\n")
 }
 
-func TestProjectService_ApplyGitSyncProjectFiles_RemovesLegacyDeletedGitMasks(t *testing.T) {
+func TestProjectService_ApplyGitSyncProjectFiles_LeavesAuthoredEnvFileUntouched(t *testing.T) {
 	db := setupProjectTestDB(t)
 	ctx := t.Context()
 
@@ -4149,14 +4146,13 @@ func TestProjectService_ApplyGitSyncProjectFiles_RemovesLegacyDeletedGitMasks(t 
 
 	overrideBytes, readErr := os.ReadFile(filepath.Join(projectPath, "project.env"))
 	require.NoError(t, readErr)
-	assert.Equal(t, "LOCAL_ONLY=1\n", string(overrideBytes))
+	assert.Equal(t, "TOKEN=\nLOCAL_ONLY=1\n", string(overrideBytes))
 
 	effectiveBytes, readErr := os.ReadFile(filepath.Join(projectPath, ".env"))
 	require.NoError(t, readErr)
 	assert.Contains(t, string(effectiveBytes), "TOKEN=git-updated\n")
 	assert.Contains(t, string(effectiveBytes), "LOCAL_ONLY=1\n")
 	assert.Contains(t, string(effectiveBytes), "REMOTE_ONLY=1\n")
-	assert.NotContains(t, string(overrideBytes), "TOKEN=")
 }
 
 func TestProjectService_ApplyGitSyncProjectFiles_RemovesGitEnvSource(t *testing.T) {
@@ -10174,7 +10170,7 @@ func TestProjectService_EnvDirectory_EnvSaveFails(t *testing.T) {
 	assertEnvDirectoryIntact(t, envDir)
 }
 
-func TestProjectService_OverrideEnvDirectory_EnvSaveFails(t *testing.T) {
+func TestProjectService_OrdinaryEnvFileDirectory_DoesNotBlockDotEnvEdit(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("requires Unix permission semantics")
 	}
@@ -10185,7 +10181,7 @@ func TestProjectService_OverrideEnvDirectory_EnvSaveFails(t *testing.T) {
 	require.NoError(t, os.Mkdir(overrideDir, 0o755))
 
 	_, err := svc.UpdateProject(ctx, project.ID, nil, nil, new("FOO=local\n"), nil, types.Actor{ID: "u1", Username: "tester"})
-	require.ErrorContains(t, err, "project.env is a directory")
+	require.NoError(t, err)
 	info, err := os.Stat(overrideDir)
 	require.NoError(t, err)
 	assert.True(t, info.IsDir())

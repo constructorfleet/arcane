@@ -54,7 +54,7 @@ func (m *Module) RegisterRoutes(api huma.API) {
 	h := NewHandler(m.service, m.event)
 	RegisterSwarm(api, h)
 	registerClusterSOPSKeys(api, h)
-	services.RegisterRoutes(api, services.NewHandler(service.services, service.stacks.ListIndependentSourceSummaries, h.auditSwarmMutation, mapSwarmServiceError))
+	services.RegisterRoutes(api, services.NewHandler(service.services, m.environment, service.stacks.ListIndependentSourceSummaries, h.auditSwarmMutation, mapSwarmServiceError))
 	nodes.RegisterRoutes(api, nodes.NewHandler(nodes.HandlerParams{
 		Service:            service.nodes,
 		Audit:              h.auditSwarmMutation,
@@ -62,7 +62,7 @@ func (m *Module) RegisterRoutes(api huma.API) {
 		EnvironmentService: m.environment,
 		MTLS:               m.mtls,
 	}))
-	stacks.RegisterRoutes(api, stacks.NewHandler(service.stacks, h.auditSwarmMutation, mapSwarmServiceError))
+	stacks.RegisterRoutes(api, stacks.NewHandler(service.stacks, m.service.ReconcileStackImport, h.auditSwarmMutation, mapSwarmServiceError))
 	configs.RegisterRoutes(api, configs.NewHandler(service.configs, h.auditSwarmMutation, mapSwarmServiceError))
 	secrets.RegisterRoutes(api, secrets.NewHandler(service.secrets, h.auditSwarmMutation, mapSwarmServiceError))
 }

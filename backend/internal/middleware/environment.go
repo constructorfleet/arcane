@@ -31,6 +31,7 @@ type (
 
 	EnvironmentMiddleware struct {
 		resolver      EnvResolver
+		managerRoute  func(context.Context, string, string, string) (bool, error)
 		authValidator AuthValidator
 		registry      *agent.TunnelRegistry
 		matcher       *authz.PermissionMatcher
@@ -51,6 +52,7 @@ type (
 
 	EnvironmentProxyConfig struct {
 		Resolver      EnvResolver
+		ManagerRoute  func(context.Context, string, string, string) (bool, error)
 		AuthValidator AuthValidator
 		Matcher       *authz.PermissionMatcher
 		Registry      *agent.TunnelRegistry
@@ -81,6 +83,7 @@ func NewEnvironmentProxyMiddleware(cfg EnvironmentProxyConfig) echo.MiddlewareFu
 		localID:       cfg.LocalID,
 		paramName:     cfg.ParamName,
 		resolver:      cfg.Resolver,
+		managerRoute:  cfg.ManagerRoute,
 		authValidator: cfg.AuthValidator,
 		registry:      cfg.Registry,
 		matcher:       cfg.Matcher,
@@ -118,6 +121,16 @@ func (m *EnvironmentMiddleware) Handle(c *echo.Context, next echo.HandlerFunc) e
 	suffix, ok := strings.CutPrefix(req.URL.Path, apiEnvironmentsPrefix+envID)
 	if !ok || len(suffix) <= 1 || suffix[0] != '/' || IsManagerLocalPath(req.Method, suffix) {
 		return next(c)
+	}
+	if m.controlPlane && m.managerRoute != nil {
+		local, err := m.managerRoute(ctx, envID, req.Method, suffix)
+		if err != nil {
+			slog.ErrorContext(ctx, "Could not resolve control-plane route", "error", err)
+			return writeProxyError(c, http.StatusInternalServerError, "Could not resolve backup ownership")
+		}
+		if local {
+			return next(c)
+		}
 	}
 	if escaped, found := strings.CutPrefix(req.URL.EscapedPath(), apiEnvironmentsPrefix+envID); found && strings.HasPrefix(escaped, "/") {
 		suffix = escaped
@@ -340,7 +353,10 @@ func IsManagerLocalPath(method, suffix string) bool {
 	}
 
 	switch method + " " + suffix {
-	case "GET /swarm/sops-keys", "POST /swarm/sops-keys", "GET /swarm/managed-storage",
+	case "GET /swarm/sops-keys", "POST /swarm/sops-keys",
+		"GET /swarm/managed-storage", "GET /swarm/service-sources", "GET /swarm/continuous-deployments",
+		"GET /swarm/stack-inputs", "PUT /swarm/stack-inputs", "POST /swarm/stacks", "GET /swarm/stacks",
+		"POST /swarm/stacks/config/render", "POST /swarm/stack-execution", "GET /swarm/services",
 		"POST /gitops/compose-source", "POST /gitops/compose-source/review", "POST /gitops/stack-source", "POST /gitops/stack-source/review", "POST /projects/adopt-compose",
 		"GET /events", "GET /swarm/join/candidates", "GET /swarm/nodes", "POST /swarm/join/agents", "POST /swarm/nodes/agents/reconcile",
 		"POST /system/upgrade/jobs", "GET /system/upgrade/jobs/current", "POST /tunnel/restart":
@@ -348,6 +364,34 @@ func IsManagerLocalPath(method, suffix string) bool {
 	}
 
 	parts := strings.Split(strings.Trim(suffix, "/"), "/")
+	if len(parts) == 3 && parts[0] == "swarm" && parts[1] == "stacks" {
+		return method == http.MethodGet || method == http.MethodDelete
+	}
+
+	if len(parts) == 4 && parts[0] == "swarm" && parts[1] == "stacks" {
+		switch parts[3] {
+		case "up", "down", "prune-file-versions":
+			return method == http.MethodPost
+		case "continuous-deployment":
+			return method == http.MethodGet || method == http.MethodPut || method == http.MethodDelete
+		}
+	}
+
+	if len(parts) >= 4 && parts[0] == "swarm" && parts[1] == "stacks" && parts[3] == "source" {
+		if len(parts) == 4 {
+			return method == http.MethodGet || method == http.MethodPost || method == http.MethodPatch
+		}
+		if len(parts) == 5 {
+			switch parts[4] {
+			case "secret":
+				return method == http.MethodGet
+			case "input":
+				return method == http.MethodPut
+			case "reconcile":
+				return method == http.MethodPost
+			}
+		}
+	}
 	if len(parts) == 4 && parts[0] == "volumes" && parts[1] != "" && parts[2] == "backups" && parts[3] == "policy" {
 		return method == http.MethodGet || method == http.MethodPut
 	}

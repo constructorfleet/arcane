@@ -61,8 +61,7 @@ type (
 		*Lister
 		RemoteTransport
 
-		remoteSyncs   remoteSyncQueue
-		syncSwarmSOPS func(context.Context, string) error
+		remoteSyncs remoteSyncQueue
 
 		variableSyncer   VariableSyncer
 		db               *database.DB
@@ -451,16 +450,17 @@ func (s *EnvironmentService) CreateEnvironment(ctx context.Context, env *Environ
 		Name:   env.Name,
 		ApiUrl: kit.Ternary(apiURLTaken > 0, apiURL+"-"+id, apiURL),
 		// Only set status to offline if not already set (e.g., API key flow sets it to pending)
-		Status:                cmp.Or(env.Status, string(EnvironmentStatusOffline)),
-		Enabled:               env.Enabled,
-		Hidden:                env.Hidden,
-		LastSeen:              env.LastSeen,
-		LastAgentTransport:    env.LastAgentTransport,
-		AccessToken:           env.AccessToken,
-		ApiKeyID:              env.ApiKeyID,
-		ParentEnvironmentID:   env.ParentEnvironmentID,
-		SwarmNodeID:           env.SwarmNodeID,
-		EnrollmentRequestHash: env.EnrollmentRequestHash,
+		Status:                 cmp.Or(env.Status, string(EnvironmentStatusOffline)),
+		Enabled:                env.Enabled,
+		Hidden:                 env.Hidden,
+		LastSeen:               env.LastSeen,
+		LastAgentTransport:     env.LastAgentTransport,
+		AccessToken:            env.AccessToken,
+		ApiKeyID:               env.ApiKeyID,
+		ParentEnvironmentID:    env.ParentEnvironmentID,
+		SwarmNodeID:            env.SwarmNodeID,
+		EnrollmentRequestHash:  env.EnrollmentRequestHash,
+		VerifiedSwarmClusterID: "",
 	}
 
 	if err := s.db.WithContext(ctx).Create(env).Error; err != nil {
@@ -496,8 +496,15 @@ func (s *EnvironmentService) UpdateEnvironment(ctx context.Context, id string, u
 	if name, ok := updates["name"].(string); ok {
 		updates["name"] = normalization.Text(name, normalization.TextOptions{Trim: true, NFC: true})
 	}
-	if _, err := s.GetEnvironmentByID(ctx, id); err != nil {
+	current, err := s.GetEnvironmentByID(ctx, id)
+	if err != nil {
 		return nil, err
+	}
+	if apiURL, ok := updates["api_url"].(string); ok && apiURL != current.ApiUrl {
+		updates["verified_swarm_cluster_id"] = ""
+	}
+	if _, changingAccess := updates["access_token"]; changingAccess {
+		updates["verified_swarm_cluster_id"] = ""
 	}
 
 	updates["updated_at"] = new(time.Now())
@@ -666,10 +673,11 @@ func (s *EnvironmentService) linkEnvironmentApiKey(ctx context.Context, envID, n
 	apiKey = strings.TrimSpace(apiKey)
 
 	result := s.db.WithContext(ctx).Model(&Environment{}).Where("id = ?", envID).Updates(map[string]any{
-		"api_key_id":   newApiKeyID,
-		"access_token": apiKey,
-		"status":       string(EnvironmentStatusPending),
-		"last_seen":    nil,
+		"api_key_id":                newApiKeyID,
+		"access_token":              apiKey,
+		"verified_swarm_cluster_id": "",
+		"status":                    string(EnvironmentStatusPending),
+		"last_seen":                 nil,
 	})
 	if result.Error != nil {
 		return fmt.Errorf("failed to update environment with new API key: %w", result.Error)
@@ -692,18 +700,19 @@ func (s *EnvironmentService) linkEnvironmentApiKey(ctx context.Context, envID, n
 				CreatedAt: envRecord.CreatedAt,
 				UpdatedAt: new(time.Now()),
 			},
-			Name:                  envRecord.Name,
-			ApiUrl:                envRecord.ApiUrl,
-			Status:                string(EnvironmentStatusPending),
-			Enabled:               envRecord.Enabled,
-			Hidden:                envRecord.Hidden,
-			LastSeen:              nil,
-			LastAgentTransport:    envRecord.LastAgentTransport,
-			AccessToken:           &apiKey,
-			ApiKeyID:              &newApiKeyID,
-			ParentEnvironmentID:   envRecord.ParentEnvironmentID,
-			SwarmNodeID:           envRecord.SwarmNodeID,
-			EnrollmentRequestHash: envRecord.EnrollmentRequestHash,
+			Name:                   envRecord.Name,
+			ApiUrl:                 envRecord.ApiUrl,
+			Status:                 string(EnvironmentStatusPending),
+			Enabled:                envRecord.Enabled,
+			Hidden:                 envRecord.Hidden,
+			LastSeen:               nil,
+			LastAgentTransport:     envRecord.LastAgentTransport,
+			AccessToken:            &apiKey,
+			ApiKeyID:               &newApiKeyID,
+			ParentEnvironmentID:    envRecord.ParentEnvironmentID,
+			SwarmNodeID:            envRecord.SwarmNodeID,
+			EnrollmentRequestHash:  envRecord.EnrollmentRequestHash,
+			VerifiedSwarmClusterID: "",
 		}
 	}
 	s.remoteEnvs.mu.Unlock()
@@ -847,18 +856,11 @@ func (s *EnvironmentService) SyncResourcesToEnvironment(ctx context.Context, env
 	})
 }
 
-func (s *EnvironmentService) SetSwarmSOPSSync(deliver func(context.Context, string) error) {
-	s.syncSwarmSOPS = deliver
-}
-
 func (s *EnvironmentService) resourceSyncs() []resourceSync {
 	resources := []resourceSync{
 		{kind: "container registries", sync: s.SyncRegistriesToEnvironment},
 		{kind: "S3 destinations", sync: s.SyncS3DestinationsToEnvironment},
 		{kind: "git repositories", sync: s.SyncRepositoriesToEnvironment},
-	}
-	if s.syncSwarmSOPS != nil {
-		resources = append(resources, resourceSync{kind: "Swarm SOPS keys", sync: s.syncSwarmSOPS})
 	}
 	return resources
 }
@@ -1618,6 +1620,19 @@ func (s *EnvironmentService) EnsureSwarmNodeAgentEnvironment(ctx context.Context
 		return nil, fmt.Errorf("failed to create swarm node agent environment: %w", err)
 	}
 	return created, nil
+}
+
+func (s *EnvironmentService) RecordVerifiedSwarmCluster(ctx context.Context, env Environment, clusterID string) error {
+	if env.VerifiedSwarmClusterID == clusterID {
+		return nil
+	}
+	err := s.db.WithContext(ctx).Model(&Environment{}).
+		Where(map[string]any{"id": env.ID, "enabled": true, "updated_at": env.UpdatedAt}).
+		UpdateColumn("verified_swarm_cluster_id", clusterID).Error
+	if err != nil {
+		return fmt.Errorf("save verified Swarm cluster identity: %w", err)
+	}
+	return nil
 }
 
 func (s *EnvironmentService) UpdateSwarmNodeIdentity(ctx context.Context, envID, swarmNodeID string) error {

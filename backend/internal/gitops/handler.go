@@ -3,6 +3,8 @@ package gitops
 import (
 	"cmp"
 	"context"
+	"errors"
+	"net/http"
 	"strconv"
 
 	"github.com/containerd/errdefs"
@@ -12,6 +14,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/gitops/children/backup"
 	"getarcane.dev/arcane/v3/internal/middleware"
 	"getarcane.dev/arcane/v3/internal/project"
+	"getarcane.dev/arcane/v3/pkg/agent"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/arcane/v3/pkg/httpx"
@@ -156,6 +159,14 @@ func (h *GitOpsSyncHandler) ListSyncs(ctx context.Context, input *ListGitOpsSync
 		return &ListGitOpsSyncsOutput{Body: body}, nil
 	}
 
+	if h.syncService.controlPlane {
+		body, err := h.syncService.listControlPlaneBackups(ctx, input.EnvironmentID, params)
+		if err != nil {
+			return nil, huma.Error502BadGateway("Failed to load Resource backups")
+		}
+		return &ListGitOpsSyncsOutput{Body: body}, nil
+	}
+
 	syncs, paginationResp, counts, err := h.syncService.GetSyncsPaginated(ctx, input.EnvironmentID, params)
 	if err != nil {
 		return nil, huma.Error500InternalServerError("Failed to list GitOps syncs: " + err.Error())
@@ -191,6 +202,17 @@ func (h *GitOpsSyncHandler) CreateSync(ctx context.Context, input *CreateGitOpsS
 		if input.Body.TargetType == backup.SwarmServiceTarget && !permissions.Allows(authz.PermSwarmServicesRead, input.EnvironmentID) {
 			return nil, huma.Error403Forbidden("permission denied: " + authz.PermSwarmServicesRead)
 		}
+	}
+
+	if h.syncService.controlPlane && input.Body.Mode == types.GitOpsSyncModeBackup && !backup.IsSwarmTarget(input.Body.TargetType) {
+		var body types.ApiResponse[types.GitOpsSync]
+		if proxyErr := h.syncService.createHostProjectBackup(ctx, input.EnvironmentID, input.RawBody, &body); proxyErr != nil {
+			if status, ok := errors.AsType[*agent.StatusError](proxyErr); ok && status.StatusCode >= http.StatusBadRequest && status.StatusCode <= 599 {
+				return nil, huma.NewError(status.StatusCode, "Failed to create Project backup on the deploy host")
+			}
+			return nil, huma.Error502BadGateway("Failed to create Project backup on the deploy host")
+		}
+		return &handlerutil.Out[types.GitOpsSync]{Body: body}, nil
 	}
 
 	sync, err := h.syncService.CreateSync(ctx, input.EnvironmentID, SyncUpdate{

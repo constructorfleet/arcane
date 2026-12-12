@@ -13,7 +13,6 @@ export type ProjectWorkspaceEntry = WorkspaceDisplayEntry;
 const reservedRootNames = new Set([
 	'.env',
 	'.env.git',
-	'project.env',
 	'compose.yaml',
 	'compose.yml',
 	'docker-compose.yaml',

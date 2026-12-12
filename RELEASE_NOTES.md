@@ -1,3 +1,11 @@
+# 3.0.1-cf.141
+
+- Save Swarm Stack and standalone Service bundles through the manager. Managed Storage and Resource backups use the configured store. Deployment agents apply the saved revision to Docker.
+- Keep saved Swarm sources available when agents are offline. Report a clear error if Docker deployment needs an unavailable agent.
+- Use native Compose environment handling for Projects. The editor saves environment settings to `.env`. An explicitly referenced `project.env` works as a regular workspace file.
+- Choose an Events refresh interval, pause updates while reviewing an event, and resume when ready.
+- Isolated QA verified Git and filesystem Stack saves, backup bundle contents, timed deployment, and saved source access after manager restart with the agents offline. Project bundles still use their deploy host’s workspace.
+
 # 3.0.1-cf.140
 
 - Create compressed, encrypted SQLite System backups from a control plane without a Docker socket. Select a registered Git backup repository and branch in System → Backups.

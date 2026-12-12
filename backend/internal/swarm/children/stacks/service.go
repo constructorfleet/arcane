@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"maps"
+	"net/http"
 	"net/url"
 	"os"
 	"path"
@@ -35,6 +36,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/kv"
 	"getarcane.dev/arcane/v3/internal/middleware"
 	"getarcane.dev/arcane/v3/internal/settings"
+	"getarcane.dev/arcane/v3/pkg/agent"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/arcane/v3/pkg/httpx"
@@ -46,8 +48,11 @@ import (
 
 type (
 	independentServiceSourceKey struct{}
+	clusterSourceScopeKey       struct{}
 
 	Service struct {
+		findExecutor     func(context.Context, string) (string, error)
+		resolveCluster   func(context.Context, string) (string, error)
 		environments     *environment.EnvironmentService
 		gitRepositories  *gitrepo.GitRepositoryService
 		kv               *kv.KVService
@@ -61,9 +66,12 @@ type (
 		db               *database.DB
 		sourceMu         sync.Mutex
 		sopsKeyMu        sync.Mutex
+		agentMode        bool
 	}
 
 	ServiceParams struct {
+		FindExecutor     func(context.Context, string) (string, error)
+		ResolveCluster   func(context.Context, string) (string, error)
 		DB               *database.DB
 		Environments     *environment.EnvironmentService
 		GitRepositories  *gitrepo.GitRepositoryService
@@ -75,6 +83,7 @@ type (
 		PaginateServices func(ctx context.Context, services []swarm.Service, params pagination.QueryParams) ([]types.SwarmServiceSummary, pagination.Response, error)
 		RegistryAuth     func(ctx context.Context, imageRef string) (string, error)
 		SettingsService  *settings.SettingsService
+		AgentMode        bool
 	}
 
 	StackSourceUpdate struct {
@@ -112,6 +121,9 @@ var (
 func NewService(p ServiceParams) *Service {
 	return &Service{
 		db:               p.DB,
+		agentMode:        p.AgentMode,
+		findExecutor:     p.FindExecutor,
+		resolveCluster:   p.ResolveCluster,
 		environments:     p.Environments,
 		gitRepositories:  p.GitRepositories,
 		kv:               p.KV,
@@ -138,6 +150,32 @@ func stackTaskCounts(services []swarm.Service) (*uint64, *uint64) {
 }
 
 func (s *Service) ListStacksPaginated(ctx context.Context, environmentID string, params pagination.QueryParams) ([]types.SwarmStackSummary, pagination.Response, error) {
+	ctx, scopeErr := s.sourceScope(ctx, environmentID)
+	if scopeErr != nil {
+		return nil, pagination.Response{}, scopeErr
+	}
+	if cluster, remote := ctx.Value(clusterSourceScopeKey{}).(string); remote {
+		var running types.Paginated[types.SwarmStackSummary]
+		if err := s.environments.ProxyJSONRequest(ctx, environmentID, http.MethodGet, "/api/agents/0/swarm/stacks?start=0&limit=-1", nil, &running); err != nil {
+			return nil, pagination.Response{}, err
+		}
+		persisted, err := s.listPersistedStackSources(ctx, environmentID)
+		if err != nil {
+			return nil, pagination.Response{}, err
+		}
+		items := running.Data
+		for i, item := range items {
+			_, items[i].HasSource = persisted[item.Name]
+			delete(persisted, item.Name)
+		}
+		for _, item := range persisted {
+			item.ClusterID = cluster
+			items = append(items, item)
+		}
+		result := stackPagination.SearchOrderAndPaginate(items, params)
+		return result.Items, pagination.BuildResponse(result.TotalCount, result.TotalAvailable, params), nil
+	}
+
 	if err := s.ensureManager(ctx); err != nil {
 		return nil, pagination.Response{}, err
 	}
@@ -232,10 +270,10 @@ func (s *Service) Aggregate(ctx context.Context, params pagination.QueryParams) 
 	for _, result := range collection.Results {
 		items := slices.DeleteFunc(slices.Clone(result.Value.Data), func(item types.SwarmStackSummary) bool {
 			key := item.ClusterID + "/" + item.Name
-			if item.ClusterID == "" || item.HasSource {
+			if item.ClusterID == "" {
 				return false
 			}
-			if sourced[key] || listed[key] {
+			if (sourced[key] && !item.HasSource) || listed[key] {
 				return true
 			}
 			listed[key] = true
@@ -281,17 +319,17 @@ func (s *Service) DeployStack(ctx context.Context, environmentID string, req typ
 }
 
 func (s *Service) applyStack(ctx context.Context, environmentID string, req types.SwarmStackDeployRequest, save bool) (*types.SwarmStackDeployResponse, error) {
-	var keyErr error
-	ctx, keyErr = s.clusterSOPS(ctx)
+	ctx, scopeErr := s.sourceScope(ctx, environmentID)
+	if scopeErr != nil {
+		return nil, scopeErr
+	}
+	ctx, keyErr := s.clusterSOPS(ctx)
 	if keyErr != nil {
 		return nil, keyErr
 	}
 	ctx, unlock := s.lockSource(ctx)
 	defer unlock()
 
-	if err := s.ensureManager(ctx); err != nil {
-		return nil, err
-	}
 	if save {
 		store, err := s.sourceStore(ctx, environmentID)
 		if err != nil {
@@ -309,11 +347,6 @@ func (s *Service) applyStack(ctx context.Context, environmentID string, req type
 
 	if err := s.checkInputBindings(ctx, environmentID, stackName, nil, nil); err != nil {
 		return nil, err
-	}
-
-	dockerClient, err := s.docker.GetClient(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("failed to connect to Docker: %w", err)
 	}
 
 	_, stackSourceDir, err := s.resolveSwarmStackSourceDir(ctx, environmentID, stackName)
@@ -348,11 +381,54 @@ func (s *Service) applyStack(ctx context.Context, environmentID string, req type
 		}
 	}
 
+	req.Name = stackName
+	req.ComposePath = composePath
+	req.OverrideContent = overrideContent
+	req.EnvContent = envContent
+	permissions, _ := middleware.PermissionsFromContext(ctx)
+	adoptService := permissions.Allows(authz.PermSwarmServicesUpdate, environmentID)
+	clusterID, remote := ctx.Value(clusterSourceScopeKey{}).(string)
+	if remote && save {
+		saved, loadErr := s.GetStackSource(ctx, environmentID, stackName)
+		if loadErr != nil {
+			return nil, loadErr
+		}
+		req.Files = saved.Files
+	}
+	execution := stackExecution{
+		ClusterID: clusterID, Source: req, SharedVariables: sharedVariables,
+		IndependentService: independentServiceSource(ctx), AllowServiceAdoption: adoptService,
+	}
+	if remote {
+		if dispatchErr := s.dispatchStackExecution(ctx, environmentID, execution); dispatchErr != nil {
+			return nil, dispatchErr
+		}
+		return &types.SwarmStackDeployResponse{Name: stackName}, nil
+	}
+
 	workingDir := req.WorkingDir
 	var bundleRoot string
 	if workingDir == "" || len(req.Files) > 0 {
 		bundleRoot = stackSourceDir
 		workingDir = filepath.Join(stackSourceDir, filepath.FromSlash(path.Dir(composePath)))
+	}
+
+	if applyErr := s.applyStackToDocker(ctx, environmentID, execution, workingDir, bundleRoot); applyErr != nil {
+		return nil, applyErr
+	}
+	return &types.SwarmStackDeployResponse{Name: stackName}, nil
+}
+
+func (s *Service) applyStackToDocker(
+	ctx context.Context, environmentID string, execution stackExecution, workingDir, bundleRoot string,
+) error {
+	req := execution.Source
+	if err := s.ensureManager(ctx); err != nil {
+		return err
+	}
+	dockerClient, err := s.docker.GetClient(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to connect to Docker: %w", err)
 	}
 
 	pm := projects.NewPathMapperForConfiguredDirectory(
@@ -362,19 +438,18 @@ func (s *Service) applyStack(ctx context.Context, environmentID string, req type
 		dockerClient,
 	)
 
-	permissions, _ := middleware.PermissionsFromContext(ctx)
 	if deployStackErr := libswarm.DeployStack(ctx, dockerClient, libswarm.StackDeployOptions{
-		SharedVariables:      sharedVariables,
-		Name:                 stackName,
+		SharedVariables:      execution.SharedVariables,
+		Name:                 req.Name,
 		ComposeContent:       req.ComposeContent,
-		OverrideContent:      overrideContent,
-		EnvContent:           envContent,
+		OverrideContent:      req.OverrideContent,
+		EnvContent:           req.EnvContent,
 		WithRegistryAuth:     req.WithRegistryAuth,
 		RegistryAuthForImage: s.registryAuth,
 		CheckDependencies: func(ctx context.Context, dependencies []string) error {
-			return s.checkStackDependencies(ctx, dockerClient, environmentID, stackName, dependencies)
+			return s.checkStackDependencies(ctx, dockerClient, environmentID, req.Name, dependencies, execution)
 		},
-		AllowServiceAdoption: permissions.Allows(authz.PermSwarmServicesUpdate, environmentID),
+		AllowServiceAdoption: execution.AllowServiceAdoption,
 		IndependentService:   independentServiceSource(ctx),
 		Prune:                req.Prune,
 		ResolveImage:         req.ResolveImage,
@@ -382,17 +457,44 @@ func (s *Service) applyStack(ctx context.Context, environmentID string, req type
 		BundleRoot:           bundleRoot,
 		PathMapper:           pm,
 	}); deployStackErr != nil {
+		if _, ok := errors.AsType[*workerReadinessRequired](deployStackErr); ok {
+			return deployStackErr
+		}
 		var pending *dependencyPending
 		if errors.As(deployStackErr, &pending) {
-			return nil, common.Classify(common.ErrConflict, deployStackErr)
+			return common.Classify(common.ErrConflict, deployStackErr)
 		}
-		return nil, classifySwarmStackError(deployStackErr, sharedVariables)
+		return classifySwarmStackError(deployStackErr, execution.SharedVariables)
 	}
 
-	return &types.SwarmStackDeployResponse{Name: stackName}, nil
+	return nil
 }
 
 func (s *Service) GetStack(ctx context.Context, environmentID, stackName string) (*types.SwarmStackInspect, error) {
+	ctx, scopeErr := s.sourceScope(ctx, environmentID)
+	if scopeErr != nil {
+		return nil, scopeErr
+	}
+	if _, remote := ctx.Value(clusterSourceScopeKey{}).(string); remote {
+		var response types.ApiResponse[types.SwarmStackInspect]
+		endpoint := "/api/agents/0/swarm/stacks/" + url.PathEscape(stackName)
+		err := s.environments.ProxyJSONRequest(ctx, environmentID, http.MethodGet, endpoint, nil, &response)
+		if err == nil {
+			return &response.Data, nil
+		}
+		if status, ok := errors.AsType[*agent.StatusError](err); !ok || status.StatusCode != http.StatusNotFound {
+			return nil, err
+		}
+		persisted, err := s.getPersistedStackSourceSummary(ctx, environmentID, stackName)
+		if err != nil {
+			return nil, err
+		}
+		return &types.SwarmStackInspect{
+			Name: persisted.Name, Namespace: persisted.Namespace, Services: persisted.Services,
+			CreatedAt: persisted.CreatedAt, UpdatedAt: persisted.UpdatedAt,
+		}, nil
+	}
+
 	if err := s.ensureManager(ctx); err != nil {
 		return nil, err
 	}
@@ -440,6 +542,10 @@ func (s *Service) GetStack(ctx context.Context, environmentID, stackName string)
 }
 
 func (s *Service) GetStackSource(ctx context.Context, environmentID, stackName string) (*types.SwarmStackSource, error) {
+	ctx, scopeErr := s.sourceScope(ctx, environmentID)
+	if scopeErr != nil {
+		return nil, scopeErr
+	}
 	var keyErr error
 	ctx, keyErr = s.clusterSOPS(ctx)
 	if keyErr != nil {
@@ -543,6 +649,10 @@ func stackSecretNeedsKey(ctx context.Context, filename string, content []byte) b
 }
 
 func (s *Service) ReadStackSourceSecret(ctx context.Context, environmentID, stackName, filename string) (*types.SwarmSyncFile, error) {
+	ctx, scopeErr := s.sourceScope(ctx, environmentID)
+	if scopeErr != nil {
+		return nil, scopeErr
+	}
 	var keyErr error
 	ctx, keyErr = s.clusterSOPS(ctx)
 	if keyErr != nil {
@@ -599,6 +709,14 @@ func readStackEnvContent(ctx context.Context, stackSourceDir, envPath string) (s
 }
 
 func (s *Service) CreateStackSource(ctx context.Context, environmentID, stackName string, source types.SwarmStackSource) (*types.SwarmStackSource, error) {
+	ctx, scopeErr := s.sourceScope(ctx, environmentID)
+	if scopeErr != nil {
+		return nil, scopeErr
+	}
+	ctx, keyErr := s.clusterSOPS(ctx)
+	if keyErr != nil {
+		return nil, keyErr
+	}
 	nested := ctx.Value(stackSourceLockKey{}) == s
 	ctx, unlock := s.lockSource(ctx)
 	defer unlock()
@@ -674,6 +792,10 @@ func (s *Service) CreateStackSource(ctx context.Context, environmentID, stackNam
 }
 
 func (s *Service) UpdateStackSource(ctx context.Context, environmentID, stackName string, change StackSourceUpdate) (*types.SwarmStackSource, error) {
+	ctx, scopeErr := s.sourceScope(ctx, environmentID)
+	if scopeErr != nil {
+		return nil, scopeErr
+	}
 	nested := ctx.Value(stackSourceLockKey{}) == s
 	ctx, unlock := s.lockSource(ctx)
 	defer unlock()
@@ -751,6 +873,13 @@ func (s *Service) ListIndependentSourceSummaries(ctx context.Context, environmen
 }
 
 func (s *Service) listPersistedStackSources(ctx context.Context, environmentID string) (map[string]types.SwarmStackSummary, error) {
+	if s.agentMode {
+		return nil, nil
+	}
+	ctx, scopeErr := s.sourceScope(ctx, environmentID)
+	if scopeErr != nil {
+		return nil, scopeErr
+	}
 	ctx, unlock := s.lockSource(ctx)
 	defer unlock()
 
@@ -785,6 +914,9 @@ func (s *Service) listPersistedStackSources(ctx context.Context, environmentID s
 }
 
 func (s *Service) getPersistedStackSourceSummary(ctx context.Context, environmentID, stackName string) (*types.SwarmStackSummary, error) {
+	if s.agentMode {
+		return nil, errdefs.ErrNotFound
+	}
 	_, stackSourceDir, err := s.resolveSwarmStackSourceDir(ctx, environmentID, stackName)
 	if err != nil {
 		return nil, err
@@ -837,6 +969,11 @@ func (s *Service) buildPersistedStackSourceSummary(ctx context.Context, stackSou
 }
 
 func (s *Service) RemoveStack(ctx context.Context, environmentID, stackName string) error {
+	ctx, scopeErr := s.sourceScope(ctx, environmentID)
+	if scopeErr != nil {
+		return scopeErr
+	}
+
 	nested := ctx.Value(stackSourceLockKey{}) == s
 	ctx, unlock := s.lockSource(ctx)
 	defer unlock()
@@ -849,8 +986,23 @@ func (s *Service) RemoveStack(ctx context.Context, environmentID, stackName stri
 	}
 
 	stackName = strings.TrimSpace(stackName)
-	if removeErr := s.removeStackRuntime(ctx, environmentID, stackName, false); removeErr != nil {
-		return removeErr
+	if clusterID, remote := ctx.Value(clusterSourceScopeKey{}).(string); remote {
+		if independentServiceSource(ctx) {
+			_, err = s.GetStackSource(ctx, environmentID, stackName)
+		} else {
+			_, err = s.GetStack(ctx, environmentID, stackName)
+		}
+		if err != nil {
+			return err
+		}
+		if dispatchErr := s.dispatchStackExecution(ctx, environmentID, stackExecution{
+			Operation: "remove", ClusterID: clusterID, Source: types.SwarmStackDeployRequest{Name: stackName},
+			IndependentService: independentServiceSource(ctx),
+		}); dispatchErr != nil {
+			return dispatchErr
+		}
+	} else if runtimeErr := s.removeStackRuntime(ctx, environmentID, stackName, false); runtimeErr != nil {
+		return runtimeErr
 	}
 
 	return s.deleteStackSource(ctx, environmentID, stackName)
@@ -861,6 +1013,10 @@ func (s *Service) UpStack(ctx context.Context, environmentID, stackName string) 
 }
 
 func (s *Service) deploySavedStack(ctx context.Context, environmentID, stackName, resolveImage string) error {
+	ctx, scopeErr := s.sourceScope(ctx, environmentID)
+	if scopeErr != nil {
+		return scopeErr
+	}
 	nested := ctx.Value(stackSourceLockKey{}) == s
 	ctx, unlock := s.lockSource(ctx)
 	defer unlock()
@@ -894,12 +1050,17 @@ func (s *Service) deploySavedStack(ctx context.Context, environmentID, stackName
 		WithRegistryAuth: true,
 	})
 	if err == nil && s.kv != nil && !independentServiceSource(ctx) {
-		err = s.kv.SetBool(ctx, stackActivationKey(environmentID, stackName), true)
+		err = s.kv.SetBool(ctx, stackActivationKey(sourceScopeID(ctx, environmentID), stackName), true)
 	}
 	return err
 }
 
 func (s *Service) DownStack(ctx context.Context, environmentID, stackName string) error {
+	ctx, scopeErr := s.sourceScope(ctx, environmentID)
+	if scopeErr != nil {
+		return scopeErr
+	}
+
 	nested := ctx.Value(stackSourceLockKey{}) == s
 	ctx, unlock := s.lockSource(ctx)
 	defer unlock()
@@ -927,11 +1088,18 @@ func (s *Service) DownStack(ctx context.Context, environmentID, stackName string
 	}); renderErr != nil {
 		return common.Classify(common.ErrValidation, fmt.Errorf("swarm stack %s cannot be brought back up from its saved source: %s", stackName, renderErr.Error()))
 	}
-	if removeErr := s.removeStackRuntime(ctx, environmentID, stackName, true); removeErr != nil {
-		return removeErr
+	if clusterID, remote := ctx.Value(clusterSourceScopeKey{}).(string); remote {
+		if dispatchErr := s.dispatchStackExecution(ctx, environmentID, stackExecution{
+			Operation: "down", ClusterID: clusterID, Source: types.SwarmStackDeployRequest{Name: stackName},
+			IndependentService: independentServiceSource(ctx),
+		}); dispatchErr != nil {
+			return dispatchErr
+		}
+	} else if runtimeErr := s.removeStackRuntime(ctx, environmentID, stackName, true); runtimeErr != nil {
+		return runtimeErr
 	}
 	if s.kv != nil && !independentServiceSource(ctx) {
-		return s.kv.SetBool(ctx, stackActivationKey(environmentID, stackName), false)
+		return s.kv.SetBool(ctx, stackActivationKey(sourceScopeID(ctx, environmentID), stackName), false)
 	}
 	return nil
 }
@@ -1035,8 +1203,9 @@ func (s *Service) ListStackTasksPaginated(ctx context.Context, environmentID, st
 }
 
 func (s *Service) RenderStackConfig(ctx context.Context, environmentID string, req types.SwarmStackRenderConfigRequest) (*types.SwarmStackRenderConfigResponse, error) {
-	if err := s.ensureManager(ctx); err != nil {
-		return nil, err
+	ctx, scopeErr := s.sourceScope(ctx, environmentID)
+	if scopeErr != nil {
+		return nil, scopeErr
 	}
 
 	_, stackSourceDir, err := s.resolveSwarmStackSourceDir(ctx, environmentID, req.Name)
@@ -1047,16 +1216,22 @@ func (s *Service) RenderStackConfig(ctx context.Context, environmentID string, r
 	if err != nil {
 		return nil, err
 	}
-	dockerClient, err := s.docker.GetClient(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("failed to connect to Docker: %w", err)
+	var pm *projects.PathMapper
+	if _, remote := ctx.Value(clusterSourceScopeKey{}).(string); !remote {
+		if managerErr := s.ensureManager(ctx); managerErr != nil {
+			return nil, managerErr
+		}
+		dockerClient, dockerErr := s.docker.GetClient(ctx)
+		if dockerErr != nil {
+			return nil, fmt.Errorf("failed to connect to Docker: %w", dockerErr)
+		}
+		pm = projects.NewPathMapperForConfiguredDirectory(
+			ctx,
+			s.settingsService.GetStringSetting(ctx, "swarmStackSourcesDirectory"),
+			defaultSwarmStackSourceRootDir,
+			dockerClient,
+		)
 	}
-	pm := projects.NewPathMapperForConfiguredDirectory(
-		ctx,
-		s.settingsService.GetStringSetting(ctx, "swarmStackSourcesDirectory"),
-		defaultSwarmStackSourceRootDir,
-		dockerClient,
-	)
 
 	sharedVariables, err := s.sharedStackInputs(ctx)
 	if err != nil {
@@ -1365,16 +1540,17 @@ func (s *Service) deleteStackSource(ctx context.Context, environmentID, stackNam
 		return saveErr
 	}
 	if s.db != nil {
-		if deleteErr := stackBindings(s.db.WithContext(ctx), environmentID, stackName, independentServiceSource(ctx)).Delete(&stackInputBinding{}).Error; deleteErr != nil {
+		if deleteErr := stackBindings(s.db.WithContext(ctx), sourceScopeID(ctx, environmentID), stackName, independentServiceSource(ctx)).Delete(&stackInputBinding{}).Error; deleteErr != nil {
 			return deleteErr
 		}
 	}
 
 	if s.kv != nil && !independentServiceSource(ctx) {
-		key := stackDeploymentKey(environmentID, stackName)
+		scope := sourceScopeID(ctx, environmentID)
+		key := stackDeploymentKey(scope, stackName)
 		s.scheduler.RemoveJob(ctx, key)
-		resultKey := stackResultPrefix + projects.SanitizeProjectName(environmentID) + ":" + projects.SanitizeProjectName(stackName)
-		return errors.Join(s.kv.Delete(ctx, key), s.kv.Delete(ctx, stackActivationKey(environmentID, stackName)), s.kv.Delete(ctx, resultKey))
+		resultKey := stackResultPrefix + projects.SanitizeProjectName(scope) + ":" + projects.SanitizeProjectName(stackName)
+		return errors.Join(s.kv.Delete(ctx, key), s.kv.Delete(ctx, stackActivationKey(sourceScopeID(ctx, environmentID), stackName)), s.kv.Delete(ctx, resultKey))
 	}
 	return nil
 }
@@ -1404,7 +1580,7 @@ func (s *Service) resolveSwarmStackSourceDir(ctx context.Context, environmentID,
 }
 
 func (s *Service) stackSourceDirectories(ctx context.Context, environmentID string) (string, [2]string) {
-	target := projects.SanitizeProjectName(cmp.Or(strings.TrimSpace(environmentID), "0"))
+	target := projects.SanitizeProjectName(cmp.Or(strings.TrimSpace(sourceScopeID(ctx, environmentID)), "0"))
 	if strings.Trim(target, "_") == "" {
 		target = "0"
 	}

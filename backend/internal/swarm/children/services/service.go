@@ -110,16 +110,20 @@ func (s *Service) ListServicesPaginated(ctx context.Context, params pagination.Q
 	if err != nil {
 		return nil, pagination.Response{}, err
 	}
-	deployed := make(map[string]struct{}, len(items))
-	for _, item := range items {
-		deployed[item.Spec.Name] = struct{}{}
+	return paginateServiceSummaries(withSavedServices(summaries, saved), params)
+}
+
+func withSavedServices(running, saved []types.SwarmServiceSummary) []types.SwarmServiceSummary {
+	deployed := make(map[string]struct{}, len(running))
+	for _, item := range running {
+		deployed[item.Name] = struct{}{}
 	}
 	for _, source := range saved {
 		if _, exists := deployed[source.Name]; !exists {
-			summaries = append(summaries, source)
+			running = append(running, source)
 		}
 	}
-	return paginateServiceSummaries(summaries, params)
+	return running
 }
 
 func serviceMatchesResources(service swarm.Service, filters map[string]string) bool {

@@ -16,9 +16,10 @@ import (
 
 type (
 	Handler struct {
-		service  *Service
-		audit    func(ctx context.Context, environmentID, action, resourceType, resourceID, resourceName string, metadata map[string]any)
-		mapError func(err error, fallback string) error
+		service   *Service
+		reconcile func(context.Context, string, string, types.StackImportReconciliation) (*types.StackImportResult, error)
+		audit     func(ctx context.Context, environmentID, action, resourceType, resourceID, resourceName string, metadata map[string]any)
+		mapError  func(err error, fallback string) error
 	}
 
 	ListSwarmStacksInput struct {
@@ -122,10 +123,11 @@ type (
 
 func NewHandler(
 	service *Service,
+	reconcile func(context.Context, string, string, types.StackImportReconciliation) (*types.StackImportResult, error),
 	audit func(ctx context.Context, environmentID, action, resourceType, resourceID, resourceName string, metadata map[string]any),
 	mapError func(err error, fallback string) error,
 ) *Handler {
-	return &Handler{service: service, audit: audit, mapError: mapError}
+	return &Handler{service: service, reconcile: reconcile, audit: audit, mapError: mapError}
 }
 
 func (h *Handler) ListStacks(ctx context.Context, input *ListSwarmStacksInput) (*handlerutil.Page[types.SwarmStackSummary], error) {
@@ -255,10 +257,7 @@ func (h *Handler) GetStackSourceSecret(ctx context.Context, input *GetSwarmStack
 }
 
 func (h *Handler) ReconcileStackImport(ctx context.Context, input *ReconcileStackImportInput) (*handlerutil.Out[types.StackImportResult], error) {
-	if err := CheckStackImportPermission(ctx, input.EnvironmentID, input.Body); err != nil {
-		return nil, h.mapError(err, "Failed to reconcile stack source")
-	}
-	result, err := h.service.ReconcileStackImport(ctx, input.EnvironmentID, input.Name, input.Body)
+	result, err := h.reconcile(ctx, input.EnvironmentID, input.Name, input.Body)
 	if err != nil {
 		return nil, h.mapError(err, "Failed to reconcile stack source")
 	}

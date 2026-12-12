@@ -29,22 +29,13 @@ import (
 type (
 	EnvMap = map[string]string
 
-	ProjectEnvMode string
-
 	ProjectEnvState struct {
-		Mode                ProjectEnvMode
-		EditableFileName    string
-		EditableContent     string
-		EffectiveContent    string
 		DirectContent       string
 		GitContent          string
-		OverrideContent     string
 		HasEffective        bool
 		HasGitSource        bool
-		HasOverride         bool
 		EffectiveUnreadable bool
 		GitSourceUnreadable bool
-		OverrideUnreadable  bool
 	}
 
 	EnvLoader struct {
@@ -74,16 +65,13 @@ type (
 )
 
 const (
-	GlobalEnvFileName                         = ".env.global"
-	EffectiveEnvFileName                      = ".env"
-	GitSourceEnvFileName                      = ".env.git"
-	OverrideEnvFileName                       = "project.env"
-	ProjectEnvModeDirect       ProjectEnvMode = "direct"
-	ProjectEnvModeOverride     ProjectEnvMode = "override"
-	GlobalEnvNoInjectDirective                = "arcane:noinject"
-	GlobalEnvSecretDirective                  = "arcane:secret"
-	GlobalEnvMetadataDirective                = "arcane:metadata"
-	GlobalEnvMetadataVersion                  = 2
+	GlobalEnvFileName          = ".env.global"
+	EffectiveEnvFileName       = ".env"
+	GitSourceEnvFileName       = ".env.git"
+	GlobalEnvNoInjectDirective = "arcane:noinject"
+	GlobalEnvSecretDirective   = "arcane:secret"
+	GlobalEnvMetadataDirective = "arcane:metadata"
+	GlobalEnvMetadataVersion   = 2
 	// Docker Compose pre-defined variable names that compose-go's consts package
 	// does not export. See https://docs.docker.com/compose/how-tos/environment-variables/envvars.
 	composeEnvFilesKey          = "COMPOSE_ENV_FILES"
@@ -94,8 +82,8 @@ const (
 )
 
 var (
-	// ReservedRootEnvFiles are the project-root env files the override merge owns; git never writes them raw.
-	ReservedRootEnvFiles = []string{EffectiveEnvFileName, GitSourceEnvFileName, OverrideEnvFileName, GlobalEnvFileName}
+	// ReservedRootEnvFiles are the project-root environment files managed by HiveMind.
+	ReservedRootEnvFiles = []string{EffectiveEnvFileName, GitSourceEnvFileName, GlobalEnvFileName}
 
 	globalEnvFileCache = &cache.Cache[string, envFileCacheEntry]{
 		Capacity: 4096,
@@ -654,54 +642,21 @@ func ReadProjectEnvState(ctx context.Context, projectPath string) (ProjectEnvSta
 		return ProjectEnvState{}, err
 	}
 
-	overrideContent, hasOverride, overrideUnreadable, err := readOptionalProjectFile(ctx, projectPath, OverrideEnvFileName)
-	if err != nil {
-		return ProjectEnvState{}, err
-	}
-
-	if effectiveUnreadable || gitSourceUnreadable || overrideUnreadable {
+	if effectiveUnreadable || gitSourceUnreadable {
 		slog.WarnContext(ctx, "skipping unreadable project env file(s); leaving them untouched",
 			"projectPath", projectPath,
 			"effectiveUnreadable", effectiveUnreadable,
 			"gitSourceUnreadable", gitSourceUnreadable,
-			"overrideUnreadable", overrideUnreadable,
 		)
 	}
-
-	state := ProjectEnvState{
+	return ProjectEnvState{
 		DirectContent:       effectiveContent,
-		EffectiveContent:    effectiveContent,
 		HasEffective:        hasEffective,
 		EffectiveUnreadable: effectiveUnreadable,
 		GitContent:          gitContent,
 		HasGitSource:        hasGitSource,
 		GitSourceUnreadable: gitSourceUnreadable,
-		OverrideContent:     overrideContent,
-		HasOverride:         hasOverride,
-		OverrideUnreadable:  overrideUnreadable,
-	}
-
-	if hasGitSource || hasOverride {
-		state.Mode = ProjectEnvModeOverride
-		state.EditableFileName = OverrideEnvFileName
-		state.EditableContent = overrideContent
-
-		if !hasEffective {
-			mergedContent, mergeErr := BuildEffectiveEnvContent(gitContent, overrideContent)
-			if mergeErr != nil {
-				return ProjectEnvState{}, mergeErr
-			}
-			state.EffectiveContent = mergedContent
-		}
-
-		return state, nil
-	}
-
-	state.Mode = ProjectEnvModeDirect
-	state.EditableFileName = EffectiveEnvFileName
-	state.EditableContent = effectiveContent
-
-	return state, nil
+	}, nil
 }
 
 func WriteManagedEnvFile(ctx context.Context, projectsDirectory, projectPath, fileName string, unreadable bool, content string) error {
@@ -719,11 +674,6 @@ func WriteManagedEnvFile(ctx context.Context, projectsDirectory, projectPath, fi
 		return WriteProjectFile(ctx, projectsDirectory, projectPath, EffectiveEnvFileName, content)
 	case GitSourceEnvFileName:
 		return WriteProjectFile(ctx, projectsDirectory, projectPath, GitSourceEnvFileName, content)
-	case OverrideEnvFileName:
-		if strings.TrimSpace(content) == "" {
-			return RemoveProjectFile(ctx, projectsDirectory, projectPath, OverrideEnvFileName)
-		}
-		return WriteProjectFile(ctx, projectsDirectory, projectPath, OverrideEnvFileName, content)
 	default:
 		return fmt.Errorf("write managed env file: unsupported file name %q", fileName)
 	}

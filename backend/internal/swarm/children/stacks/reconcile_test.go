@@ -99,7 +99,7 @@ func TestManualStackReleaseRejectsAndSkipsScheduledDeployments(t *testing.T) {
 		Enabled: true, IntervalMinutes: 1, ResolveImage: "always",
 	})
 	require.ErrorContains(t, err, "continuous deployments are disabled")
-	outcome, err := service.runContinuousDeployment(ctx, "demo")
+	outcome, err := service.runContinuousDeployment(ctx, "0", "demo")
 	require.NoError(t, err)
 	require.Equal(t, types.RunStatusSkipped, outcome.Status)
 }

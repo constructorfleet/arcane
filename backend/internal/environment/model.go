@@ -18,6 +18,8 @@ type (
 		SwarmNodeID           *string    `json:"-" gorm:"column:swarm_node_id"`
 		EnrollmentRequestHash *string    `json:"-" gorm:"column:enrollment_request_hash"`
 
+		VerifiedSwarmClusterID string `json:"-" gorm:"column:verified_swarm_cluster_id"`
+
 		Name    string `json:"name" sortable:"true" unorm:"nfc" trim:"true"`
 		ApiUrl  string `json:"apiUrl" gorm:"column:api_url" sortable:"true"`
 		Status  string `json:"status" sortable:"true"`

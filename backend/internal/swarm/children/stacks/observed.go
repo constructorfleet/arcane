@@ -2,8 +2,11 @@ package stacks
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
+	"net/http"
+	"net/url"
 	"path"
 	"slices"
 	"strconv"
@@ -15,6 +18,7 @@ import (
 	"go.yaml.in/yaml/v4"
 
 	"getarcane.dev/arcane/v3/internal/common"
+	"getarcane.dev/arcane/v3/pkg/agent"
 	libswarm "getarcane.dev/arcane/v3/pkg/swarm"
 	"getarcane.dev/types/v3"
 )
@@ -24,6 +28,25 @@ type observedComposeOptions struct {
 	ServiceID      string
 	AdoptConfigs   bool
 	RecoverConfigs bool
+}
+
+func (s *Service) readObservedCompose(ctx context.Context, environmentID string, options observedComposeOptions) (*types.SwarmObservedCompose, error) {
+	if _, remote := ctx.Value(clusterSourceScopeKey{}).(string); !remote {
+		return s.ObservedCompose(ctx, options)
+	}
+	query := url.Values{
+		"recoverConfigs": {strconv.FormatBool(options.RecoverConfigs)},
+		"adoptConfigs":   {strconv.FormatBool(options.AdoptConfigs)},
+		"serviceId":      {options.ServiceID},
+		"serviceSource":  {strconv.FormatBool(options.ServiceID != "")},
+	}
+	endpoint := "/api/agents/0/swarm/stacks/" + url.PathEscape(options.StackName) + "/observed-compose?" + query.Encode()
+	var response types.ApiResponse[types.SwarmObservedCompose]
+	err := s.environments.ProxyJSONRequest(ctx, environmentID, http.MethodGet, endpoint, nil, &response)
+	if status, ok := errors.AsType[*agent.StatusError](err); ok && status.StatusCode == http.StatusNotFound {
+		return nil, errdefs.ErrNotFound
+	}
+	return &response.Data, err
 }
 
 func (s *Service) ObservedCompose(ctx context.Context, options observedComposeOptions) (*types.SwarmObservedCompose, error) {

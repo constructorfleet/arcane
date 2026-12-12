@@ -300,7 +300,7 @@ services:
 	assert.Contains(t, string(featureBytes), "worker:")
 }
 
-func TestGitOpsSyncService_SyncProjectDirectory_PreservesEnvOverrideAndAddsNewGitKey(t *testing.T) {
+func TestGitOpsSyncService_SyncProjectDirectory_PreservesLocalDotEnvEditsAndAddsNewGitKey(t *testing.T) {
 	ctx := t.Context()
 	svc, db, projectsDir := setupSyncTestService(t)
 
@@ -447,9 +447,7 @@ func TestGitOpsSyncService_SyncProjectDirectory_MigratesLegacyTrackedEnvOnFirstS
 	require.NoError(t, err)
 	assert.Equal(t, projects.EnvMap{"BASE": "git", "LOCAL_ONLY": "1"}, effectiveEnv)
 
-	overrideEnv, err := projects.ParseProjectEnvFile(t.Context(), filepath.Join(updatedProject.Path, "project.env"), nil)
-	require.NoError(t, err)
-	assert.Equal(t, projects.EnvMap{"LOCAL_ONLY": "1"}, overrideEnv)
+	require.NoFileExists(t, filepath.Join(updatedProject.Path, "project.env"))
 }
 
 func TestGitOpsSyncService_SyncProjectDirectory_IgnoresCommittedReservedEnvFiles(t *testing.T) {
@@ -493,7 +491,7 @@ func TestGitOpsSyncService_SyncProjectDirectory_IgnoresCommittedReservedEnvFiles
 	require.NoError(t, err)
 	require.NotNil(t, project)
 	require.True(t, created)
-	require.ElementsMatch(t, []string{"docker-compose.yaml"}, syncedFiles)
+	require.ElementsMatch(t, []string{"docker-compose.yaml", "project.env"}, syncedFiles)
 
 	effectiveEnv, err := projects.ParseProjectEnvFile(t.Context(), filepath.Join(project.Path, ".env"), nil)
 	require.NoError(t, err)
@@ -506,8 +504,9 @@ func TestGitOpsSyncService_SyncProjectDirectory_IgnoresCommittedReservedEnvFiles
 	require.NoError(t, err)
 	assert.Equal(t, projects.EnvMap{"FOO": "fromgit"}, gitEnv)
 
-	_, statErr := os.Stat(filepath.Join(project.Path, "project.env"))
-	assert.True(t, os.IsNotExist(statErr))
+	backing, err := os.ReadFile(filepath.Join(project.Path, "project.env"))
+	require.NoError(t, err)
+	assert.Equal(t, "poison\n", string(backing))
 }
 
 func TestGitOpsSyncService_DirectorySync_RealWalkWithNestedConfig(t *testing.T) {

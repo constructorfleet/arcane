@@ -839,9 +839,11 @@ direct links. Navigation visibility is independent of authorization.
       Browser QA saved the included source on a socketless control plane.
       Native Docker Compose loaded that bundle and passed the expected value
       from the interpolated environment file to a disposable container.
-- [ ] Handle repository files whose names collide with reserved HiveMind
-      workspace paths. Discovery accepted a referenced root-level
-      `project.env` during cf.130 QA, while saving rejected that filename.
+- [x] Treat `project.env` as an ordinary file. Repository import preserves a
+      root-level file explicitly referenced by Compose through `env_file`.
+      Saving `.env` leaves the backing file intact. The Git integration
+      loads the saved bundle and verifies the service environment, Compose
+      interpolation from `.env`, and a secret protected with SOPS.
 - [ ] Complete full System restore and object-storage backup destination
       coverage. Finish selective restore and the remaining shared file browser
       entry points tracked by QA-BROWSER-01.
@@ -1380,13 +1382,16 @@ logs were inspected without changing deployments.
       `name`. For `homepage`, restore the config files to its bundle and
       set the references relative to the saved Compose. The live inspection
       was read-only.
-- [ ] **Events need refresh frequency and Pause/Resume controls.** Pause
-      automatic refresh when an event is opened or expanded so the selected
-      event remains in place. Verify manual pause, event selection, and resume.
+- [x] **Events refresh and Pause/Resume.** Choose a refresh interval, pause
+      manually or by opening an event, and resume to fetch pending events.
+      Browser acceptance checks verified this on desktop and mobile in both
+      themes, using a populated event list and events that arrive while paused.
+      A connected, populated QA preview also confirmed requests stop while an
+      event is open and resume when requested.
 
 ### Manager-owned managed sources
 
-This migration remains in the separate QA checkout. Resource backups of manager-owned bundles must pass before it ships.
+Release candidate cf.141 includes manager-owned Swarm source storage and Resource backup routing.
 
 - [ ] Save and edit each bundle through the HiveMind control plane and read it through either agent in the same Swarm. Keep independent clusters isolated. Managed storage and resource lists show the same saved revision.
 - [ ] Protect and reveal bundle secrets using the control-plane keyring. The agent receives only the data needed to apply a given deployment. Verify config edits and secret replacements persist without changing the running resource until deployment.
@@ -1404,20 +1409,28 @@ This migration remains in the separate QA checkout. Resource backups of manager-
 - The storage checks compare the Compose and config bytes on disk and, in Git
   mode, in the managed repository's branch. They compare the actual SOPS
   ciphertext and verify that the bundle directory is absent from both agents.
-- [ ] Resource backups of manager-owned Swarm bundles still run on the agent.
-      The end-to-end test received a 404 before the configured backup repository
-      was written. It checks Compose/config bytes and ciphertext in the destination
-      commit when the flow works.
-- [ ] System backup destination checks remain red. The current release base
-      rejects Git as a destination (HTTP 422) and disables filesystem system
-      recovery on a socket-free manager (HTTP 409). The Git recovery work on
-      `fix/control-plane-git-backups` is absent from this release base. The tests
-      require an encrypted archive in the configured Git branch or a snapshot in
-      the configured filesystem repository.
+- [x] Resource backups of manager-owned Swarm bundles use the manager's
+      registered Git destination, saved bundle, run, and history. The previous
+      route returned 404 before writing to the destination. The current
+      acceptance check passed against a socket-free manager with two enrolled
+      agents, once using filesystem storage and once using Git-backed storage.
+      Both backup runs compared Compose, config bytes, and SOPS ciphertext in
+      the destination with the saved bundle. The one-minute deploy rule also
+      applied an edit from both stores.
+- [x] System Git backup and restore shipped in cf.140. The manager writes an
+      encrypted SQLite archive to the registered Git destination.
 - [ ] Move canonical Project bundles off deployment agents while retaining
       host-local staging. Verify restored bundles, backups, and host-local actions
-      before merge. Persist verified cluster identity for saved-source access
-      when no deployment agent is online.
+      before merge.
+- [x] Keep saved Swarm source available when deployment agents are offline.
+      The manager persisted the cluster identity it verified through both
+      agents. With both agents stopped, QA restarted the manager and read the
+      same saved Compose through both entries. An attempted deployment
+      returned an agent-unavailable error and created no service.
+- [x] Gate deployment on a named prerequisite with a Docker health check.
+      The isolated QA manager left the prior service revision running while
+      its prerequisite was missing or unhealthy. The timer applied the saved
+      revision once the prerequisite became healthy.
 - The live reset moved nine confirmed test stack bundles out of the active
   source directories and removed four timed deployment rules. The paths on
   `swarm01` and `swarm05` were agent-local. The manager's configured storage
@@ -1440,8 +1453,8 @@ registered backup repository ID and bare directory in
 `HIVEMIND_QA_BACKUP_REPOSITORY_ID` and `HIVEMIND_QA_BACKUP_REPOSITORY`.
 For System backup checks, supply the disposable
 `HIVEMIND_QA_SYSTEM_RECOVERY_KEY` and, for local snapshots, the actual
-`HIVEMIND_QA_SYSTEM_FILESYSTEM_REPOSITORY`. Use separate test runs for the
-timer and backup checks while the agent backup path is being corrected.
+`HIVEMIND_QA_SYSTEM_FILESYSTEM_REPOSITORY`. The Resource backup and timer
+checks can run together.
 
 ### Discovered stack review
 

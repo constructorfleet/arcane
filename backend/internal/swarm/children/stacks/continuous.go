@@ -31,19 +31,30 @@ func stackActivationKey(environmentID, name string) string {
 	return stackActivationPrefix + projects.SanitizeProjectName(environmentID) + ":" + projects.SanitizeProjectName(name)
 }
 
-func (s *Service) stackDeploymentActive(ctx context.Context, name string) (bool, error) {
-	value, found, err := s.kv.Get(ctx, stackActivationKey("0", name))
+func (s *Service) stackDeploymentActive(ctx context.Context, environmentID, name string) (bool, error) {
+	value, found, err := s.kv.Get(ctx, stackActivationKey(sourceScopeID(ctx, environmentID), name))
 	if err != nil || found {
 		return value == "true", err
 	}
 	// Sources deployed before the activation record existed remain eligible.
+	if _, remote := ctx.Value(clusterSourceScopeKey{}).(string); remote {
+		_, observedErr := s.readObservedCompose(ctx, environmentID, observedComposeOptions{StackName: name})
+		if errdefs.IsNotFound(observedErr) {
+			return false, nil
+		}
+		return observedErr == nil, observedErr
+	}
 	services, err := s.listStackServicesRaw(ctx, name)
 	return len(services) != 0, err
 }
 
 func (s *Service) ContinuousDeployment(ctx context.Context, environmentID, name string) (types.SwarmStackContinuousDeployment, error) {
-	value, found, err := s.kv.Get(ctx, stackDeploymentKey(environmentID, name))
 	policy := types.SwarmStackContinuousDeployment{IntervalMinutes: 1, ResolveImage: "always"}
+	ctx, scopeErr := s.sourceScope(ctx, environmentID)
+	if scopeErr != nil {
+		return policy, scopeErr
+	}
+	value, found, err := s.kv.Get(ctx, stackDeploymentKey(sourceScopeID(ctx, environmentID), name))
 	if err == nil && value != "" {
 		err = json.Unmarshal([]byte(value), &policy)
 	}
@@ -52,7 +63,12 @@ func (s *Service) ContinuousDeployment(ctx context.Context, environmentID, name 
 }
 
 func (s *Service) ContinuousDeploymentRules(ctx context.Context, environmentID string) ([]types.SwarmStackDeploymentRule, error) {
-	prefix := stackDeploymentPrefix + projects.SanitizeProjectName(environmentID) + ":"
+	ctx, scopeErr := s.sourceScope(ctx, environmentID)
+	if scopeErr != nil {
+		return nil, scopeErr
+	}
+	scope := projects.SanitizeProjectName(sourceScopeID(ctx, environmentID))
+	prefix := stackDeploymentPrefix + scope + ":"
 	entries, err := s.kv.ListByPrefix(ctx, prefix)
 	if err != nil {
 		return nil, err
@@ -65,7 +81,7 @@ func (s *Service) ContinuousDeploymentRules(ctx context.Context, environmentID s
 			return nil, decodeErr
 		}
 		rule.Configured = true
-		resultKey := stackResultPrefix + projects.SanitizeProjectName(environmentID) + ":" + name
+		resultKey := stackResultPrefix + scope + ":" + name
 		value, found, resultErr := s.kv.Get(ctx, resultKey)
 		if resultErr != nil {
 			return nil, resultErr
@@ -81,25 +97,27 @@ func (s *Service) ContinuousDeploymentRules(ctx context.Context, environmentID s
 }
 
 func (s *Service) RemoveContinuousDeployment(ctx context.Context, environmentID, name string) error {
-	if environmentID != "0" || name == "" || projects.SanitizeProjectName(name) != name {
+	if name == "" || projects.SanitizeProjectName(name) != name {
 		return common.Classify(common.ErrBadRequest, errors.New("select a valid stack on its Swarm manager"))
+	}
+	ctx, scopeErr := s.sourceScope(ctx, environmentID)
+	if scopeErr != nil {
+		return scopeErr
 	}
 	ctx, unlock := s.lockSource(ctx)
 	defer unlock()
-	key := stackDeploymentKey(environmentID, name)
+	scope := sourceScopeID(ctx, environmentID)
+	key := stackDeploymentKey(scope, name)
 	if err := s.kv.Delete(ctx, key); err != nil {
 		return err
 	}
 	s.scheduler.RemoveJob(ctx, key)
-	return s.kv.Delete(ctx, stackResultPrefix+environmentID+":"+name)
+	return s.kv.Delete(ctx, stackResultPrefix+scope+":"+name)
 }
 
 func (s *Service) SetContinuousDeployment(ctx context.Context, environmentID, name string, policy types.SwarmStackContinuousDeployment) error {
 	if policy.Enabled && s.settingsService.GetBoolSetting(ctx, "manualStackRelease") {
 		return common.Classify(common.ErrForbidden, errors.New("continuous deployments are disabled for this release"))
-	}
-	if environmentID != "0" {
-		return common.Classify(common.ErrBadRequest, errors.New("continuous deployment must be configured on the manager that owns this Swarm"))
 	}
 	if strings.TrimSpace(name) != name || projects.SanitizeProjectName(name) != name {
 		return common.Classify(common.ErrBadRequest, errors.New("invalid stack name"))
@@ -109,6 +127,10 @@ func (s *Service) SetContinuousDeployment(ctx context.Context, environmentID, na
 	}
 	if policy.ResolveImage != "always" && policy.ResolveImage != "changed" {
 		return common.Classify(common.ErrBadRequest, errors.New("select always or changed for image resolution"))
+	}
+	ctx, scopeErr := s.sourceScope(ctx, environmentID)
+	if scopeErr != nil {
+		return scopeErr
 	}
 	ctx, unlock := s.lockSource(ctx)
 	defer unlock()
@@ -122,11 +144,12 @@ func (s *Service) SetContinuousDeployment(ctx context.Context, environmentID, na
 	if _, sourceErr := s.GetStackSource(ctx, environmentID, name); sourceErr != nil {
 		return sourceErr
 	}
-	key := stackDeploymentKey(environmentID, name)
+	scope := sourceScopeID(ctx, environmentID)
+	key := stackDeploymentKey(scope, name)
 	if saveErr := s.saveContinuousDeployment(ctx, key, policy); saveErr != nil {
 		return saveErr
 	}
-	return s.registerContinuousDeployment(ctx, name, policy)
+	return s.registerContinuousDeployment(ctx, scope, name, policy)
 }
 
 func (s *Service) saveContinuousDeployment(ctx context.Context, key string, policy types.SwarmStackContinuousDeployment) error {
@@ -138,8 +161,7 @@ func (s *Service) saveContinuousDeployment(ctx context.Context, key string, poli
 }
 
 func (s *Service) RegisterContinuousDeployments(ctx context.Context) error {
-	const localPrefix = stackDeploymentPrefix + "0:"
-	entries, err := s.kv.ListByPrefix(ctx, localPrefix)
+	entries, err := s.kv.ListByPrefix(ctx, stackDeploymentPrefix)
 	if err != nil {
 		return err
 	}
@@ -148,8 +170,9 @@ func (s *Service) RegisterContinuousDeployments(ctx context.Context) error {
 		if parseErr := json.Unmarshal([]byte(entry.Value), &policy); parseErr != nil {
 			return parseErr
 		}
-		if policy.Enabled {
-			if registerErr := s.registerContinuousDeployment(ctx, entry.Key[len(localPrefix):], policy); registerErr != nil {
+		scope, name, found := strings.Cut(strings.TrimPrefix(entry.Key, stackDeploymentPrefix), ":")
+		if found && policy.Enabled {
+			if registerErr := s.registerContinuousDeployment(ctx, scope, name, policy); registerErr != nil {
 				return registerErr
 			}
 		}
@@ -157,8 +180,8 @@ func (s *Service) RegisterContinuousDeployments(ctx context.Context) error {
 	return nil
 }
 
-func (s *Service) registerContinuousDeployment(ctx context.Context, name string, policy types.SwarmStackContinuousDeployment) error {
-	key := stackDeploymentKey("0", name)
+func (s *Service) registerContinuousDeployment(ctx context.Context, scope, name string, policy types.SwarmStackContinuousDeployment) error {
+	key := stackDeploymentKey(scope, name)
 	if !policy.Enabled {
 		s.scheduler.RemoveJob(ctx, key)
 		return nil
@@ -169,19 +192,28 @@ func (s *Service) registerContinuousDeployment(ctx context.Context, name string,
 			return fmt.Sprintf("@every %dm", policy.IntervalMinutes)
 		},
 		RunFn: func(ctx context.Context) (types.SchedulerOutcome, error) {
-			return s.runContinuousDeployment(ctx, name)
+			return s.runContinuousDeployment(ctx, scope, name)
 		},
 	}
 	return s.scheduler.AddJob(ctx, job)
 }
 
-func (s *Service) runContinuousDeployment(ctx context.Context, name string) (outcome types.SchedulerOutcome, runErr error) {
+func (s *Service) runContinuousDeployment(ctx context.Context, scope, name string) (outcome types.SchedulerOutcome, runErr error) {
 	if s.settingsService.GetBoolSetting(ctx, "manualStackRelease") {
 		return types.SchedulerOutcome{Status: types.RunStatusSkipped, Message: "Continuous deployments are disabled for this release"}, nil
 	}
 	ctx, unlock := s.lockSource(ctx)
 	defer unlock()
-	policy, err := s.ContinuousDeployment(ctx, "0", name)
+	environmentID := scope
+	if s.findExecutor != nil {
+		var err error
+		environmentID, err = s.findExecutor(ctx, scope)
+		if err != nil {
+			return types.SchedulerOutcome{}, err
+		}
+		ctx = context.WithValue(ctx, clusterSourceScopeKey{}, scope)
+	}
+	policy, err := s.ContinuousDeployment(ctx, environmentID, name)
 	if err != nil {
 		return types.SchedulerOutcome{}, err
 	}
@@ -196,13 +228,13 @@ func (s *Service) runContinuousDeployment(ctx context.Context, name string) (out
 		result := types.SwarmStackDeploymentResult{CompletedAt: time.Now().UTC(), Status: status}
 		data, saveErr := json.Marshal(result)
 		if saveErr == nil {
-			saveErr = s.kv.Set(context.WithoutCancel(ctx), stackResultPrefix+"0:"+name, string(data))
+			saveErr = s.kv.Set(context.WithoutCancel(ctx), stackResultPrefix+scope+":"+name, string(data))
 		}
 		if saveErr != nil {
 			slog.WarnContext(ctx, "Could not save scheduled stack deployment result", "stack", name, "error", saveErr)
 		}
 	}()
-	active, err := s.stackDeploymentActive(ctx, name)
+	active, err := s.stackDeploymentActive(ctx, environmentID, name)
 	if err != nil {
 		return types.SchedulerOutcome{}, err
 	}
@@ -210,12 +242,12 @@ func (s *Service) runContinuousDeployment(ctx context.Context, name string) (out
 		return types.SchedulerOutcome{Status: types.RunStatusSkipped, Message: "The stack is stopped or has not been deployed"}, nil
 	}
 
-	store, err := s.sourceStore(ctx, "0")
+	store, err := s.sourceStore(ctx, environmentID)
 	if err == nil {
 		err = store.refresh(ctx)
 	}
 	if err == nil {
-		err = s.deploySavedStack(ctx, "0", name, policy.ResolveImage)
+		err = s.deploySavedStack(ctx, environmentID, name, policy.ResolveImage)
 	}
 	var pending *dependencyPending
 	if errors.As(err, &pending) {
@@ -237,14 +269,31 @@ func (s *Service) runContinuousDeployment(ctx context.Context, name string) (out
 
 // Pruning is optional and shares the deployment lock with manual and timed runs.
 func (s *Service) pruneFileVersions(ctx context.Context, environmentID, name string) (types.SwarmStackPruneReport, error) {
+	ctx, scopeErr := s.sourceScope(ctx, environmentID)
+	if scopeErr != nil {
+		return types.SwarmStackPruneReport{}, scopeErr
+	}
 	ctx, unlock := s.lockSource(ctx)
 	defer unlock()
-	if err := s.ensureManager(ctx); err != nil {
-		return types.SwarmStackPruneReport{}, err
-	}
 	if _, sourceErr := s.GetStackSource(ctx, environmentID, name); sourceErr != nil {
 		return types.SwarmStackPruneReport{}, sourceErr
 	}
+	if clusterID, remote := ctx.Value(clusterSourceScopeKey{}).(string); remote {
+		var response types.ApiResponse[stackExecutionResult]
+		if err := s.requestStackExecution(ctx, environmentID, stackExecution{
+			Operation: "prune", ClusterID: clusterID, Source: types.SwarmStackDeployRequest{Name: name},
+		}, &response); err != nil {
+			return types.SwarmStackPruneReport{}, stackExecutionError(err)
+		}
+		if response.Data.PruneReport == nil {
+			return types.SwarmStackPruneReport{}, common.Classify(common.ErrUnavailable, errors.New("the deployment agent did not return a prune report"))
+		}
+		return *response.Data.PruneReport, nil
+	}
+	if err := s.ensureManager(ctx); err != nil {
+		return types.SwarmStackPruneReport{}, err
+	}
+
 	docker, err := s.docker.GetClient(ctx)
 	if err != nil {
 		return types.SwarmStackPruneReport{}, err

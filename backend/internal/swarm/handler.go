@@ -282,6 +282,13 @@ func mapSwarmServiceError(err error, fallback string) error {
 	if err == nil {
 		return nil
 	}
+	if apiErr, ok := errors.AsType[*common.APIError](err); ok {
+		return huma.NewError(apiErr.HTTPStatus(), apiErr.Message)
+	}
+	if errors.Is(err, common.ErrValidation) || errors.Is(err, common.ErrUnavailable) || errors.Is(err, common.ErrTimeout) {
+		apiErr := common.ToAPIError(err)
+		return huma.NewError(apiErr.HTTPStatus(), apiErr.Message)
+	}
 	if errors.Is(err, common.ErrSwarmNotEnabled) {
 		return huma.Error409Conflict("Swarm mode is not enabled")
 	}

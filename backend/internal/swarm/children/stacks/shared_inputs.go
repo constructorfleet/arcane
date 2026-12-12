@@ -60,6 +60,11 @@ func stackBindings(db *gorm.DB, environmentID, stack string, serviceSource bool)
 }
 
 func (s *Service) ListSharedInputs(ctx context.Context, environmentID string) ([]types.StackSharedInput, error) {
+	ctx, scopeErr := s.sourceScope(ctx, environmentID)
+	if scopeErr != nil {
+		return nil, scopeErr
+	}
+	environmentID = sourceScopeID(ctx, environmentID)
 	ctx, unlock := s.lockSource(ctx)
 	defer unlock()
 	db := s.db.WithContext(ctx)
@@ -94,6 +99,11 @@ func (s *Service) SaveSharedInput(ctx context.Context, environmentID string, cha
 }
 
 func (s *Service) saveSharedInput(ctx context.Context, environmentID string, change types.StackSharedInputWrite, canUpdateServices bool) ([]types.StackSharedInput, error) {
+	ctx, scopeErr := s.sourceScope(ctx, environmentID)
+	if scopeErr != nil {
+		return nil, scopeErr
+	}
+	environmentID = sourceScopeID(ctx, environmentID)
 	ctx, unlock := s.lockSource(ctx)
 	defer unlock()
 	if !sharedInputKey.MatchString(change.Key) {
@@ -132,8 +142,8 @@ func (s *Service) saveSharedInput(ctx context.Context, environmentID string, cha
 			var serviceBindings int64
 			bound := tx.Model(&stackInputBinding{}).
 				Where("environment_id = ? AND input_key = ? AND service_source = ? AND overridden = ?", environmentID, input.Key, true, false)
-			if scopeErr := bound.Count(&serviceBindings).Error; scopeErr != nil {
-				return scopeErr
+			if countErr := bound.Count(&serviceBindings).Error; countErr != nil {
+				return countErr
 			}
 			if serviceBindings > 0 {
 				return common.Classify(common.ErrForbidden, errors.New("updating this input requires permission to edit the inheriting Swarm services"))
@@ -164,6 +174,11 @@ func (s *Service) saveSharedInput(ctx context.Context, environmentID string, cha
 }
 
 func (s *Service) SaveInputBinding(ctx context.Context, environmentID, stack string, change types.StackInputBindingWrite) error {
+	ctx, scopeErr := s.sourceScope(ctx, environmentID)
+	if scopeErr != nil {
+		return scopeErr
+	}
+	environmentID = sourceScopeID(ctx, environmentID)
 	ctx, unlock := s.lockSource(ctx)
 	defer unlock()
 	stack = strings.TrimSpace(stack)
@@ -349,7 +364,7 @@ func (s *Service) checkInputBindings(ctx context.Context, environmentID, stack s
 		return nil
 	}
 	var bindings []stackInputBinding
-	if err := stackBindings(s.db.WithContext(ctx), environmentID, stack, independentServiceSource(ctx)).Find(&bindings).Error; err != nil {
+	if err := stackBindings(s.db.WithContext(ctx), sourceScopeID(ctx, environmentID), stack, independentServiceSource(ctx)).Find(&bindings).Error; err != nil {
 		return err
 	}
 	for _, binding := range bindings {

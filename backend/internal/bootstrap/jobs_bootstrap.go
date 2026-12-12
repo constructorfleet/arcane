@@ -142,7 +142,7 @@ func startJobScheduler(p startJobSchedulerParams) {
 				return fmt.Errorf("reconcile scheduler startup: %w", reconcileCoordinatorStartupErr)
 			}
 			p.GitOpsSync.RegisterAutoSyncJobsOnStartup(ctx)
-			if !p.Config.ControlPlane {
+			if !p.Config.AgentEnabled {
 				if err := p.Swarm.RegisterContinuousDeployments(ctx); err != nil {
 					return fmt.Errorf("register continuous stack deployments: %w", err)
 				}

@@ -29,7 +29,7 @@ func TestReadProjectEnvState_TreatsPermissionLockedEnvAsUnreadable(t *testing.T)
 	require.NoError(t, err)
 	assert.True(t, state.EffectiveUnreadable)
 	assert.False(t, state.HasEffective)
-	assert.Empty(t, state.EffectiveContent)
+	assert.Empty(t, state.DirectContent)
 
 	require.NoError(t, os.Chmod(envPath, 0o644))
 	content, err := os.ReadFile(envPath)
@@ -38,7 +38,7 @@ func TestReadProjectEnvState_TreatsPermissionLockedEnvAsUnreadable(t *testing.T)
 }
 
 func TestReadProjectEnvState_TreatsDirectoryAsUnreadable(t *testing.T) {
-	for _, fileName := range []string{EffectiveEnvFileName, GitSourceEnvFileName, OverrideEnvFileName} {
+	for _, fileName := range []string{EffectiveEnvFileName, GitSourceEnvFileName} {
 		t.Run(fileName, func(t *testing.T) {
 			projectDir := t.TempDir()
 			require.NoError(t, os.Mkdir(filepath.Join(projectDir, fileName), fs.DirPerm))
@@ -47,10 +47,8 @@ func TestReadProjectEnvState_TreatsDirectoryAsUnreadable(t *testing.T) {
 			require.NoError(t, err)
 			assert.False(t, state.HasEffective)
 			assert.False(t, state.HasGitSource)
-			assert.False(t, state.HasOverride)
 			assert.Equal(t, fileName == EffectiveEnvFileName, state.EffectiveUnreadable)
 			assert.Equal(t, fileName == GitSourceEnvFileName, state.GitSourceUnreadable)
-			assert.Equal(t, fileName == OverrideEnvFileName, state.OverrideUnreadable)
 		})
 	}
 }

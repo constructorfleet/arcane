@@ -40,12 +40,14 @@
 		events,
 		selectedIds = $bindable(),
 		requestOptions = $bindable(),
-		scoped = false
+		scoped = false,
+		onRowExpanded
 	}: {
 		events: Paginated<Event>;
 		selectedIds: string[];
 		requestOptions: SearchPaginationSortRequest;
 		scoped?: boolean;
+		onRowExpanded?: () => void;
 	} = $props();
 
 	const queryClient = useQueryClient();
@@ -287,6 +289,7 @@
 	rowActions={RowActions}
 	mobileCard={EventMobileCardSnippet}
 	expandedRowContent={ExpandedEvent}
+	{onRowExpanded}
 >
 	{#snippet emptyState()}
 		<EmptyState icon={EventsIcon} title={m.no_events_yet()} description={m.events_appear_as_they_happen()} />

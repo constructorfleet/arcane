@@ -1074,13 +1074,24 @@ func TestEnvironmentService_UpdateEnvironment_ClearingAccessTokenInvalidatesCach
 
 	oldToken := "agent-token-clear"
 	createTestEnvironmentWithState(t, db, "agent-auth-clear", "agent://auth-clear", string(EnvironmentStatusPending), &oldToken)
+	env, err := svc.GetEnvironmentByID(ctx, "agent-auth-clear")
+	require.NoError(t, err)
+	require.NoError(t, svc.RecordVerifiedSwarmCluster(ctx, *env, "qa-cluster"))
+	verified, err := svc.GetEnvironmentByID(ctx, env.ID)
+	require.NoError(t, err)
+	require.Equal(t, "qa-cluster", verified.VerifiedSwarmClusterID)
 
 	envID, err := svc.ResolveAgentEnvironmentByToken(ctx, oldToken)
 	require.NoError(t, err)
 	require.Equal(t, "agent-auth-clear", envID)
 
-	_, err = svc.UpdateEnvironment(ctx, "agent-auth-clear", map[string]any{"access_token": nil}, nil, nil)
+	updated, err := svc.UpdateEnvironment(ctx, "agent-auth-clear", map[string]any{"access_token": nil}, nil, nil)
 	require.NoError(t, err)
+	require.Empty(t, updated.VerifiedSwarmClusterID)
+	require.NoError(t, svc.RecordVerifiedSwarmCluster(ctx, *verified, "qa-stale-cluster"))
+	current, err := svc.GetEnvironmentByID(ctx, env.ID)
+	require.NoError(t, err)
+	require.Empty(t, current.VerifiedSwarmClusterID)
 
 	_, tokenStillCached := svc.agentTokens.byToken.Peek(oldToken)
 	svc.agentTokens.mu.RLock()

@@ -7,6 +7,18 @@ import { contractNode, contractProject, contractTasks } from './fixtures/node-pr
 
 test.use({ baseURL: process.env.HIVEMIND_ACCEPTANCE_URL || 'http://127.0.0.1:4176' });
 
+test('Project workspace can add project.env as an ordinary file', async ({ page, isMobile }) => {
+	test.skip(isMobile, 'The desktop file tree exposes New File next to the workspace');
+	await installResourcePageAPI(page, { responses: {} });
+	await page.goto('/projects/new?env=manager-a');
+	await page.getByLabel('New File', { exact: true }).click();
+	const dialog = page.getByRole('dialog', { name: 'Create File' });
+	await dialog.getByPlaceholder('config.yaml').fill('project.env');
+	await dialog.getByRole('button', { name: 'Create', exact: true }).click();
+	await expect(dialog).toHaveCount(0);
+	await expect(page.getByText('project.env', { exact: true }).first()).toBeVisible();
+});
+
 test('Project import saves to the selected host without requesting a deploy', async ({ page }) => {
 	const api = await installResourcePageAPI(page, {
 		environments: [

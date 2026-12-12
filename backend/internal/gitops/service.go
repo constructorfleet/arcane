@@ -33,6 +33,7 @@ import (
 	"kit.getarcane.app/mapping"
 
 	"getarcane.dev/arcane/v3/internal/common"
+	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
 	"getarcane.dev/arcane/v3/internal/environment"
 	"getarcane.dev/arcane/v3/internal/event"
@@ -76,9 +77,10 @@ type (
 		engine       *flow.Engine
 		syncWorkflow *flow.Workflow
 
-		backups *backupRuntime
-		sync    *gitopssync.Service
-		backup  *backup.Service
+		backups      *backupRuntime
+		sync         *gitopssync.Service
+		backup       *backup.Service
+		controlPlane bool
 	}
 	syncTarget struct {
 		EnvironmentID string `json:"environmentId"`
@@ -105,6 +107,7 @@ type (
 		fx.In
 
 		DB              *database.DB
+		Config          *config.Config
 		RepoService     *gitrepo.GitRepositoryService
 		RemoteTransport environment.RemoteTransport
 		ProjectService  *projectpkg.ProjectService
@@ -230,6 +233,7 @@ func (s *GitOpsSyncService) validateLifecycleConfig(ctx context.Context, current
 func NewGitOpsSyncService(p GitOpsSyncServiceParams) *GitOpsSyncService {
 	s := &GitOpsSyncService{
 		db:                     p.DB,
+		controlPlane:           p.Config != nil && p.Config.ControlPlane,
 		repoService:            p.RepoService,
 		projectImportTransport: p.RemoteTransport,
 		projectService:         p.ProjectService,
@@ -458,6 +462,12 @@ func (s *GitOpsSyncService) AggregateSyncs(ctx context.Context, params paginatio
 		return types.PaginatedWithCounts[types.GitOpsSync, types.GitOpsSyncCounts]{}, err
 	}
 
+	return mergeBackupLists(collection, params), nil
+}
+
+func mergeBackupLists(
+	collection httpx.EnvironmentCollection[types.PaginatedWithCounts[types.GitOpsSync, types.GitOpsSyncCounts]], params pagination.QueryParams,
+) types.PaginatedWithCounts[types.GitOpsSync, types.GitOpsSyncCounts] {
 	pages := make([]pagination.EnvironmentPage[types.GitOpsSync], 0, len(collection.Results))
 	var counts types.GitOpsSyncCounts
 	for _, result := range collection.Results {
@@ -498,7 +508,7 @@ func (s *GitOpsSyncService) AggregateSyncs(ctx context.Context, params paginatio
 		Counts:             counts,
 		Pagination:         handlerutil.PaginationResponse(resp),
 		FailedEnvironments: collection.Failures,
-	}, nil
+	}
 }
 
 func (s *GitOpsSyncService) GetSyncByID(ctx context.Context, environmentID, id string) (*projectpkg.GitOpsSync, error) {

@@ -2,20 +2,25 @@ package services
 
 import (
 	"context"
+	"net/http"
+	"net/url"
 
 	"github.com/containerd/errdefs"
 	"github.com/danielgtaylor/huma/v2"
 
+	"getarcane.dev/arcane/v3/internal/environment"
 	"getarcane.dev/arcane/v3/internal/middleware"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/arcane/v3/pkg/httpx"
+	"getarcane.dev/arcane/v3/pkg/pagination"
 	"getarcane.dev/types/v3"
 )
 
 type (
 	Handler struct {
 		service      *Service
+		remotes      *environment.EnvironmentService
 		savedSources func(context.Context, string) ([]types.SwarmServiceSummary, error)
 		audit        func(ctx context.Context, environmentID, action, resourceType, resourceID, resourceName string, metadata map[string]any)
 		mapError     func(err error, fallback string) error
@@ -86,11 +91,12 @@ type (
 
 func NewHandler(
 	service *Service,
+	remotes *environment.EnvironmentService,
 	savedSources func(context.Context, string) ([]types.SwarmServiceSummary, error),
 	audit func(ctx context.Context, environmentID, action, resourceType, resourceID, resourceName string, metadata map[string]any),
 	mapError func(err error, fallback string) error,
 ) *Handler {
-	return &Handler{service: service, savedSources: savedSources, audit: audit, mapError: mapError}
+	return &Handler{service: service, remotes: remotes, savedSources: savedSources, audit: audit, mapError: mapError}
 }
 
 func (h *Handler) ListServices(ctx context.Context, input *ListSwarmServicesInput) (*handlerutil.Page[types.SwarmServiceSummary], error) {
@@ -132,12 +138,29 @@ func (h *Handler) ListServices(ctx context.Context, input *ListSwarmServicesInpu
 			return nil, h.mapError(err, "Failed to list saved service sources")
 		}
 	}
-	items, paginationResp, err := h.service.ListServicesPaginated(ctx, params, saved)
+	items, paginationResp, err := h.listServices(ctx, input.EnvironmentID, params, saved)
 	if err != nil {
 		return nil, h.mapError(err, "Failed to list swarm services: "+err.Error())
 	}
 
 	return &handlerutil.Page[types.SwarmServiceSummary]{Body: types.Paginated[types.SwarmServiceSummary]{Success: true, Data: items, Pagination: handlerutil.PaginationResponse(paginationResp)}}, nil
+}
+
+func (h *Handler) listServices(
+	ctx context.Context, environmentID string, params pagination.QueryParams, saved []types.SwarmServiceSummary,
+) ([]types.SwarmServiceSummary, pagination.Response, error) {
+	if environmentID == environment.LocalEnvironmentID || h.remotes == nil {
+		return h.service.ListServicesPaginated(ctx, params, saved)
+	}
+	query := url.Values{"start": {"0"}, "limit": {"-1"}}
+	for key, value := range params.Filters {
+		query.Set(key, value)
+	}
+	var running types.Paginated[types.SwarmServiceSummary]
+	if err := h.remotes.ProxyJSONRequest(ctx, environmentID, http.MethodGet, "/api/agents/0/swarm/services?"+query.Encode(), nil, &running); err != nil {
+		return nil, pagination.Response{}, err
+	}
+	return paginateServiceSummaries(withSavedServices(running.Data, saved), params)
 }
 
 func (h *Handler) GetService(ctx context.Context, input *GetSwarmServiceInput) (*handlerutil.Out[types.SwarmServiceInspect], error) {

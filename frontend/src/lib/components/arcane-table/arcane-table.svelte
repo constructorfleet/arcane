@@ -104,6 +104,7 @@
 		onGroupToggle,
 		imageNameFilterOptions,
 		expandedRowContent,
+		onRowExpanded,
 		emptyState
 	}: {
 		contract: TableContractId;
@@ -159,6 +160,7 @@
 		onGroupToggle?: (groupName: string) => void;
 		imageNameFilterOptions?: string[];
 		expandedRowContent?: Snippet<[{ row: ArcaneRow<TData>; item: TData }]>;
+		onRowExpanded?: () => void;
 		emptyState?: Snippet;
 	} = $props();
 
@@ -267,6 +269,7 @@
 			expandedRows.delete(rowId);
 		} else {
 			expandedRows.add(rowId);
+			onRowExpanded?.();
 		}
 	}
 

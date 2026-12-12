@@ -1,6 +1,7 @@
 package stacks
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -18,6 +19,7 @@ import (
 	"github.com/go-git/go-git/v5/plumbing/transport"
 
 	"getarcane.dev/arcane/v3/internal/common"
+	"getarcane.dev/arcane/v3/internal/environment"
 	"getarcane.dev/arcane/v3/pkg/projects"
 )
 
@@ -43,6 +45,26 @@ func (s *Service) lockSource(ctx context.Context) (context.Context, func()) {
 	}
 	s.sourceMu.Lock()
 	return context.WithValue(ctx, stackSourceLockKey{}, s), s.sourceMu.Unlock
+}
+
+// sourceScope resolves the cluster independently of the agent serving this request.
+func (s *Service) sourceScope(ctx context.Context, environmentID string) (context.Context, error) {
+	if s.resolveCluster == nil || environmentID == environment.LocalEnvironmentID || environmentID == "" {
+		return ctx, nil
+	}
+	if _, scoped := ctx.Value(clusterSourceScopeKey{}).(string); scoped {
+		return ctx, nil
+	}
+	clusterID, err := s.resolveCluster(ctx, environmentID)
+	if err != nil {
+		return ctx, err
+	}
+	return context.WithValue(ctx, clusterSourceScopeKey{}, clusterID), nil
+}
+
+func sourceScopeID(ctx context.Context, environmentID string) string {
+	clusterID, _ := ctx.Value(clusterSourceScopeKey{}).(string)
+	return cmp.Or(clusterID, environmentID)
 }
 
 func (s *Service) sourceStore(ctx context.Context, environmentID string) (*gitSourceStore, error) {

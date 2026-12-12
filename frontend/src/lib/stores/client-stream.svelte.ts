@@ -108,7 +108,8 @@ function createChangeInvalidator() {
 			for (const domain of dueGlobal) {
 				void queryClient.invalidateQueries({ queryKey: [domain], refetchType: 'active' });
 			}
-			if (eventsDue) void queryClient.invalidateQueries({ queryKey: queryKeys.events.global, refetchType: 'active' });
+			// The Events page owns its polling schedule and pause state.
+			if (eventsDue) void queryClient.invalidateQueries({ queryKey: queryKeys.events.global, refetchType: 'none' });
 			if (rediscover) void invalidate(PODMAN_STATUS_DEPENDENCY);
 		}
 		schedule();

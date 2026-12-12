@@ -272,6 +272,7 @@ func newRouter(p RouterParams) *echo.Echo {
 		LocalID:       types.LocalDockerEnvironmentID,
 		ParamName:     "id",
 		Resolver:      envResolver,
+		ManagerRoute:  p.HandlerDeps.GitOpsSync.Service().OwnsBackupRoute,
 		AuthValidator: createAuthValidator(p.HandlerDeps),
 		Matcher:       permissionMatcher,
 		Registry:      p.TunnelRegistry,

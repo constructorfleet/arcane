@@ -16,16 +16,34 @@ import (
 	"getarcane.dev/types/v3"
 )
 
-type dependencyPending struct {
-	service string
-	reason  string
-}
+type (
+	dependencyPending struct {
+		service string
+		reason  string
+	}
+
+	readinessReplica struct {
+		Service     string `json:"service"`
+		NodeID      string `json:"nodeId"`
+		ContainerID string `json:"containerId"`
+	}
+
+	workerReadinessRequired struct {
+		Replicas []readinessReplica
+	}
+)
 
 func (e *dependencyPending) Error() string {
 	return fmt.Sprintf("Waiting for %s: %s", e.service, e.reason)
 }
 
-func (s *Service) checkStackDependencies(ctx context.Context, docker *client.Client, environmentID, owner string, dependencies []string) error {
+func (e *workerReadinessRequired) Error() string {
+	return (&dependencyPending{e.Replicas[0].Service, "worker replica health must be verified"}).Error()
+}
+
+func (s *Service) checkStackDependencies(
+	ctx context.Context, docker *client.Client, environmentID, owner string, dependencies []string, execution stackExecution,
+) error {
 	if len(dependencies) == 0 {
 		return nil
 	}
@@ -35,6 +53,11 @@ func (s *Service) checkStackDependencies(ctx context.Context, docker *client.Cli
 	}
 	localNodeID := info.Info.Swarm.NodeID
 	var agents map[string]environment.Environment
+	var pending []readinessReplica
+	verified := make(map[readinessReplica]struct{}, len(execution.VerifiedWorkerReplicas))
+	for _, replica := range execution.VerifiedWorkerReplicas {
+		verified[replica] = struct{}{}
+	}
 	for _, name := range dependencies {
 		tasks, taskErr := stackDependencyTasks(ctx, docker, owner, name)
 		if taskErr != nil {
@@ -43,6 +66,13 @@ func (s *Service) checkStackDependencies(ctx context.Context, docker *client.Cli
 		for _, task := range tasks {
 			if task.Status.State != swarm.TaskStateRunning || task.Status.ContainerStatus == nil || task.Status.ContainerStatus.ContainerID == "" {
 				return &dependencyPending{name, "waiting for replicas to start"}
+			}
+			if task.NodeID != localNodeID && execution.CheckWorkerReplicas {
+				replica := readinessReplica{name, task.NodeID, task.Status.ContainerStatus.ContainerID}
+				if _, ok := verified[replica]; !ok {
+					pending = append(pending, replica)
+				}
+				continue
 			}
 			if task.NodeID != localNodeID && agents == nil {
 				agents, err = s.readinessNodeAgents(ctx, environmentID)
@@ -54,6 +84,9 @@ func (s *Service) checkStackDependencies(ctx context.Context, docker *client.Cli
 				return healthErr
 			}
 		}
+	}
+	if len(pending) > 0 {
+		return &workerReadinessRequired{Replicas: pending}
 	}
 	return nil
 }
@@ -122,21 +155,28 @@ func checkStackDependencyHealth(
 			status = string(state.Health.Status)
 		}
 	} else {
-		agent, ok := agents[task.NodeID]
-		if !ok {
-			return &dependencyPending{service, "the replica's node health is unavailable"}
-		}
-		var result types.ApiResponse[types.ContainerDetails]
-		if err := environments.ProxyJSONRequestForEnvironment(ctx, agent, http.MethodGet,
-			"/api/agents/0/containers/"+url.PathEscape(id), nil, &result); err != nil {
-			return &dependencyPending{service, "the replica's node health is unavailable"}
-		}
-		if result.Data.State.Health != nil {
-			status = result.Data.State.Health.Status
-		}
+		return checkWorkerReplica(ctx, environments, agents, readinessReplica{service, task.NodeID, id})
 	}
 	if !strings.EqualFold(status, "healthy") {
 		return &dependencyPending{service, "replicas must pass a container health check"}
+	}
+	return nil
+}
+
+func checkWorkerReplica(
+	ctx context.Context, environments *environment.EnvironmentService, agents map[string]environment.Environment, replica readinessReplica,
+) error {
+	agent, ok := agents[replica.NodeID]
+	if !ok {
+		return &dependencyPending{replica.Service, "the replica's node health is unavailable"}
+	}
+	var result types.ApiResponse[types.ContainerDetails]
+	if err := environments.ProxyJSONRequestForEnvironment(ctx, agent, http.MethodGet,
+		"/api/agents/0/containers/"+url.PathEscape(replica.ContainerID), nil, &result); err != nil {
+		return &dependencyPending{replica.Service, "the replica's node health is unavailable"}
+	}
+	if result.Data.State.Health == nil || !strings.EqualFold(result.Data.State.Health.Status, "healthy") {
+		return &dependencyPending{replica.Service, "replicas must pass a container health check"}
 	}
 	return nil
 }

@@ -1737,6 +1737,65 @@ func TestProjectRepositoryImportSavesIncludeWithLocalBackingFiles(t *testing.T) 
 	require.Equal(t, "FIXTURE_VALUE=works\n", string(backing))
 }
 
+func TestProjectRepositoryImportPreservesExplicitEnvironmentFile(t *testing.T) {
+	fixture := setupGitOpsBackupTestService(t)
+	const compose = `# Camera source
+services:
+  camera:
+    image: busybox:${IMAGE_TAG:?}
+    env_file: [project.env]
+    secrets: [token]
+secrets:
+  token:
+    file: ${TOKEN_FILE:?}
+`
+	identity, err := age.GenerateX25519Identity()
+	require.NoError(t, err)
+	require.NoError(t, fixture.service.settingsService.UpdateSetting(t.Context(),
+		"swarmSopsAgeRecipients", identity.Recipient().String()))
+	pushRemoteCommit(t, fixture.remote, fixture.repoURL, "Project with a reserved environment path", map[string]string{
+		"projects/camera/compose.yml":   compose,
+		"projects/camera/project.env":   "CAMERA_PORT=8123\n",
+		"projects/camera/.env":          "IMAGE_TAG=1.37\nTOKEN_FILE=private/token\n",
+		"projects/camera/private/token": "qa-disposable",
+	})
+	request := types.GitComposeSourceImportRequest{
+		RepositoryID: "repo-backup", Branch: "main", ComposePath: "projects/camera/compose.yml", ProjectName: "camera",
+	}
+	review, err := fixture.service.ReviewComposeSource(t.Context(), "0", request)
+	require.NoError(t, err)
+	require.NotEmpty(t, review.Revision)
+	require.Empty(t, review.Outstanding)
+	request.ReviewRevision = review.Revision
+	project, err := fixture.service.ImportComposeSource(t.Context(), "0", request, types.SystemUser)
+	require.NoError(t, err)
+	require.False(t, project.MatchedObserved)
+
+	root := filepath.Join(fixture.projectsDir, "camera")
+	backing, err := os.ReadFile(filepath.Join(root, "project.env"))
+	require.NoError(t, err)
+	require.Equal(t, "CAMERA_PORT=8123\n", string(backing))
+	source, err := os.ReadFile(filepath.Join(root, "compose.yaml"))
+	require.NoError(t, err)
+	require.Equal(t, compose, string(source))
+	protectedPath := filepath.Join(root, "private", "token")
+	ciphertext, err := os.ReadFile(protectedPath)
+	require.NoError(t, err)
+	require.True(t, libswarm.IsEncryptedSourceFile(ciphertext, protectedPath))
+	require.NotContains(t, string(ciphertext), "qa-disposable")
+	loaded, err := projects.LoadComposeProject(t.Context(), projects.LoadOptions{
+		ProjectsDirectory: fixture.projectsDir, ComposeFile: filepath.Join(root, "compose.yaml"),
+		ProjectName: project.Name,
+	})
+	require.NoError(t, err)
+	require.Equal(t, "camera", loaded.Name)
+	camera, ok := loaded.Services["camera"]
+	require.True(t, ok)
+	require.Equal(t, "busybox:1.37", camera.Image)
+	require.Equal(t, "8123", *camera.Environment["CAMERA_PORT"])
+	require.Equal(t, protectedPath, loaded.Secrets["token"].File)
+}
+
 func TestProjectRepositoryImportTargetsOnlyTheSelectedProjectHost(t *testing.T) {
 	fixture := setupGitOpsBackupTestService(t)
 	request := types.GitComposeSourceImportRequest{

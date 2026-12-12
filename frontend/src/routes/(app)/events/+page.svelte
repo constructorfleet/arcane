@@ -1,12 +1,14 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import { createQuery, keepPreviousData } from '@tanstack/svelte-query';
+	import { createQuery, keepPreviousData, useQueryClient } from '@tanstack/svelte-query';
 	import { untrack } from 'svelte';
 
-	import { AlertIcon, CheckIcon, CloseIcon, EventsIcon, InfoIcon } from '#lib/icons/index.js';
+	import { ArcaneButton } from '#lib/components/arcane-button/index.js';
+	import { AlertIcon, CheckIcon, CloseIcon, EventsIcon, InfoIcon, PauseIcon, PlayIcon } from '#lib/icons/index.js';
 	import { ResourcePageLayout, type ActionButton, type StatCardConfig } from '#lib/layouts/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { eventListQuery, eventStatsQuery } from '#lib/query/events.js';
+	import { queryKeys } from '#lib/query/query-keys.js';
 	import { eventService } from '#lib/services/event-service.js';
 	import { GLOBAL_SCOPE } from '#lib/types/role.js';
 	import { hasPermission } from '#lib/utils/auth.js';
@@ -19,6 +21,15 @@
 	let selectedIds = $state<string[]>([]);
 	let requestOptions = $state(untrack(() => data.eventRequestOptions));
 	let isDeleting = $state(false);
+	const queryClient = useQueryClient();
+	const refreshIntervals = [5000, 15_000, 30_000, 60_000];
+	let refreshInterval = $state(15_000);
+	let refreshPaused = $state(false);
+	const refreshOptions = $derived({
+		refetchInterval: refreshPaused ? (false as const) : refreshInterval,
+		refetchOnWindowFocus: false,
+		refetchOnReconnect: false
+	});
 
 	let requestScope = untrack(() => data.imageUpdateRef);
 	$effect.pre(() => {
@@ -37,12 +48,14 @@
 				? { ...requestOptions, filters: { ...requestOptions.filters, imageUpdateRef: data.imageUpdateRef, severity: 'error' } }
 				: requestOptions
 		),
-		placeholderData: data.imageUpdateRef ? undefined : keepPreviousData
+		placeholderData: data.imageUpdateRef ? undefined : keepPreviousData,
+		...refreshOptions
 	}));
 
 	const statsQuery = createQuery(() => ({
 		...eventStatsQuery(),
-		initialData: data.eventStats
+		initialData: data.eventStats,
+		...refreshOptions
 	}));
 
 	const events = $derived(eventsQuery.data ?? data.events);
@@ -51,6 +64,20 @@
 
 	async function refresh() {
 		await Promise.all([eventsQuery.refetch(), statsQuery.refetch()]);
+	}
+
+	function pauseRefresh() {
+		refreshPaused = true;
+		void queryClient.cancelQueries({ queryKey: queryKeys.events.global });
+	}
+
+	function toggleRefresh() {
+		if (refreshPaused) {
+			refreshPaused = false;
+			void refresh();
+		} else {
+			pauseRefresh();
+		}
 	}
 
 	const activeSeverities = $derived.by(() => {
@@ -188,8 +215,28 @@
 				>{m.common_view_all()}</a
 			>
 		{/if}
+		<div class="mb-3 flex flex-wrap items-center gap-2">
+			<label class="inline-flex flex-wrap items-center gap-2 text-sm font-medium">
+				{m.events_refresh_frequency()}
+				<select
+					bind:value={refreshInterval}
+					class="h-9 rounded-md border border-input bg-background px-3 text-sm focus-visible:ring-2 focus-visible:ring-ring"
+				>
+					{#each refreshIntervals as interval (interval)}
+						<option value={interval}>{m.events_refresh_seconds({ count: interval / 1000 })}</option>
+					{/each}
+				</select>
+			</label>
+			<ArcaneButton
+				action="pause"
+				tone="outline"
+				icon={refreshPaused ? PlayIcon : PauseIcon}
+				customLabel={refreshPaused ? m.events_resume_refresh() : m.events_pause_refresh()}
+				onclick={toggleRefresh}
+			/>
+		</div>
 		{#key data.imageUpdateRef}
-			<EventTable {events} bind:selectedIds bind:requestOptions scoped={!!data.imageUpdateRef} />
+			<EventTable {events} bind:selectedIds bind:requestOptions scoped={!!data.imageUpdateRef} onRowExpanded={pauseRefresh} />
 		{/key}
 	{/snippet}
 </ResourcePageLayout>
